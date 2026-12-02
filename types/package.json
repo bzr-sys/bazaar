@@ -1,6 +1,6 @@
 {
   "name": "@bzr/bazaar-types",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Shared types for Bazaar SDK and server",
   "type": "module",
   "files": [

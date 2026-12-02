@@ -1,6 +1,6 @@
 {
   "name": "@bzr/bazaar",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "The Bazaar SDK. Conveniently use Bazaar with your app in the browser.",
   "files": [
     "dist"

@@ -1,6 +1,6 @@
 {
   "name": "@bzr/bazaar-mock",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Mock server to locally test Bazaar apps",
   "main": "dist/mock.js",
   "type": "module",
