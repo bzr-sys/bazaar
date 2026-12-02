@@ -1,0 +1,1148 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import CopyCommand from "../components/CopyCommand.astro";
+
+const start = "/docs/start-here/getting-started";
+
+const code = `<span class="hl-c">// sign in with a Bazaar account
+</span><span class="hl-k">const </span>bzr = <span class="hl-k">new </span><span class="hl-t">BazaarApp</span>({ appId, loginRedirectUri })
+bzr.<span class="hl-f">login</span>()
+
+<span class="hl-c">// lands in this user's own database
+</span><span class="hl-k">const </span>notes = bzr.<span class="hl-f">collection</span>(<span class="hl-s">"notes"</span>)
+<span class="hl-k">await </span>notes.<span class="hl-f">insertOne</span>({ <span class="hl-p">text</span>: <span class="hl-s">"ideas for Sam's birthday" </span>})
+
+<span class="hl-c">// the user decides to share
+</span><span class="hl-k">await </span>bzr.permissions.<span class="hl-f">create</span>({
+  <span class="hl-p">collectionName</span>: <span class="hl-s">"notes"</span>,
+  <span class="hl-p">granteeType</span>: <span class="hl-t">GranteeType</span>.<span class="hl-t">USER</span>, <span class="hl-p">granteeId</span>: samId,
+  <span class="hl-p">types</span>: [<span class="hl-t">PermissionType</span>.<span class="hl-t">READ</span>],
+})`;
+
+const audiences = [
+  {
+    href: "/use-cases",
+    title: "Your side project never gets a hosting bill.",
+    text: "Real logins, sync and sharing as a static site. If it takes off, each new user brings their own storage.",
+    more: "How the bill works →",
+  },
+  {
+    href: "/build-with-ai",
+    title: "The backend your AI can't misconfigure.",
+    text: "No shared table for a generated rule to leave open. A bug reaches one user's data, not everyone's.",
+    more: "Build with AI →",
+  },
+  {
+    href: "/use-cases",
+    title: "Share what you build. Never get a bill.",
+    text: "The roster, the packing list, the homework tracker. Members keep their own data; you keep nothing.",
+    more: "Use cases →",
+  },
+  {
+    href: "/apps",
+    title: "Multiplayer with no game server.",
+    text: "Each player keeps their half of the game in their own database. Invite links, live moves.",
+    more: "See Battleship →",
+  },
+];
+
+const apps = [
+  ["Battleship", "two-player game", "https://battleship.bzr.dev"],
+  ["Buzz", "a small Twitter", "https://buzz.bzr.dev"],
+  ["Banter", "one-to-one chat", "https://banter.bzr.dev"],
+  ["Baffle", "daily puzzles", "https://baffle.bzr.dev"],
+  ["Benefactor", "a simple Patreon", "https://benefactor.bzr.dev"],
+  ["Korero", "async team communication", "https://koreroapp.com"],
+];
+
+const relief = [
+  ["Writing access rules for a shared database", "private by default"],
+  ["Export and deletion requests by email", "self-serve"],
+  ["Worrying about data compliance, like GDPR", "far less on you"],
+  ["A user table someone could steal", "you have none"],
+  ["Servers, patches, 3 a.m. pages", "none to run"],
+  ["Guilt about shutting it down", "their data stays"],
+  ["Pressure to monetize attention", "free can stay free"],
+];
+
+const chips = [
+  ["#eabf7d", "Login"],
+  ["#db9a59", "Data & realtime"],
+  ["#5fb3a8", "Sharing"],
+  ["#e48f8f", "Social"],
+  ["#7fb0e0", "Files"],
+  ["#a993e0", "Organizations"],
+  ["#8fc47e", "Selling"],
+];
+
+const questions = [
+  [
+    `"No server code at all?"`,
+    "No, and it's not planned for now: no cron, push or calls to other services. Great for apps whose logic runs in the browser. Need webhooks? We're not your backend.",
+  ],
+  [
+    `"My users need another account?"`,
+    "Yes, one free Bazaar account. It's also the last one they need for every Bazaar app. Still a step, and we won't pretend otherwise.",
+  ],
+  [
+    `"Can Bazaar read the data?"`,
+    "Technically, yes: it isn't end-to-end encrypted yet. That's coming soon. What we promise is how it's used: no ads, no selling, no training. Hosted in the US or the EU, the user picks.",
+  ],
+  [
+    `"Isn't Bazaar the new lock-in?"`,
+    "A bit, honestly. Users can export everything as a file, the server is Fair Source (FSL, Apache 2.0 after two years), and bring your own backend is coming soon. Moving data from one app to another is planned.",
+  ],
+];
+---
+
+<BaseLayout
+  title="The app is yours, the data is theirs"
+  description="Bazaar is a backend where every user owns their own database. Your app is a static site that works inside it, with their permission. Login, realtime data, files and sharing from one SDK."
+>
+  <div class="wrap home">
+    <header class="hero">
+      <div class="hero-text">
+        <h1>
+          The app is yours. <span class="bronze">The data is theirs.</span>
+        </h1>
+        <p class="mut lede">
+          Bazaar is a backend where every user owns their own database. Your app
+          is a static site that works inside it, with their permission. Login,
+          realtime data, files and sharing from one SDK, and no server for you
+          to run.
+        </p>
+        <div class="row">
+          <a href={start} class="btn">Start building</a>
+          <a href="#catch" class="btn2">Hear the catch ↓</a>
+        </div>
+        <div class="install">
+          <CopyCommand command="npm i @bzr/bazaar" />
+          <span class="mut small">React, Vue or plain JS · any static host</span
+          >
+        </div>
+        <a href="/for-users" class="users-link"
+          ><span class="mut">Using a Bazaar app?</span> What your account is for →</a
+        >
+      </div>
+
+      <div class="hero-art">
+        <div
+          class="diagram"
+          role="img"
+          aria-label="Your app, a static site, connects with permission to each user's own database. Windows light up as users sign in; dashes are saves syncing."
+        >
+          <div class="app">
+            <span class="mono app-lbl">YOUR APP</span>
+            <span class="app-title">A static site</span>
+            <span class="app-hosts"
+              >GitHub Pages, Cloudflare, Netlify, your own box</span
+            >
+          </div>
+          <div class="lines">
+            <div class="ln">
+              <span class="pk" style="animation-delay: 1.5s"></span>
+            </div>
+            <div class="ln">
+              <span class="pk" style="animation-delay: 2.5s"></span><span
+                class="mono mut perm">with permission</span
+              >
+            </div>
+            <div class="ln">
+              <span class="pk" style="animation-delay: 3.5s"></span>
+            </div>
+          </div>
+          <div class="stalls">
+            <div class="st stall">
+              <div class="stall-head">
+                <strong>Ana's database</strong><span class="mono mut tiny"
+                  >38 MB</span
+                >
+              </div>
+              <div class="wins">
+                <span
+                  class="w"
+                  style="animation: si 9s ease-out 0s infinite, arr 3s ease-out 1.5s infinite"
+                ></span><span
+                  class="w"
+                  style="animation: si 9s ease-out 0.12s infinite"></span><span
+                  class="w gh"></span>
+              </div>
+              <span class="mono mut tiny"
+                >notes · photos · trip (Cleo's, read)</span
+              >
+            </div>
+            <div class="st stall">
+              <div class="stall-head">
+                <strong>Ben's database</strong><span class="mono mut tiny"
+                  >4 MB</span
+                >
+              </div>
+              <div class="wins">
+                <span
+                  class="w"
+                  style="animation: si 9s ease-out 0.5s infinite, arr 3s ease-out 2.5s infinite"
+                ></span>
+              </div>
+              <span class="mono mut tiny">notes</span>
+            </div>
+            <div class="st stall">
+              <strong>Cleo's database</strong>
+              <div class="wins">
+                <span
+                  class="w"
+                  style="animation: si 9s ease-out 1s infinite, arr 3s ease-out 3.5s infinite"
+                ></span><span
+                  class="w"
+                  style="animation: si 9s ease-out 1.12s infinite; outline: 1px solid #eabf7d; outline-offset: 2px"
+                ></span>
+              </div>
+              <span class="mono mut tiny">"trip" shared with Ana: read</span>
+            </div>
+          </div>
+        </div>
+        <div class="legend">
+          <span
+            ><span class="w on"></span><span class="mono mut">signed in</span
+            ></span
+          >
+          <span
+            ><span class="save"></span><span class="mono mut"
+              >a save syncing</span
+            ></span
+          >
+          <span
+            ><span class="w gh"></span><span class="mono mut"
+              >shared with them, still the owner's</span
+            ></span
+          >
+        </div>
+      </div>
+    </header>
+
+    <section class="apps-strip">
+      <span class="mut cap">Running on Bazaar, with no app server</span>
+      <ul class="names" role="list">
+        {
+          apps.map(([name, what, href]) => (
+            <li>
+              <a href={href} class="app-name">
+                {name}{" "}
+                <span class="ext" aria-hidden="true">
+                  ↗
+                </span>
+              </a>
+              <span class="mut what">{what}</span>
+            </li>
+          ))
+        }
+      </ul>
+    </section>
+
+    <section class="col">
+      <h2 class="h2 narrow">You've built the frontend. Here's the rest.</h2>
+      <div class="g255 grid">
+        {
+          audiences.map((a) => (
+            <a href={a.href} class="card">
+              <strong class="ct">{a.title}</strong>
+              <span class="mut s15">{a.text}</span>
+              <span class="more">{a.more}</span>
+            </a>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="split-text">
+        <h2 class="h2">
+          Two users or two million. <span class="bronze"
+            >Your bill doesn't move.</span
+          >
+        </h2>
+        <p class="mut flat">
+          There's no server of yours to scale. Each user's data sits in their
+          own account and counts against their own plan. The free plan covers
+          casual use; people with lots of data upgrade their account once, for
+          every Bazaar app.
+        </p>
+        <a href="/pricing" class="go">Who pays for what →</a>
+      </div>
+      <div
+        class="scale"
+        role="img"
+        aria-label="At 10, 10,000 and a million users, your hosting bill stays at zero dollars; each user is their own database"
+      >
+        <div class="card scale-card">
+          <span class="mono mut scale-lbl">10 USERS</span>
+          <div class="dots">
+            {Array.from({ length: 10 }, () => <span />)}
+          </div>
+          <span class="bill-lbl">Your bill</span><strong class="bill">$0</strong
+          >
+        </div>
+        <div class="card scale-card">
+          <span class="mono mut scale-lbl">10,000 USERS</span>
+          <div class="dots">
+            {Array.from({ length: 48 }, () => <span />)}
+          </div>
+          <span class="bill-lbl">Your bill</span><strong class="bill">$0</strong
+          >
+        </div>
+        <div class="card scale-card million">
+          <span class="mono mut scale-lbl">1,000,000 USERS</span>
+          <div class="mass"></div>
+          <span class="bill-lbl">Your bill</span><strong class="bill gold"
+            >$0</strong
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-text">
+        <h2 class="h2 big">
+          Your users own the backend. Sounds limiting? <span class="liberating"
+            >It's liberating.</span
+          >
+        </h2>
+        <p class="mut flat">
+          You give up the god-view of everyone's data. In return, a whole
+          category of work stops being yours.
+        </p>
+      </div>
+      <div class="relief">
+        {
+          relief.map(([was, now]) => (
+            <div class="relief-row">
+              <span class="mut struck">{was}</span>
+              <strong>{now}</strong>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="split-text">
+        <h2 class="h2">
+          Firebase-style DX. <span class="bronze">Solid-style ownership.</span>
+        </h2>
+        <p class="mut flat">
+          One SDK, a small fixed surface: no server code, no rules language.
+          Small enough that you, or the AI you build with, get it right the
+          first time.
+        </p>
+        <div class="chips">
+          {
+            chips.map(([c, label]) => (
+              <span class="chip">
+                <span class="fw" style={`--c: ${c}`} />
+                {label}
+              </span>
+            ))
+          }
+        </div>
+        <a href="/features" class="go">All features →</a>
+      </div>
+      <div class="editor">
+        <div class="mono tabs"><span>app.js</span></div>
+        <pre class="code" set:html={code} />
+      </div>
+    </section>
+
+    <section class="col">
+      <div class="head-row">
+        <h2 class="h2 narrow">See whose database each move lands in.</h2>
+        <a href="/apps" class="go">All six apps →</a>
+      </div>
+      <div class="g300 grid">
+        <div class="card demo">
+          <div class="demo-art">
+            <div class="st mini">
+              <span class="mono">You</span>
+              <div class="wins4">
+                <span class="w on"></span><span class="w on"></span><span
+                  class="w on"></span>
+              </div>
+            </div>
+            <div class="ln grow"><span class="pk"></span></div>
+            <div class="st mini">
+              <span class="mono">Opponent</span>
+              <div class="wins4">
+                <span class="w on"></span><span class="w on"></span><span
+                  class="w on"></span>
+              </div>
+            </div>
+          </div>
+          <div class="demo-text">
+            <strong>Battleship</strong>
+            <span class="mut s15"
+              >Each player keeps their half of the game in their own database.
+              The other side reads your shots, never your ships.</span
+            >
+            <span class="mono flow">your half ⇄ their half: read only</span>
+          </div>
+        </div>
+        <div class="card demo">
+          <div class="demo-art">
+            <div class="st mini">
+              <span class="mono">Author</span>
+              <div class="wins4">
+                <span class="w on"></span><span class="w on"></span>
+              </div>
+            </div>
+            <div class="ln grow">
+              <span class="pk" style="animation-delay: 1s"></span>
+            </div>
+            <div class="wins6">
+              <span class="w gh"></span><span class="w gh"></span><span
+                class="w gh"></span>
+            </div>
+          </div>
+          <div class="demo-text">
+            <strong>Buzz</strong>
+            <span class="mut s15"
+              >A small Twitter. Every post sits in its author's own database,
+              shared with everyone for reading.</span
+            >
+            <span class="mono flow">author DB → anyone: read</span>
+          </div>
+        </div>
+        <div class="card demo">
+          <div class="demo-art">
+            <div class="st-app mini">
+              <span class="mono">App</span>
+              <div class="wins4">
+                <span class="fw sell"></span><span class="w on"></span>
+              </div>
+            </div>
+            <div class="ln grow">
+              <span class="pk" style="animation-delay: 2s"></span>
+            </div>
+            <div class="st mini">
+              <span class="mono">Buyer</span>
+              <div class="wins4">
+                <span class="w on"></span><span class="w gh"></span>
+              </div>
+            </div>
+          </div>
+          <div class="demo-text">
+            <strong>Baffle</strong>
+            <span class="mut s15"
+              >Daily puzzles. Your progress is yours; level packs sell from the
+              app's own database.</span
+            >
+            <span class="mono flow">app DB → buyers: read after purchase</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="catch" class="col">
+      <div class="head-row">
+        <h2 class="h2 narrow">Fair questions. Straight answers.</h2>
+        <a href="/faq" class="go">All questions and limits →</a>
+      </div>
+      <div class="g320 grid">
+        {
+          questions.map(([q, a]) => (
+            <div class="card">
+              <strong class="q">{q}</strong>
+              <span class="mut">{a}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="cta">
+      <div class="cta-text">
+        <h2>Build something that deserves its users.</h2>
+        <span
+          >Free to start. Your users pay for their own storage, so your app's
+          success is never your bill.</span
+        >
+      </div>
+      <div class="cta-actions">
+        <a href={start} class="cta-btn">Start building</a>
+        <CopyCommand command="npm i @bzr/bazaar" tone="on-bronze" />
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .home {
+    display: flex;
+    flex-direction: column;
+    gap: 120px;
+  }
+  .h2 {
+    font-size: clamp(34px, 4.4vw, 48px);
+    line-height: 1.04;
+  }
+  .bronze {
+    color: var(--bronze);
+  }
+  .flat {
+    margin: 0;
+  }
+  .small {
+    font-size: 13px;
+  }
+  .tiny {
+    font-size: 11px;
+  }
+  .s14 {
+    font-size: 14px;
+  }
+  .s15 {
+    font-size: 15px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .narrow {
+    max-width: 760px;
+  }
+  .go {
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .grid {
+    display: grid;
+    gap: 14px;
+  }
+  .g255 {
+    grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr));
+  }
+  .g300 {
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  }
+  .g320 {
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  }
+
+  /* Hero */
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 56px;
+    padding-top: 88px;
+  }
+  .hero-text {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(48px, 7.4vw, 96px);
+    line-height: 0.96;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+  .lede {
+    margin: 0;
+    max-width: 31em;
+    font-size: 20px;
+  }
+  .users-link {
+    align-self: flex-start;
+    font-size: 15px;
+    text-decoration: none;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
+  .hero-art {
+    flex: 1 1 440px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .diagram {
+    display: flex;
+    align-items: stretch;
+  }
+  .app {
+    flex: 0 1 140px;
+    min-width: 92px;
+    background: var(--gold);
+    color: var(--on-bronze);
+    border-radius: 18px 0 0 18px;
+    padding: 20px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .app-lbl {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    font-weight: 600;
+  }
+  .app-title {
+    font-weight: 700;
+    font-size: 22px;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .app-hosts {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .lines {
+    flex: 1 1 0;
+    min-width: 48px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+    padding: 10px 0;
+  }
+  .lines .ln {
+    margin: 0 8px;
+  }
+  .perm {
+    position: absolute;
+    left: 50%;
+    top: -11px;
+    transform: translateX(-50%);
+    background: var(--bg);
+    padding: 0 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .stalls {
+    flex: 0 1 214px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .stall {
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .stall strong {
+    color: var(--fg-strong);
+    font-size: 16px;
+  }
+  .stall-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+  .wins {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px 16px;
+    align-items: center;
+    font-size: 12px;
+  }
+  .legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .save {
+    width: 9px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--gold);
+  }
+
+  /* Stall motif extras */
+  .st-app {
+    border: 1.6px solid var(--gold);
+    border-radius: 12px;
+    background: rgba(234, 191, 125, 0.07);
+    box-shadow: 0 0 16px rgba(234, 191, 125, 0.18);
+  }
+  .w.gh {
+    border-style: dashed;
+    border-color: var(--gold);
+    animation: gh 4.5s ease-in-out infinite;
+  }
+  @keyframes gh {
+    0%,
+    100% {
+      opacity: 0.45;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @keyframes si {
+    0% {
+      background: transparent;
+      border-color: rgba(234, 191, 125, 0.55);
+    }
+    5%,
+    90% {
+      background: #eabf7d;
+      border-color: #eabf7d;
+    }
+    100% {
+      background: transparent;
+      border-color: rgba(234, 191, 125, 0.55);
+    }
+  }
+  @keyframes arr {
+    0%,
+    52% {
+      box-shadow: 0 0 0 0 rgba(234, 191, 125, 0);
+      transform: scale(1);
+    }
+    58% {
+      box-shadow: 0 0 12px 3px rgba(234, 191, 125, 0.9);
+      transform: scale(1.3);
+    }
+    75%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(234, 191, 125, 0);
+      transform: scale(1);
+    }
+  }
+  .ln {
+    position: relative;
+    height: 0;
+    border-top: 1px dashed var(--bronze-dim);
+  }
+  .pk {
+    position: absolute;
+    top: -3px;
+    left: 0;
+    width: 9px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--gold);
+    box-shadow: 0 0 8px var(--gold);
+    opacity: 0;
+    animation: pk 3s linear infinite;
+  }
+  @keyframes pk {
+    0% {
+      left: 0;
+      opacity: 0;
+    }
+    8% {
+      opacity: 1;
+    }
+    55% {
+      left: calc(100% - 9px);
+      opacity: 1;
+    }
+    62%,
+    100% {
+      left: calc(100% - 9px);
+      opacity: 0;
+    }
+  }
+
+  /* Apps strip */
+  .apps-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    margin-top: -48px;
+  }
+  .cap {
+    font-size: 15px;
+  }
+  .names {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 44px;
+  }
+  .names li {
+    display: flex;
+    flex-direction: column;
+  }
+  .app-name {
+    color: var(--fg-strong);
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 26px;
+    letter-spacing: -0.03em;
+  }
+  .app-name:hover {
+    color: var(--gold);
+  }
+  .ext {
+    font-size: 20px;
+    color: var(--bronze);
+  }
+  .what {
+    font-size: 14px;
+  }
+  .install {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+  }
+
+  /* Audience cards */
+  .ct {
+    color: var(--fg-strong);
+    font-size: 21px;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  .more {
+    color: var(--bronze);
+    font-weight: 600;
+    margin-top: auto;
+  }
+
+  /* Text + visual split */
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+    align-items: center;
+  }
+  .split-text {
+    flex: 1 1 360px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .scale {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .scale-card {
+    padding: 18px;
+    gap: 12px;
+  }
+  .scale-lbl {
+    font-size: 12px;
+  }
+  .million {
+    border-color: var(--bronze-dim);
+  }
+  .dots {
+    height: 96px;
+    overflow: hidden;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-content: flex-start;
+  }
+  .dots span {
+    width: 9px;
+    height: 9px;
+    border: 1px solid var(--bronze);
+    border-radius: 3px;
+    background: rgba(219, 154, 89, 0.12);
+  }
+  .mass {
+    height: 96px;
+    border-radius: 6px;
+    background:
+      repeating-linear-gradient(
+        90deg,
+        rgba(219, 154, 89, 0.35) 0 9px,
+        transparent 9px 13px
+      ),
+      repeating-linear-gradient(0deg, transparent 0 9px, #1f1f1f 9px 13px);
+  }
+  .bill-lbl {
+    margin-top: auto;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .bill {
+    color: var(--fg-strong);
+    font-size: 34px;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .bill.gold {
+    color: var(--gold);
+  }
+
+  /* Trade-off panel */
+  .panel {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 56px 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 64px;
+  }
+  .panel-text {
+    flex: 1 1 340px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .big {
+    font-size: clamp(36px, 4.6vw, 52px);
+    line-height: 1;
+  }
+  .liberating {
+    color: var(--gold);
+    font-style: italic;
+  }
+  .relief {
+    flex: 1 1 460px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .relief-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .relief-row:last-child {
+    border-bottom: 0;
+  }
+  .relief-row strong {
+    color: #6cb68a;
+    white-space: nowrap;
+  }
+  .struck {
+    text-decoration: line-through;
+    text-decoration-color: var(--bronze);
+  }
+
+  /* SDK */
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid #333;
+    border-radius: 999px;
+    padding: 4px 12px;
+  }
+  .editor {
+    flex: 1 1 500px;
+    min-width: 0;
+    background: #111;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  .tabs {
+    display: flex;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+  }
+  .tabs span {
+    padding: 10px 16px;
+    color: var(--fg-strong);
+    border-bottom: 2px solid var(--bronze);
+  }
+  .editor pre.code {
+    border: 0;
+    border-radius: 0;
+    padding: 22px;
+    line-height: 1.75;
+  }
+
+  /* App demos */
+  .head-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+  }
+  .head-row .h2 {
+    max-width: 680px;
+  }
+  .demo {
+    padding: 0;
+    overflow: hidden;
+    gap: 0;
+  }
+  .demo-art {
+    background: #1b1b1b;
+    padding: 22px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+  .mini {
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .mini .mono {
+    font-size: 11px;
+    color: var(--fg-strong);
+  }
+  .wins4 {
+    display: flex;
+    gap: 4px;
+  }
+  .wins6 {
+    display: flex;
+    gap: 6px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .sell {
+    --c: #8fc47e;
+    width: 14px;
+    height: 14px;
+  }
+  .demo-text {
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .demo-text strong {
+    color: var(--fg-strong);
+    font-size: 20px;
+  }
+  .flow {
+    font-size: 12px;
+    color: var(--gold);
+  }
+  .q {
+    color: var(--fg-strong);
+    font-size: 19px;
+  }
+
+  /* CTA */
+  .cta {
+    background: var(--bronze);
+    color: var(--on-bronze);
+    border-radius: 14px;
+    padding: 64px 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 96px;
+  }
+  .cta-text {
+    flex: 1 1 460px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .cta h2 {
+    margin: 0;
+    font-weight: 700;
+    font-size: clamp(36px, 4.6vw, 52px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  .cta-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .cta-btn {
+    background: var(--on-bronze);
+    color: var(--fg-strong);
+    padding: 15px 24px;
+    border-radius: 6px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .cta-btn:hover {
+    color: var(--gold);
+  }
+
+  @media (max-width: 600px) {
+    .home {
+      gap: 88px;
+    }
+    .relief-row {
+      flex-wrap: wrap;
+      gap: 2px 16px;
+    }
+    /* Lines get too short for a horizontal label */
+    .perm {
+      writing-mode: vertical-rl;
+      top: 0;
+      transform: translate(-50%, -50%) rotate(180deg);
+      padding: 6px 0;
+    }
+    .hero {
+      padding-top: 56px;
+    }
+    .app {
+      padding: 16px 12px;
+    }
+    .app-title {
+      font-size: 19px;
+    }
+    .lines {
+      min-width: 28px;
+    }
+    .stall {
+      padding: 10px;
+    }
+    .scale {
+      gap: 8px;
+    }
+    .scale-card {
+      padding: 12px;
+    }
+    .scale-lbl {
+      font-size: 11px;
+    }
+    .bill {
+      font-size: 28px;
+    }
+    .panel,
+    .cta {
+      padding: 36px 20px;
+    }
+  }
+</style>

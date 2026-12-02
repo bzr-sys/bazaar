@@ -1,0 +1,337 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const columns = ["FIREBASE", "SUPABASE", "POCKETBASE", "SOLID"];
+const rows: [string, string, string, string, string, string][] = [
+  [
+    "Users' data lives in",
+    "Each user's own account",
+    "Your project",
+    "Your Postgres",
+    "Your server",
+    "Each user's pod",
+  ],
+  [
+    "Storage paid by",
+    "Each user, free tier first",
+    "You",
+    "You",
+    "You",
+    "User or pod provider",
+  ],
+  [
+    "Access decided by",
+    "The data's owner, by grant",
+    "Rules you write",
+    "Row-level policies you write",
+    "API rules you write",
+    "The pod's owner",
+  ],
+  [
+    "Users sign up with",
+    "A Bazaar account",
+    "Your app",
+    "Your app",
+    "Your app",
+    "A pod provider",
+  ],
+  ["Realtime", "Yes", "Yes", "Yes", "Yes", "Varies by server"],
+  [
+    "Ease of use",
+    "One SDK, plain JSON. Sign-in, sharing and sync built in",
+    "Easy, big SDK; you write the security rules",
+    "Easy if you know SQL and policies",
+    "Easy; you run the server",
+    "Steep: RDF, vocabularies, raw HTTP",
+  ],
+  [
+    "Social",
+    "Contacts, invite links, sharing per document",
+    "Build it yourself",
+    "Build it yourself",
+    "Build it yourself",
+    "Sharing per document; no contacts or invites",
+  ],
+  [
+    "Payments",
+    "Built in. A purchase unlocks data by permission (Beta)",
+    "Stripe extension",
+    "Stripe, wired up yourself",
+    "Stripe, wired up yourself",
+    "None",
+  ],
+  [
+    "Server code",
+    "Not planned",
+    "Yes",
+    "Yes",
+    "Yes (hooks)",
+    "Your own, if any",
+  ],
+  ["Queries across users", "No, by design", "Yes", "Yes, SQL", "Yes", "Hard"],
+  ["End-to-end encryption", "Coming soon", "No", "No", "No", "No"],
+  [
+    "Self-host",
+    "Coming soon: bring your own backend. Fair Source (FSL)",
+    "No",
+    "Yes",
+    "Yes, that's the point",
+    "Yes",
+  ],
+  [
+    "Maturity",
+    "New, small team",
+    "Very mature",
+    "Mature",
+    "Established",
+    "Open standard, smaller ecosystem",
+  ],
+];
+
+const others = [
+  [
+    "Firebase",
+    "Server functions, push notifications, analytics, huge scale and a decade of answers online.",
+  ],
+  [
+    "Supabase",
+    "Real SQL and joins across all users, open-source self-hosting, a big ecosystem.",
+  ],
+  ["PocketBase", "One binary on your own box, full control, no vendor at all."],
+  [
+    "Solid",
+    "An open standard with many providers. The purest form of user-owned data.",
+  ],
+];
+
+const pickBazaar = [
+  "You'd rather not hold your users' data, or be the reason it disappears.",
+  "Your app's logic can run in the browser.",
+  "You want Firebase-like ease with user ownership, not a research project.",
+  "You'd like your app's popularity never to be your bill.",
+];
+const pickOther = [
+  "You need analytics or queries across all users.",
+  "You need scheduled jobs, webhooks or push today.",
+  "Your users can't be asked to make a Bazaar account.",
+  "You need a DPA or certifications now.",
+];
+---
+
+<BaseLayout
+  title="Compare"
+  description="Bazaar vs. Firebase, Supabase, PocketBase and Solid. Including where they win."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>
+        Bazaar vs. the backends you know. <span class="accent"
+          >Including where they win.</span
+        >
+      </h1>
+      <p class="mut lead">
+        The difference isn't the feature list. It's whose database it is. Most
+        backends give the app maker one database for everyone; Bazaar gives each
+        user their own.
+      </p>
+    </header>
+
+    <section class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th><span class="sr">Aspect</span></th>
+            <th class="bz">BAZAAR</th>
+            {columns.map((c) => <th>{c}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {
+            rows.map(([label, bazaar, ...rest]) => (
+              <tr>
+                <th scope="row">{label}</th>
+                <td class="bz">{bazaar}</td>
+                {rest.map((v) => (
+                  <td>{v}</td>
+                ))}
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </section>
+
+    <section class="stack">
+      <h2 class="h2">Pick them when you need this.</h2>
+      <div class="grid4">
+        {
+          others.map(([name, text]) => (
+            <div class="card">
+              <strong class="ct">{name}</strong>
+              <span class="mut f15">{text}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="grid2">
+      <div class="card pick bz-card">
+        <strong class="pt gold">Pick Bazaar if</strong>
+        <div class="col">
+          {pickBazaar.map((t) => <span class="li">{t}</span>)}
+        </div>
+      </div>
+      <div class="card pick">
+        <strong class="pt">Pick something else if</strong>
+        <div class="col mut">
+          {pickOther.map((t) => <span class="li">{t}</span>)}
+        </div>
+      </div>
+    </section>
+
+    <span class="mut f14"
+      >Compared as of November 2026, from each product's public docs. Spot a
+      mistake? Tell us on X (@bzrsys) and we'll fix it.</span
+    >
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 88px;
+  }
+  .accent {
+    color: var(--bronze);
+  }
+  .gold {
+    color: var(--gold);
+  }
+  .f15 {
+    font-size: 15px;
+  }
+  .f14 {
+    font-size: 14px;
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 900px;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .lead {
+    margin: 0;
+    font-size: 20px;
+    max-width: 36em;
+  }
+
+  .scroll {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    min-width: 900px;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  th,
+  td {
+    padding: 14px 16px;
+    text-align: left;
+    vertical-align: top;
+  }
+  thead th {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 500;
+    background: var(--bg-2);
+  }
+  tbody tr {
+    border-top: 1px solid var(--line);
+  }
+  tbody th {
+    color: var(--fg-strong);
+    font-weight: 500;
+    width: 170px;
+  }
+  td.bz {
+    background: rgba(219, 154, 89, 0.06);
+    color: var(--fg-strong);
+  }
+  th.bz {
+    color: var(--gold);
+    background: #241d15;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .card {
+    gap: 8px;
+  }
+  .grid4 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: 14px;
+  }
+  .ct {
+    color: var(--fg-strong);
+    font-size: 20px;
+  }
+  .grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+    gap: 14px;
+  }
+  .pick {
+    padding: 28px;
+  }
+  .bz-card {
+    border-color: var(--bronze-dim);
+  }
+  .pt {
+    font-size: 22px;
+  }
+  .pick:not(.bz-card) .pt {
+    color: var(--fg-strong);
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+  }
+  .li {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  @media (max-width: 480px) {
+    .pick {
+      padding: 22px 20px;
+    }
+  }
+</style>

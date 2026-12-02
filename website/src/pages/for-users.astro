@@ -1,0 +1,456 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { CLOUD_URL } from "../utils";
+---
+
+<BaseLayout
+  title="For users"
+  description="You signed in with Bazaar. Here's what that means: one account for every Bazaar app, and your data kept in your account."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>You signed in with Bazaar. <span>Here's what that means.</span></h1>
+      <p class="mut">
+        Bazaar is the account behind the app you're using. The people who made
+        that app build on Bazaar, so your data is kept in your account instead
+        of on their servers.
+      </p>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <div class="wins"><span class="w on"></span></div>
+        <strong>One account for every Bazaar app.</strong><span class="mut sm"
+          >Sign up once. The next Bazaar app is one click, with the same login.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w on"></span>
+        </div>
+        <strong>Your data sits in your account.</strong><span class="mut sm"
+          >Not on the app maker's servers. What you save in an app is stored in
+          your Bazaar account.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w"></span><span class="w on"
+          ></span>
+        </div>
+        <strong>Each app gets its own space.</strong><span class="mut sm"
+          >An app works in its own part of your account. It can't see what your
+          other apps store.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w dashed"></span>
+        </div>
+        <strong>Download or delete, anytime.</strong><span class="mut sm"
+          >Each app's data is in your dashboard. Download it as a file or delete
+          it.</span
+        >
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="split-text">
+        <h2 class="h2">You share on purpose, and you can take it back.</h2>
+        <p class="mut lead">
+          Nothing you store is shared until you share it. Share with one person,
+          an organization, or anyone with a link, for reading or editing.
+          Changed your mind? Take the share back and they lose access.
+        </p>
+      </div>
+      <div
+        class="share"
+        role="img"
+        aria-label="Your account shares one database with a friend's account; the share can be taken back."
+      >
+        <div class="st stall">
+          <span class="w on"></span><span class="w on"></span><span class="w on"
+          ></span><span class="w"></span>
+        </div>
+        <svg
+          width="140"
+          height="40"
+          viewBox="0 0 140 40"
+          aria-hidden="true"
+          class="share-line"
+          ><path
+            d="M6 20H134"
+            stroke="#eabf7d"
+            stroke-width="1.6"
+            stroke-dasharray="3 6"
+            stroke-linecap="round"></path><text
+            x="70"
+            y="12"
+            text-anchor="middle"
+            fill="#a19d97"
+            font-family="Geist Mono Variable, monospace"
+            font-size="11">read · revocable</text
+          ></svg
+        >
+        <div class="st stall friend">
+          <span class="w on shared"></span><span class="w"></span><span
+            class="w"></span><span class="w"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="stack">
+      <div class="stack-head">
+        <h2 class="h2">The app might be free. You're still not the product.</h2>
+        <p class="mut lead">
+          On most free apps, your data pays the bill. Here nobody earns from it:
+          the app maker never holds it, and Bazaar is paid for storage, not
+          attention.
+        </p>
+      </div>
+      <div class="grid roles">
+        <div class="card">
+          <strong>Earns from a good app.</strong><span class="kicker"
+            >The app maker</span
+          ><span class="mut sm"
+            >By selling it, or a pro version, if they want. Your data isn't
+            theirs to sell: it never reaches their servers.</span
+          >
+        </div>
+        <div class="card">
+          <strong>Earns from storage.</strong><span class="kicker">Bazaar</span
+          ><span class="mut sm"
+            >Bigger plans, organization plans and a fee on sales. No ads, no
+            selling your data.</span
+          >
+        </div>
+        <div class="card">
+          <strong>Pay only if you need more room.</strong><span class="kicker"
+            >You</span
+          ><span class="mut sm"
+            >Once, for every app. The free account covers everyday use.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="card truth">
+      <h2 class="h2">What's true today, and what's coming.</h2>
+      <div class="truth-grid">
+        <div class="li">
+          <strong>Bazaar can technically read your data.</strong><span
+            class="mut sm"
+            >There's no end-to-end encryption yet. It's <span class="soon"
+              >COMING SOON</span
+            >. Until then, the <a href="/privacy">privacy policy</a> says what we
+            do with it.</span
+          >
+        </div>
+        <div class="li">
+          <strong>If an app shuts down, your data stays.</strong><span
+            class="mut sm"
+            >It's in your account, not the app's, and you can download it.
+            Moving it straight into another app is <span class="soon"
+              >PLANNED</span
+            >.</span
+          >
+        </div>
+        <div class="li">
+          <strong>The app sees what you do in it.</strong><span class="mut sm"
+            >While you're signed in, an app can read and change its own space.
+            Use apps you trust.</span
+          >
+        </div>
+        <div class="li">
+          <strong>US or EU, your choice.</strong><span class="mut sm"
+            >You pick the region when you sign up, and your account and app data
+            are kept there. Bazaar itself is a US company.</span
+          >
+        </div>
+        <div class="li">
+          <strong>Bazaar is one company.</strong><span class="mut sm"
+            >Not a protocol with many providers. Bring your own backend is <span
+              class="soon">COMING SOON</span
+            >: keep your data on your own server or a host you pick. If we shut
+            down: at least 3 months' notice and exports for everyone.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="split top">
+      <div class="split-text">
+        <h2 class="h2">Free to start. One upgrade covers every app.</h2>
+        <p class="mut lead">
+          Your account comes with 25 MB of data and 100 MB of files, shared by
+          all your Bazaar apps. If you need more, you upgrade your account once,
+          not each app.
+        </p>
+        <a href="/pricing" class="plain">See plans, from $5 a month →</a>
+      </div>
+      <div class="stats">
+        <div class="card">
+          <span class="mono stat">25 MB</span><span class="mut sm"
+            >data, free</span
+          >
+        </div>
+        <div class="card">
+          <span class="mono stat">100 MB</span><span class="mut sm"
+            >files, free</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="end">
+      <div class="end-text">
+        <h2 class="h2">One account, more apps.</h2>
+        <span class="mut">Your Bazaar login already works in all of them.</span>
+      </div>
+      <div class="end-btns">
+        <a href="/apps" class="btn">Try the apps</a><a
+          href={CLOUD_URL}
+          class="btn2">Open your dashboard</a
+        >
+      </div>
+      <a href="/for-organizations" class="plain end-link"
+        ><span class="mut">Using Bazaar apps as a club, team or company?</span> Bazaar
+        for organizations →</a
+      >
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 96px;
+  }
+  .card {
+    gap: 8px;
+  }
+  .card strong {
+    color: var(--fg-strong);
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  .sm {
+    font-size: 15px;
+  }
+  .lead {
+    margin: 0;
+    font-size: 18px;
+  }
+  .kicker {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--bronze);
+  }
+  /* Three open columns rather than boxed cards */
+  .roles > .card {
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    padding: 20px 0 0;
+  }
+  .plain {
+    font-size: 16px;
+    text-decoration: none;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 900px;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 20px;
+    max-width: 36em;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: 14px;
+  }
+  .wins {
+    display: flex;
+    gap: 6px;
+    height: 22px;
+    align-items: center;
+  }
+  .w.dashed {
+    border-style: dashed;
+  }
+
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+    align-items: center;
+  }
+  .split.top {
+    gap: 32px 56px;
+    align-items: flex-start;
+  }
+  .split-text {
+    flex: 1 1 460px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .share {
+    flex: 1 1 360px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stall {
+    flex: none;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: repeat(2, 18px);
+    gap: 6px;
+  }
+  .stall .w {
+    width: 18px;
+    height: 18px;
+  }
+  .stall.friend {
+    border-color: var(--bronze-dim);
+  }
+  .stall .w.shared {
+    border-style: dashed;
+    background: transparent;
+  }
+  .share-line {
+    flex: 0 1 140px;
+    min-width: 0;
+    height: auto;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .stack-head {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 760px;
+  }
+
+  /* Title left, one column of items right; .card (site.css) sets column */
+  .card.truth {
+    padding: 40px;
+    border-color: var(--bronze-dim);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 20px 56px;
+  }
+  .truth .h2 {
+    flex: 1 1 320px;
+    min-width: 0;
+    font-size: 36px;
+  }
+  .truth-grid {
+    flex: 2 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .li {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .li strong {
+    color: var(--fg-strong);
+    font-size: inherit;
+    letter-spacing: normal;
+  }
+
+  .stats {
+    flex: 1 1 360px;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .stat {
+    font-size: 32px;
+    font-weight: 600;
+    color: var(--gold);
+    line-height: 1;
+  }
+
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 56px;
+  }
+  .end-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .end .h2 {
+    font-size: 40px;
+  }
+  .end-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .end-link {
+    flex-basis: 100%;
+    font-size: 15px;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+      gap: 72px;
+    }
+    .card.truth {
+      padding: 24px 18px;
+    }
+    .truth .h2,
+    .end .h2 {
+      font-size: 32px;
+    }
+    .stats .card {
+      padding: 18px;
+    }
+    .stat {
+      font-size: 26px;
+    }
+  }
+</style>

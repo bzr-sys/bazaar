@@ -1,0 +1,71 @@
+import request from "supertest";
+import type http from "http";
+
+import { genAuthToken } from "../controllers/login.ts";
+import { server } from "../server.ts";
+import { metricsApp, register } from "../metrics.ts";
+import { collectionNames } from "../db/names.ts";
+import { getDbCases } from "./helpers/db-cases.ts";
+import { useTestContextOnce } from "./helpers/context.ts";
+import type { ServerConfig } from "../types/config.ts";
+import { bazaarDb } from "./helpers/bazaar-db.ts";
+
+for (const { factory, name } of getDbCases()) {
+  describe(`/metrics - ${name}`, () => {
+    const ctx = useTestContextOnce({ factory });
+    const userId = "mt-user";
+    let httpServer: http.Server;
+
+    const jwt = () =>
+      `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+
+    beforeAll(async () => {
+      const { dbs, serverConfig } = ctx();
+      const sc = serverConfig as Record<string, unknown>;
+      sc.frontendDir = "./";
+      sc.getDataLocation = async () => undefined;
+      httpServer = server(serverConfig as unknown as ServerConfig);
+      await bazaarDb(dbs).insertOne(collectionNames.users, {
+        id: userId,
+        email: "mt@metrics.test",
+        name: "M",
+        handle: "mtuser",
+      });
+    });
+
+    afterAll(() => {
+      httpServer?.close();
+    });
+
+    it("isn't served on the app's port", async () => {
+      const res = await request(httpServer)
+        .get("/metrics")
+        .set("Accept", "*/*");
+      expect(res.status).toBe(404);
+      expect(res.text).not.toContain("http_requests_total");
+    });
+
+    it("labels requests by route template, without IDs", async () => {
+      register.resetMetrics();
+      const app = request(httpServer);
+      await app.get("/api/v1/apps/app-id-1").set("Authorization", jwt());
+      await app
+        .get("/api/v1/teams/team-id-1/permissions")
+        .set("Authorization", jwt());
+      await app.get("/api/v1/apps/app-id-2");
+      await app.get("/.env");
+      await app.get("/phpinfo.php");
+
+      const res = await request(metricsApp()).get("/metrics");
+      expect(res.status).toBe(200);
+      const routes = [
+        ...res.text.matchAll(/^http_requests_total\{.*route="([^"]*)"/gm),
+      ].map((m) => m[1]);
+      expect([...new Set(routes)].sort()).toEqual([
+        "/api/v1/apps/:appId",
+        "/api/v1/teams/:teamId/permissions/",
+        "unmatched",
+      ]);
+    });
+  });
+}

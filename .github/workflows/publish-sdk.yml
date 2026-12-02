@@ -1,0 +1,112 @@
+name: Publish SDK to NPM
+
+# Publishes public packages that the SDK release depends on, in order:
+#   1. @bzr/bazaar-types  (tags: types-v*, and also sdk-v* when that version is not on npm yet)
+#   2. @bzr/bazaar        (tags: sdk-v* only)
+#
+# pnpm rewrites the SDK's workspace:* dependency to the types package version.
+# The built .d.ts re-exports @bzr/bazaar-types, so types must be on npm first.
+# Do not publish a version already on npm. @bzr/bazaar@1.5.0 is already published;
+# bump sdk/package.json before pushing an sdk-v* tag.
+#
+# Trusted publishing: id-token: write lets npm use GitHub OIDC when this repo is
+# configured as a trusted publisher for each package. NPM_TOKEN is the fallback
+# (NODE_AUTH_TOKEN). Do not add a 2FA-bypass automation token. An empty token is
+# removed so it does not override OIDC.
+#
+# pnpm 10 can exchange a GitHub OIDC token, but only pnpm 11.0.7+ prefers OIDC
+# over a static _authToken. This repo is pinned to pnpm 10, so install/build
+# stay on pnpm and the upload is `npm publish` of the tarball from `pnpm pack`
+# (pack still rewrites workspace:*).
+# setup-node@v4 with registry-url exports a dummy NODE_AUTH_TOKEN. That is
+# omitted here; the publish step writes a token only when NPM_TOKEN is set.
+# Do not pass --provenance. This repository is private, and npm rejects
+# provenance attestations whose GitHub source is not public.
+#
+# Not published here (private: true): @bzr/bazaar-server, @bzr/bazaar-frontend,
+# @bzr/brand, website, and the monorepo root.
+# @bzr/bazaar-mock is not private, but it is published by publish-mock.yml on
+# mock-v* tags. Its runtime bundle includes the private server package.
+
+on:
+  push:
+    tags:
+      - "sdk-v*"
+      - "types-v*"
+
+jobs:
+  publish:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build types
+        run: pnpm --filter @bzr/bazaar-types run build
+
+      - name: Publish @bzr/bazaar-types
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            unset NODE_AUTH_TOKEN
+            if [ -n "${NPM_CONFIG_USERCONFIG:-}" ] && [ -f "$NPM_CONFIG_USERCONFIG" ]; then
+              sed -i '/_authToken/d' "$NPM_CONFIG_USERCONFIG"
+            fi
+          else
+            npm config set --location=user "//registry.npmjs.org/:_authToken" "${NODE_AUTH_TOKEN}"
+          fi
+          VERSION="$(node --input-type=module -e "import { readFileSync } from 'node:fs'; process.stdout.write(JSON.parse(readFileSync('types/package.json','utf8')).version)")"
+          if npm view "@bzr/bazaar-types@${VERSION}" version >/dev/null 2>&1; then
+            echo "@bzr/bazaar-types@${VERSION} already published"
+          else
+            dest="${RUNNER_TEMP}/pack-types"
+            rm -rf "$dest"
+            mkdir -p "$dest"
+            # pnpm 9.0.0 pack did not accept --filter (it errored on the recursive flag).
+            pnpm --dir types pack --pack-destination "$dest"
+            tarball="$(find "$dest" -name '*.tgz' -print -quit)"
+            test -n "$tarball"
+            npm publish "$tarball" --access public
+          fi
+
+      - name: Build SDK
+        if: startsWith(github.ref_name, 'sdk-v')
+        run: pnpm --filter @bzr/bazaar run build
+
+      - name: Publish @bzr/bazaar
+        if: startsWith(github.ref_name, 'sdk-v')
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            unset NODE_AUTH_TOKEN
+            if [ -n "${NPM_CONFIG_USERCONFIG:-}" ] && [ -f "$NPM_CONFIG_USERCONFIG" ]; then
+              sed -i '/_authToken/d' "$NPM_CONFIG_USERCONFIG"
+            fi
+          else
+            npm config set --location=user "//registry.npmjs.org/:_authToken" "${NODE_AUTH_TOKEN}"
+          fi
+          dest="${RUNNER_TEMP}/pack-sdk"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          # pnpm 9.0.0 pack did not accept --filter (it errored on the recursive flag).
+          pnpm --dir sdk pack --pack-destination "$dest"
+          tarball="$(find "$dest" -name '*.tgz' -print -quit)"
+          test -n "$tarball"
+          npm publish "$tarball" --access public

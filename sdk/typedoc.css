@@ -1,0 +1,59 @@
+/* API reference in the docs' palette (website/src/styles/docs.css).
+   Dark in both OS modes, like the rest of the site. */
+:root {
+  --light-color-background: #171717;
+  --light-color-background-secondary: #1f1f1f;
+  --light-color-background-active: #2a2016;
+  --light-color-accent: #3a3a3a;
+  --light-color-text: #d6d3cf;
+  --light-color-contrast-text: #f5f2ed;
+  --light-color-text-aside: #a19d97;
+  --light-color-link: #db9a59;
+  --light-color-focus-outline: #eabf7d;
+  --light-color-icon-background: #1f1f1f;
+  --light-color-icon-text: #d6d3cf;
+  --light-color-comment-tag: #262626;
+  --light-color-comment-tag-text: #d6d3cf;
+  --light-color-scheme: dark;
+
+  --dark-color-background: #171717;
+  --dark-color-background-secondary: #1f1f1f;
+  --dark-color-background-active: #2a2016;
+  --dark-color-accent: #3a3a3a;
+  --dark-color-text: #d6d3cf;
+  --dark-color-contrast-text: #f5f2ed;
+  --dark-color-text-aside: #a19d97;
+  --dark-color-link: #db9a59;
+  --dark-color-focus-outline: #eabf7d;
+  --dark-color-icon-background: #1f1f1f;
+  --dark-color-icon-text: #d6d3cf;
+  --dark-color-comment-tag: #262626;
+  --dark-color-comment-tag-text: #d6d3cf;
+  --dark-color-scheme: dark;
+
+  /* Kinds: the site's code colors */
+  --light-color-ts-keyword: #c4a7e7;
+  --dark-color-ts-keyword: #c4a7e7;
+  --light-color-ts-function: #eabf7d;
+  --dark-color-ts-function: #eabf7d;
+  --light-color-ts-method: #eabf7d;
+  --dark-color-ts-method: #eabf7d;
+  --light-color-ts-class: #5fb3a8;
+  --dark-color-ts-class: #5fb3a8;
+  --light-color-ts-interface: #5fb3a8;
+  --dark-color-ts-interface: #5fb3a8;
+  --light-color-ts-type-alias: #5fb3a8;
+  --dark-color-ts-type-alias: #5fb3a8;
+  --light-color-ts-property: #9ec3e6;
+  --dark-color-ts-property: #9ec3e6;
+  --light-color-ts-variable: #9ec3e6;
+  --dark-color-ts-variable: #9ec3e6;
+  --light-color-ts-enum: #e3a978;
+  --dark-color-ts-enum: #e3a978;
+  --light-color-ts-type-parameter: #e3a978;
+  --dark-color-ts-type-parameter: #e3a978;
+}
+
+a:hover {
+  color: #eabf7d;
+}

@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+*.tgz
+mock/.prepack-backup.json
+
+# IDE
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Test coverage
+coverage/
+
+# Environment variables
+.env
+.env.test
+.env.*.local
+
+# Local databases
+.db/
+
+# Turbo
+.turbo/
+
+# Generated API docs
+sdk/docs-out/
+website/public/api/
+
+# pnpm lock file — DO commit this (needed for --frozen-lockfile in CI)
+
+# Nix
+*.qcow2
+result
+
+# Docker dev data
+dev-data/
+
+# Per-person Claude Code permissions
+.claude/settings.local.json

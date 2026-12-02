@@ -1,0 +1,144 @@
+@import "tailwindcss";
+/* Self-hosted, so no visitor IPs go to a font CDN */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@plugin "@tailwindcss/typography";
+@plugin "daisyui" {
+  themes: false;
+}
+
+/* Bazaar theme, same palette as the website (website/src/styles/site.css).
+   Keep in sync with @bzr/brand tokens (brand/src/tokens.ts).
+   base-100 = page, base-300 = raised surface (cards), base-200 = deeper inset. */
+@plugin "daisyui/theme" {
+  name: "bazaar";
+  default: true;
+  color-scheme: dark;
+  --color-base-100: #171717;
+  --color-base-200: #131313;
+  --color-base-300: #1f1f1f;
+  --color-base-content: #d6d3cf;
+  --color-primary: #db9a59;
+  --color-primary-content: #1d1710;
+  --color-secondary: #eabf7d;
+  --color-secondary-content: #1d1710;
+  --color-accent: #eabf7d;
+  --color-accent-content: #1d1710;
+  --color-neutral: #262626;
+  --color-neutral-content: #d6d3cf;
+  --color-info: oklch(62.616% 0.143 240.033);
+  --color-info-content: oklch(12.523% 0.028 240.033);
+  --color-success: oklch(70.226% 0.094 156.596);
+  --color-success-content: oklch(14.045% 0.018 156.596);
+  --color-warning: oklch(77.482% 0.115 81.519);
+  --color-warning-content: oklch(15.496% 0.023 81.519);
+  --color-error: oklch(51.61% 0.146 29.674);
+  --color-error-content: oklch(90.322% 0.029 29.674);
+  --radius-selector: 4px;
+  --radius-field: 6px;
+  --radius-box: 10px;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  /* Headings and emphasis; muted secondary text */
+  --color-strong: #f5f2ed;
+  --color-muted: #a19d97;
+  /* Hairlines: card borders and dividers; stronger for outlines */
+  --color-line: #2e2e2e;
+  --color-line-2: #3a3a3a;
+  /* Bronze for hover borders */
+  --color-bronze-dim: #6b5236;
+}
+
+/* Restore DaisyUI v4 form layout behavior */
+.label:not(.flex, .inline-flex) {
+  display: block;
+}
+.label {
+  padding-block: 0.5rem;
+  color: inherit;
+}
+.input,
+.select {
+  width: 100%;
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    color: var(--color-strong);
+  }
+}
+
+.card {
+  border: 1px solid var(--color-line);
+}
+.card-title {
+  color: var(--color-strong);
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+}
+
+/* Bronze buttons turn gold on hover, like the website */
+.btn-primary:hover {
+  --btn-color: var(--color-secondary);
+  --btn-bg: var(--color-secondary);
+}
+
+/* Plain buttons: hairline outline, no fill */
+.btn:not(
+  .btn-primary,
+  .btn-secondary,
+  .btn-accent,
+  .btn-neutral,
+  .btn-info,
+  .btn-success,
+  .btn-warning,
+  .btn-error,
+  .btn-ghost,
+  .btn-link,
+  .btn-soft,
+  .btn-dash,
+  .btn-outline
+),
+.btn-outline:not(
+  .btn-primary,
+  .btn-secondary,
+  .btn-accent,
+  .btn-neutral,
+  .btn-info,
+  .btn-success,
+  .btn-warning,
+  .btn-error
+) {
+  --btn-bg: transparent;
+  --btn-border: var(--color-line-2);
+  --btn-fg: var(--color-strong);
+  &:hover {
+    --btn-bg: transparent;
+    --btn-border: var(--color-bronze-dim);
+  }
+}
+
+/* Rows separated by hairlines, e.g. members, contacts, apps */
+.rows > * + * {
+  border-top: 1px solid var(--color-line);
+}
+
+/* Small uppercase section label */
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}

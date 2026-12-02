@@ -1,0 +1,383 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const features = [
+  ["Login", "#eabf7d"],
+  ["Data", "#db9a59"],
+  ["Sharing", "#5fb3a8"],
+  ["Social", "#e48f8f"],
+  ["Files", "#7fb0e0"],
+  ["Organizations", "#a993e0"],
+  ["Selling", "#8fc47e"],
+];
+
+const apps: {
+  name: string;
+  text: string;
+  from: { name: string; detail: string; kind?: "app-own" | "org" };
+  line: string;
+  to: { name: string; detail: string; dashed?: boolean };
+  uses: string[];
+  live: { label: string; url: string };
+}[] = [
+  {
+    name: "Battleship",
+    text: "Two-player classic. The opponent sees your shots, never your ships. Invite by link.",
+    from: { name: "You", detail: "your half" },
+    line: "read, both ways",
+    to: { name: "Opponent", detail: "their half" },
+    uses: ["Login", "Data", "Sharing", "Social"],
+    live: { label: "Play", url: "https://battleship.bzr.dev" },
+  },
+  {
+    name: "Buzz",
+    text: "A small Twitter. No central posts table: your timeline is assembled from the people you follow.",
+    from: { name: "Author", detail: "posts" },
+    line: "anyone: read",
+    to: { name: "Followers", detail: "timeline", dashed: true },
+    uses: ["Login", "Data", "Sharing", "Social"],
+    live: { label: "Open", url: "https://buzz.bzr.dev" },
+  },
+  {
+    name: "Banter",
+    text: "One-to-one chat. You keep what you said; the other person can read it.",
+    from: { name: "Sender", detail: "messages sent" },
+    line: "recipient: read",
+    to: { name: "Recipient", detail: "reads them", dashed: true },
+    uses: ["Login", "Data", "Sharing", "Social"],
+    live: { label: "Open", url: "https://banter.bzr.dev" },
+  },
+  {
+    name: "Baffle",
+    text: "Daily logic puzzles, free. Extra packs sell from the app's own database. Your progress stays yours.",
+    from: { name: "App", detail: "level packs", kind: "app-own" },
+    line: "buyers: read",
+    to: { name: "Player", detail: "progress", dashed: true },
+    uses: ["Login", "Data", "Sharing", "Social", "Selling"],
+    live: { label: "Play", url: "https://baffle.bzr.dev" },
+  },
+  {
+    name: "Benefactor",
+    text: "Patreon-like memberships for creators: monthly tiers, members-only posts, follows and comments.",
+    from: { name: "Creator", detail: "tiers · posts" },
+    line: "members, per tier",
+    to: { name: "Member", detail: "reads", dashed: true },
+    uses: ["Login", "Data", "Sharing", "Social", "Files", "Selling"],
+    live: { label: "Open", url: "https://benefactor.bzr.dev" },
+  },
+  {
+    name: "Korero",
+    text: "Async updates for teams. The conversation belongs to the organization, not the tool. The Bazaar team ran on it.",
+    from: { name: "Org", detail: "threads · updates", kind: "org" },
+    line: "members: read · write",
+    to: { name: "Team", detail: "members", dashed: true },
+    uses: ["Login", "Data", "Sharing", "Social", "Organizations"],
+    live: { label: "Open", url: "https://koreroapp.com" },
+  },
+];
+---
+
+<BaseLayout
+  title="Apps"
+  description="Six apps built on Bazaar, zero app servers. See whose database the data lives in, open the source, fork it."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <div class="hero-text">
+        <h1>Six apps. <span class="accent">Zero app servers.</span></h1>
+        <p class="mut lead">
+          Each is a static site. Each card shows whose database the data lives
+          in, who it's shared with, and which features the code uses. Open the
+          source, fork it, make it yours.
+        </p>
+      </div>
+      <div class="mono mut key" aria-label="Feature colour key">
+        {
+          features.map(([label, c]) => (
+            <span class="key-item">
+              <span class="fw" style={`--c: ${c}`} />
+              {label}
+            </span>
+          ))
+        }
+      </div>
+    </header>
+
+    <section class="grid">
+      {
+        apps.map((app) => (
+          <div class="app">
+            <div class="scene">
+              <div class:list={["st", app.from.kind]}>
+                <span class="nm">{app.from.name}</span>
+                <span class="dt">{app.from.detail}</span>
+              </div>
+              <div class="ln">
+                <span>{app.line}</span>
+              </div>
+              <div class:list={["st", { to: app.to.dashed }]}>
+                <span class="nm">{app.to.name}</span>
+                <span class="dt">{app.to.detail}</span>
+              </div>
+            </div>
+            <div class="body">
+              <strong class="name">{app.name}</strong>
+              <span class="mut desc">{app.text}</span>
+              <div
+                class="uses"
+                aria-label={`Uses: ${app.uses.join(", ")}`}
+                role="img"
+              >
+                {features.map(([label, c]) => (
+                  <span
+                    class:list={["fw", { off: !app.uses.includes(label) }]}
+                    style={`--c: ${c}`}
+                  />
+                ))}
+              </div>
+              <div class="lk">
+                <a href={app.live.url}>
+                  {app.live.label} <span aria-hidden="true">↗</span>
+                </a>
+                <a
+                  href={`https://github.com/bzr-sys/${app.name.toLowerCase()}`}
+                >
+                  Source <span aria-hidden="true">↗</span>
+                </a>
+              </div>
+            </div>
+          </div>
+        ))
+      }
+    </section>
+
+    <section class="box">
+      <div class="box-text">
+        <strong class="box-title">Built something? We'd like to show it.</strong
+        >
+        <span class="mut"
+          >Send a link to @bzrsys on X. We feature apps that keep users' data in
+          users' hands.</span
+        >
+      </div>
+      <div class="row">
+        <a href="https://x.com/bzrsys" class="btn">Submit your app</a><a
+          href="/docs/start-here/getting-started"
+          class="btn2">Start building</a
+        >
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 64px;
+  }
+  .accent {
+    color: var(--bronze);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .hero-text {
+    flex: 1 1 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .lead {
+    margin: 0;
+    font-size: 20px;
+    max-width: 32em;
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 12px;
+    max-width: 360px;
+  }
+  .key-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(330px, 100%), 1fr));
+    gap: 14px;
+  }
+  .app {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .scene {
+    background: #1b1b1b;
+    border-bottom: 1px solid var(--line);
+    padding: 22px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 110px;
+  }
+  .st {
+    box-shadow: 0 0 16px rgba(219, 154, 89, 0.16);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .st.app-own {
+    border-color: var(--gold);
+    background: rgba(234, 191, 125, 0.07);
+  }
+  .st.org {
+    border-radius: 14px;
+    background: rgba(219, 154, 89, 0.1);
+  }
+  .st.to {
+    border-style: dashed;
+    box-shadow: none;
+  }
+  .nm {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 11px;
+    color: var(--fg-strong);
+  }
+  .dt {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .ln {
+    position: relative;
+    flex: 1;
+    min-width: 30px;
+    height: 0;
+    border-top: 1px dashed var(--bronze-dim);
+  }
+  .ln span {
+    position: absolute;
+    left: 50%;
+    top: -10px;
+    transform: translateX(-50%);
+    background: #1b1b1b;
+    padding: 0 6px;
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 10px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .fw {
+    border: 1.2px solid var(--c);
+  }
+  .fw.off {
+    background: transparent;
+    opacity: 0.45;
+  }
+  .body {
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+  }
+  .name {
+    color: var(--fg-strong);
+    font-size: 21px;
+  }
+  .desc {
+    font-size: 15px;
+  }
+  .uses {
+    display: flex;
+    gap: 5px;
+  }
+  .lk {
+    display: flex;
+    gap: 16px;
+    margin-top: auto;
+    padding-top: 6px;
+    font-weight: 600;
+    font-size: 15px;
+  }
+  .lk a {
+    text-decoration: none;
+  }
+
+  .box {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 44px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .box-text {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .box-title {
+    color: var(--fg-strong);
+    font-size: 28px;
+    letter-spacing: -0.03em;
+  }
+  @media (max-width: 480px) {
+    .scene {
+      padding: 22px 14px;
+      gap: 8px;
+    }
+    .ln {
+      flex: 1 0 68px;
+    }
+    .ln span {
+      top: 0;
+      left: 0;
+      right: 0;
+      transform: translateY(-50%);
+      padding: 0 4px;
+      white-space: normal;
+      text-align: center;
+      line-height: 1.3;
+    }
+    .box {
+      padding: 28px 20px;
+    }
+  }
+</style>

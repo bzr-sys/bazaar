@@ -1,0 +1,463 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const mailto =
+  "mailto:sales@bzr.dev?subject=" +
+  encodeURIComponent("Bazaar for our team") +
+  "&body=" +
+  encodeURIComponent("Team size:\n\nWhat we'd build first:\n");
+---
+
+<BaseLayout
+  title="Teams and clubs"
+  description="Internal tools on data your organization owns. Someone on your team builds the tool; the data lands in your organization's account."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <div class="hero-text">
+        <h1>Internal tools on data <span>your org owns.</span></h1>
+        <p class="mut">
+          Someone on your team can build the tool you need this week, with AI or
+          without. The data lands in your organization's account, not in a
+          database the builder happens to run.
+        </p>
+        <div class="hero-cta">
+          <a href="#talk" class="btn">Talk to us</a><span class="mono mut small"
+            >Team from $10/mo, flat</span
+          >
+        </div>
+      </div>
+      <div
+        class="diagram"
+        role="img"
+        aria-label="Three apps, an inventory app, a rota app and a handbook app, all read and write one organization's database. Members Ana, Ben and Cleo have access; Dan was removed."
+      >
+        <div class="apps">
+          <span class="st-app">Inventory app</span><span class="st-app"
+            >Rota app</span
+          ><span class="st-app">Handbook app</span>
+        </div>
+        <div class="links"><span></span><span></span><span></span></div>
+        <div class="st-org">
+          <div class="org-head">
+            <strong>Acme Studio · organization</strong><span
+              class="mono mut tiny">1.2 GB</span
+            >
+          </div>
+          <div class="wins">
+            <span class="w on"></span><span class="w on"></span><span
+              class="w on"></span><span class="w on"></span><span class="w"
+            ></span>
+          </div>
+          <div class="mems">
+            <div class="mem">
+              <span>Ana</span><span class="mono role admin">admin</span>
+            </div>
+            <div class="mem">
+              <span>Ben</span><span class="mono mut role">member</span>
+            </div>
+            <div class="mem">
+              <span>Cleo</span><span class="mono mut role">member</span>
+            </div>
+            <div class="mem">
+              <span class="gone">Dan</span><span class="mono role removed"
+                >removed · no access</span
+              >
+            </div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="roles">
+      <div class="card">
+        <strong>The data stays when people go</strong><span class="kicker"
+          >For the team lead</span
+        ><span class="mut"
+          >It belongs to the organization. Whoever built the app can leave; the
+          app and the data keep working.</span
+        >
+      </div>
+      <div class="card">
+        <strong>One place to grant and revoke</strong><span class="kicker"
+          >For whoever runs access</span
+        ><span class="mut"
+          >Members sign in with their own account. Remove someone and their
+          access to org data ends at once. Nobody, admins included, gets
+          implicit access. Business adds a 30-day audit log.</span
+        >
+      </div>
+      <div class="card">
+        <strong>One bill, any number of apps</strong><span class="kicker"
+          >For whoever pays</span
+        ><span class="mut"
+          >Team is $10 a month, flat. Business is $25 per member. No per-app
+          seats, no hosting invoice per tool.</span
+        >
+      </div>
+    </section>
+
+    <section class="club">
+      <div class="club-text">
+        <h2 class="h2">Club tools that don't leave when your volunteers do.</h2>
+        <p class="mut">
+          The rota, the member list, the kit inventory sit in the club's
+          account, not in last year's treasurer's spreadsheet. A flat $10 a
+          month, however many members.
+        </p>
+      </div>
+      <div class="club-list">
+        <div class="tick">
+          <span class="ok">✓</span><span
+            >Hand over to next year's volunteers by changing an admin</span
+          >
+        </div>
+        <div class="tick">
+          <span class="ok">✓</span><span
+            >Someone in the club can build exactly what you need, with no
+            running costs</span
+          >
+        </div>
+        <div class="tick last">
+          <span class="mut">–</span><span class="mut"
+            >Every member needs a free Bazaar account. No reminders or push yet.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="notyet">
+      <div class="notyet-head">
+        <h2 class="h2">And what we don't have yet.</h2>
+        <p class="mut">Buyers ask; here's the list before you have to.</p>
+      </div>
+      <div class="lists">
+        <div class="card">
+          <strong class="list-title today">Today</strong>
+          <div class="list">
+            <span class="tick"
+              >Organization accounts with admins and members</span
+            >
+            <span class="tick">Per-collection permissions on org data</span>
+            <span class="tick"
+              >Shared org storage, plus per-member space on Business</span
+            >
+            <span class="tick">30-day audit log (Business)</span>
+            <span class="tick">Unlimited internal apps</span>
+            <span class="tick"
+              >US or EU hosting: org data stays in its creator's region</span
+            >
+          </div>
+        </div>
+        <div class="card">
+          <strong class="list-title">Not available</strong>
+          <div class="list mut">
+            <span class="tick">End-to-end encryption (coming soon)</span>
+            <span class="tick"
+              >Bring your own backend: run it on your own servers (coming soon)</span
+            >
+            <span class="tick"
+              >Server code: scheduled jobs, webhooks, integrations (not planned
+              for now)</span
+            >
+            <span class="tick"
+              >SCIM provisioning (SAML SSO is on Enterprise)</span
+            >
+            <span class="tick">Security certifications</span>
+            <span class="tick">A standard DPA</span>
+            <span class="tick">An admin view of every app in use</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="talk" class="talk">
+      <div class="talk-text">
+        <h2 class="h2">Tell us what you want to build.</h2>
+        <p class="mut">
+          A founder replies. We'll tell you straight if Bazaar is the wrong fit.
+        </p>
+      </div>
+      <div class="talk-card">
+        <span class="mut"
+          >Tell us your team size and what you'd build first.</span
+        >
+        <a href={mailto} class="btn">Email sales@bzr.dev</a>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 104px;
+  }
+  .card {
+    padding: 26px;
+  }
+  .small {
+    font-size: 14px;
+  }
+  .tiny {
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  p {
+    margin: 0;
+  }
+
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 56px;
+    align-items: center;
+  }
+  .hero-text {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero-text p {
+    font-size: 20px;
+    max-width: 32em;
+  }
+  .hero-cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .diagram {
+    flex: 1 1 400px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .apps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    justify-content: center;
+  }
+  .st-app {
+    border: 1.6px solid var(--gold);
+    border-radius: 10px;
+    background: rgba(234, 191, 125, 0.07);
+    box-shadow: 0 0 14px rgba(234, 191, 125, 0.16);
+    padding: 8px 12px;
+    font-size: 14px;
+    color: var(--fg-strong);
+  }
+  .links {
+    display: flex;
+    justify-content: space-around;
+    height: 24px;
+  }
+  .links span {
+    border-left: 1px dashed var(--bronze-dim);
+  }
+  .st-org {
+    border: 1.6px solid var(--bronze);
+    border-radius: 14px;
+    background: rgba(219, 154, 89, 0.1);
+    box-shadow: 0 0 18px rgba(219, 154, 89, 0.2);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .org-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .org-head strong {
+    color: var(--fg-strong);
+    font-size: 18px;
+    min-width: 0;
+  }
+  .wins {
+    display: flex;
+    gap: 5px;
+  }
+  .wins .w {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+  .mems {
+    display: flex;
+    flex-direction: column;
+  }
+  .mem {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 14px;
+    padding: 6px 0;
+    border-top: 1px solid rgba(219, 154, 89, 0.25);
+  }
+  .role {
+    font-size: 12px;
+  }
+  .admin {
+    color: var(--gold);
+  }
+  .removed {
+    color: #e48f8f;
+    text-align: right;
+  }
+  .gone {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+
+  .roles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 14px 32px;
+  }
+  /* Three open columns rather than boxed cards */
+  .roles > .card {
+    background: none;
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+    padding: 20px 0 0;
+  }
+  .kicker {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--bronze);
+  }
+  .roles strong {
+    color: var(--fg-strong);
+    font-size: 21px;
+  }
+
+  .club {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 56px;
+    align-items: center;
+  }
+  .club-text {
+    flex: 1 1 400px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .club-list {
+    flex: 1 1 360px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .tick {
+    display: flex;
+    gap: 10px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+  }
+  .tick.last {
+    border-bottom: 1px solid var(--line);
+  }
+  .ok {
+    color: #6cb68a;
+  }
+
+  .notyet {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .notyet-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .lists {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 14px;
+  }
+  .list-title {
+    color: var(--fg-strong);
+    font-size: 18px;
+  }
+  .list-title.today {
+    color: #6cb68a;
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    font-size: 15px;
+  }
+
+  .talk {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+    align-items: flex-start;
+  }
+  .talk-text {
+    flex: 1 1 340px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .talk-card {
+    flex: 1 1 460px;
+    min-width: 0;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+      gap: 72px;
+    }
+    .club {
+      padding: 28px 20px;
+    }
+    .card,
+    .talk-card {
+      padding: 22px 18px;
+    }
+  }
+</style>

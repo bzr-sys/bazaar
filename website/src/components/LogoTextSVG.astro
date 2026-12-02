@@ -1,0 +1,27 @@
+---
+import { logoFull } from "@bzr/brand";
+
+interface Props {
+  /** Set a width with any unit. e.g. 100px or 2rem */
+  width: string;
+}
+
+const { width } = Astro.props;
+---
+
+<svg
+  role="img"
+  aria-labelledby="bazaar-logo"
+  style={`width: ${width}`}
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox={logoFull.viewBox}
+>
+  <title id="bazaar-logo">Bazaar</title>
+  <path class="text" d={logoFull.textPath}></path>
+  {logoFull.iconPaths.map((p) => <path fill={p.fill} d={p.d} />)}
+  <style>
+    .text {
+      fill: var(--color-base-content);
+    }
+  </style>
+</svg>

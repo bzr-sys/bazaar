@@ -1,0 +1,201 @@
+import type {
+  NewProduct,
+  ProductUpdate,
+  PurchaseType,
+} from "../types/index.js";
+import { API } from "./raw.js";
+
+/**
+ * The class that encapsulates the market API: products, purchases, sales
+ * @internal
+ */
+export class MarketAPI {
+  protected api: API;
+  private appId: string;
+
+  /** Apps get this from `BazaarApp`. @hidden */
+  constructor(api: API, appId: string) {
+    this.api = api;
+    this.appId = appId;
+  }
+
+  /**
+   * Opens the seller setup in a popup (`window.open`).
+   * Iframe and dialog modals are disabled.
+   */
+  openPopup(onClose: (() => void) | null = null) {
+    this.api.openPopup("/m/market", undefined, onClose ?? undefined);
+  }
+
+  /**
+   * @deprecated Use {@link openPopup}. This opens a browser popup
+   * (`window.open`); iframe and dialog modals are disabled.
+   */
+  openModal(onClose: (() => void) | null = null) {
+    this.openPopup(onClose);
+  }
+
+  /**
+   * Purchases
+   */
+  public purchases = {
+    /**
+     * Opens a popup to buy products or buy, change, or cancel subscriptions.
+     * Iframe and dialog modals are disabled.
+     */
+    openPopup: (
+      options:
+        | { productId: string }
+        | { purchaseId: string }
+        | { sellerId: string; group: string },
+      onClose: (() => void) | null = null,
+    ) => {
+      if ("productId" in options) {
+        this.api.openPopup(
+          `/m/purchase?product=${options.productId}`,
+          undefined,
+          onClose ?? undefined,
+        );
+        return;
+      }
+      if ("purchaseId" in options) {
+        this.api.openPopup(
+          `/m/purchase?purchase=${options.purchaseId}`,
+          undefined,
+          onClose ?? undefined,
+        );
+        return;
+      }
+      if ("sellerId" in options && "group" in options) {
+        this.api.openPopup(
+          `/m/purchase?app=${this.appId}&seller=${encodeURIComponent(options.sellerId)}&group=${encodeURIComponent(options.group)}`,
+          undefined,
+          onClose ?? undefined,
+        );
+        return;
+      }
+    },
+
+    /** Opens the popup to buy a product: `openPopup({ productId })`. */
+    make: (productId: string, onClose: (() => void) | null = null) => {
+      this.purchases.openPopup({ productId }, onClose);
+    },
+
+    /** Opens the popup to change or cancel a purchase: `openPopup({ purchaseId })`. */
+    manage: (purchaseId: string, onClose: (() => void) | null = null) => {
+      this.purchases.openPopup({ purchaseId }, onClose);
+    },
+
+    /**
+     * @deprecated Use {@link openPopup}. This opens a browser popup
+     * (`window.open`); iframe and dialog modals are disabled.
+     */
+    openModal: (
+      options:
+        | { productId: string }
+        | { purchaseId: string }
+        | { sellerId: string; group: string },
+      onClose: (() => void) | null = null,
+    ) => {
+      this.purchases.openPopup(options, onClose);
+    },
+
+    /**
+     * Lists purchases
+     */
+    list: async (
+      query: {
+        type?: PurchaseType;
+      } = {},
+    ) => {
+      const res = await this.api.purchasesList(query);
+      return res.data;
+    },
+  };
+
+  /**
+   * Products
+   */
+  public products = {
+    /**
+     * Creates a product. Sold by the calling user, or by `sellerId`: an org
+     * the user administers that is allowed to sell.
+     */
+    create: async (
+      product: NewProduct,
+      options: { sellerId?: string } = {},
+    ) => {
+      const res = await this.api.productsCreate(product, options.sellerId);
+      return res.data;
+    },
+
+    /**
+     * Updates a product's name or description. Prices cannot change.
+     */
+    update: async (productId: string, product: ProductUpdate) => {
+      const res = await this.api.productsUpdate(productId, product);
+      return res.data;
+    },
+
+    /**
+     * Lists products
+     */
+    list: async (
+      query: {
+        sellerId?: string; // defaults to calling user
+        group?: string; // arbitrary product group
+      } = {},
+    ) => {
+      const res = await this.api.productsList(query);
+      return res.data;
+    },
+
+    /**
+     * Deletes product
+     */
+    delete: async (productId: string) => {
+      return this.api.productsDelete(productId);
+    },
+  };
+
+  /**
+   * Sales of your products
+   */
+  public sales = {
+    /**
+     * Lists purchases of your products, with buyers. `sellerId`: an org you
+     * administer, for its sales.
+     */
+    list: async (query: { group?: string; sellerId?: string } = {}) => {
+      const res = await this.api.salesList(query);
+      return res.data;
+    },
+  };
+
+  /**
+   * Whether you can sell: create products and get paid for them. If not,
+   * {@link openPopup} shows what's missing.
+   * `sellerId`: an org you administer, whether it can sell.
+   */
+  async canSell(query: { sellerId?: string } = {}) {
+    const res = await this.api.marketCanSell(query);
+    return res.data;
+  }
+}
+
+/**
+ * The market API under its old name, with the old `status()`
+ * @deprecated Renamed to {@link MarketAPI}.
+ */
+export class MonetizationAPI extends MarketAPI {
+  /**
+   * Whether you may sell (create products)
+   * and receive payments (payments set up).
+   * `sellerId`: an org you administer, for its status.
+   * @deprecated Use `bzr.market.canSell()`.
+   */
+  async status(query: { sellerId?: string } = {}) {
+    const res = await this.api.monetizationStatus(query);
+    return res.data;
+  }
+}

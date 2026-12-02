@@ -1,0 +1,92 @@
+---
+title: Social
+---
+
+Bazaar comes with built-in social features. Users find each other, add contacts and request connections on Bazaar, in a popup your app opens or on their dashboard. Your app can get users and list the logged-in user's contacts. Connecting is mutual: once a user accepts a connection request, both see each other's email address.
+
+## Get a User
+
+```js
+// Get logged in user
+bzr.social.getUser();
+
+// Get user by ID
+bzr.social.getUser({ userId: "example-user-id" });
+
+// Get user by handle
+bzr.social.getUser({ handle: "example-handle" });
+```
+
+You get a user's public information: `email` only for your own (logged in) user and connected users. A user that doesn't exist is an error of type `ErrorTypes.UserDoesNotExist`.
+
+A handle is 4 to 15 lowercase letters, digits and single underscores between them (handles from before these rules can be longer). Getting a user by handle ignores case.
+
+```ts
+type User = {
+  id: string;
+  name: string;
+  handle: string;
+  email: string | undefined; // private
+};
+```
+
+## List Contacts
+
+List the contacts of the logged in user:
+
+```js
+bzr.social.contacts.list();
+```
+
+A contact looks as follows:
+
+```ts
+type Contact = {
+  id: string;
+  /**
+   * Flag to signal if contact is connected (you are trusted by this contact)
+   */
+  connected: boolean;
+  user: User;
+};
+```
+
+## Subscribe to Contacts
+
+Subscribe to change events for contacts of the logged in user:
+
+```js
+bzr.social.contacts.subscribe(listener);
+```
+
+See more details about the [`listener`](/docs/features/collections/#subscribe-listener) object.
+
+## Find Users and Manage Contacts
+
+Finding a user or managing contacts opens a popup on the Bazaar origin:
+
+```js
+bzr.social.openPopup();
+```
+
+You can also pass a callback to do something with the user ID selected in the popup:
+
+```js
+bzr.social.openPopup((userId) => {
+  // do something with userId, e.g., create a permission
+});
+```
+
+Pass a second callback to run when the popup closes:
+
+```js
+bzr.social.openPopup(null, () => {
+  // popup closed
+});
+```
+
+`openModal` is a deprecated alias of `openPopup`.
+
+:::note
+Finding users and managing contacts can also be done from your [Bazaar Dashboard](https://cloud.bzr.dev/).
+:::

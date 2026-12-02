@@ -1,0 +1,50 @@
+---
+title: Docs
+description: Guides and reference for building apps on Bazaar, the backend where users own their data.
+template: splash
+hero:
+  title: "Bazaar Docs"
+  tagline: Build apps where every user owns their data. One SDK, no server to run.
+  actions:
+    - text: Get started
+      link: /docs/start-here/getting-started/
+      variant: primary
+    - text: Run it locally
+      link: /docs/start-here/local-development/
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+<CardGrid>
+  <LinkCard
+    title="Getting started"
+    description="Register an app, install the SDK, log a user in and save the first doc."
+    href="/docs/start-here/getting-started/"
+  />
+  <LinkCard
+    title="Build a todo app"
+    description="Step by step in plain JavaScript, React or Vue."
+    href="/docs/guides/javascript/"
+  />
+  <LinkCard
+    title="Collections"
+    description="Store, query and subscribe to docs in the user's own database."
+    href="/docs/features/collections/"
+  />
+  <LinkCard
+    title="Permissions"
+    description="Share data with other users, teams, orgs or by link."
+    href="/docs/features/permissions/"
+  />
+  <LinkCard
+    title="Files and selling"
+    description="Uploads in the owner's storage. Products, purchases and payouts."
+    href="/docs/features/files/"
+  />
+  <LinkCard
+    title="API reference"
+    description="Every class, method and type in @bzr/bazaar."
+    href="/api/"
+  />
+</CardGrid>

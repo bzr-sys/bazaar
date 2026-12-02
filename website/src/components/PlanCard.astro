@@ -1,0 +1,361 @@
+---
+/**
+ * A pricing card. Plans with sizes get their own Small / Medium / Large
+ * switch; every value with one entry per size changes with it.
+ */
+export type Spec = {
+  label: string;
+  /** One value per size, or a single value */
+  values: string[];
+  /** Bar width in % per size; no bar when absent */
+  bars?: number[];
+};
+
+interface Props {
+  name: string;
+  who: string;
+  /** One price per size, or a single price */
+  price: string[];
+  per?: string;
+  /** The text in place of the size switch, for one-size plans */
+  oneSize?: string;
+  specs: Spec[];
+  /** Business: what each member gets on top */
+  memberSpecs?: Spec[];
+  extrasLead?: string;
+  extras: string[];
+  /** Extras shown in gold */
+  gold?: string[];
+  cta: { href: string; label: string; primary?: boolean; sized?: boolean };
+  highlight?: boolean;
+}
+
+const {
+  name,
+  who,
+  price,
+  per,
+  oneSize,
+  specs,
+  memberSpecs,
+  extrasLead,
+  extras,
+  gold = [],
+  cta,
+  highlight,
+} = Astro.props;
+
+const sizes = ["Small", "Medium", "Large"];
+const sized = !oneSize;
+// Values that change with the size carry them all for the script
+const tiers = (values: string[]) =>
+  values.length > 1 ? JSON.stringify(values) : undefined;
+const widths = (bars: number[]) =>
+  bars.length > 1 ? JSON.stringify(bars.map((b) => `${b}%`)) : undefined;
+---
+
+<div
+  class:list={["plan", { "plan-hi": highlight }]}
+  data-plan={sized ? "" : undefined}
+>
+  <div class="plan-head">
+    <h3>{name}</h3>
+    <span class="mut who">{who}</span>
+  </div>
+  <div class="price-row">
+    <span class="price" data-tiers={tiers(price)}>{price[0]}</span>
+    {per && <span class="mut">{per}</span>}
+  </div>
+  {
+    sized ? (
+      <div class="segs" role="group" aria-label={`${name} size`}>
+        {sizes.map((label, i) => (
+          <button
+            type="button"
+            class="seg"
+            data-tier={i}
+            aria-pressed={i === 0 ? "true" : "false"}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    ) : (
+      <div class="one-size mut">{oneSize}</div>
+    )
+  }
+  {
+    specs.length > 0 && (
+      <dl class="specs">
+        {specs.map((s) => (
+          <div class="spec">
+            <dt class="mono">{s.label}</dt>
+            <dd data-tiers={tiers(s.values)}>{s.values[0]}</dd>
+            {s.bars && (
+              <div class="bar" aria-hidden="true">
+                <div
+                  class:list={["fill", { "fill-mut": !sized }]}
+                  style={`width: ${s.bars[0]}%`}
+                  data-widths={widths(s.bars)}
+                />
+              </div>
+            )}
+          </div>
+        ))}
+      </dl>
+    )
+  }
+  {
+    memberSpecs && (
+      <div class="members">
+        <span class="members-head">Each member also gets</span>
+        <dl class="specs">
+          {memberSpecs.map((s) => (
+            <div class="spec">
+              <dt class="mono">{s.label}</dt>
+              <dd class="gold" data-tiers={tiers(s.values)}>
+                {s.values[0]}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    )
+  }
+  <ul class="extras">
+    {extrasLead && <li class="mut lead">{extrasLead}</li>}
+    {
+      [...gold, ...extras].map((e) => (
+        <li class:list={{ gold: gold.includes(e) }}>
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2.4"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 12l5 5L20 7" />
+          </svg>
+          <span>{e}</span>
+        </li>
+      ))
+    }
+  </ul>
+  <a href={cta.href} class:list={["cta", cta.primary ? "cta1" : "cta2"]}>
+    {cta.label}
+    {
+      cta.sized && sized && (
+        <>
+          · <span data-tiers={JSON.stringify(sizes)}>{sizes[0]}</span>
+        </>
+      )
+    }
+  </a>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLElement>("[data-plan]").forEach((card) => {
+    const buttons = card.querySelectorAll<HTMLButtonElement>(".seg");
+    buttons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const tier = Number(button.dataset.tier);
+        buttons.forEach((b) =>
+          b.setAttribute("aria-pressed", String(b === button)),
+        );
+        card.querySelectorAll<HTMLElement>("[data-tiers]").forEach((el) => {
+          el.textContent = JSON.parse(el.dataset.tiers!)[tier];
+        });
+        card.querySelectorAll<HTMLElement>("[data-widths]").forEach((el) => {
+          el.style.width = JSON.parse(el.dataset.widths!)[tier];
+        });
+      });
+    });
+  });
+</script>
+
+<style>
+  .plan {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    min-width: 0;
+  }
+  .plan-hi {
+    border-color: var(--bronze-dim);
+  }
+  .plan-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  h3 {
+    margin: 0;
+    font-size: 20px;
+    color: var(--fg-strong);
+  }
+  .who {
+    font-size: 15px;
+  }
+  .price-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .price {
+    color: var(--fg-strong);
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .segs {
+    height: 44px;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+  }
+  .seg {
+    border: 0;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    background: transparent;
+    color: var(--fg);
+  }
+  .seg[aria-pressed="true"] {
+    background: var(--bronze);
+    color: var(--on-bronze);
+  }
+  .one-size {
+    height: 44px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    border: 1px dashed var(--line-2);
+    border-radius: 8px;
+    font-size: 14px;
+  }
+  .specs {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--line);
+  }
+  .spec {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    gap: 7px 12px;
+    padding-block: 12px;
+    border-top: 1px solid var(--line);
+  }
+  dt {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+    font-weight: 600;
+    color: var(--fg-strong);
+    text-align: right;
+  }
+  .bar {
+    grid-column: 1 / -1;
+    height: 4px;
+    border-radius: 2px;
+    background: #2a2a2a;
+  }
+  .fill {
+    height: 4px;
+    border-radius: 2px;
+    background: var(--bronze);
+  }
+  .fill-mut {
+    background: #6b6660;
+  }
+  .members {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .members-head {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-strong);
+  }
+  .gold,
+  dd.gold {
+    color: var(--gold);
+  }
+  .extras {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+  }
+  .extras li {
+    display: flex;
+    gap: 10px;
+  }
+  .extras svg {
+    flex: none;
+    margin-top: 2px;
+    color: var(--gold);
+  }
+  .extras .gold {
+    font-weight: 600;
+  }
+  .cta {
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3em;
+    min-height: 48px;
+    border-radius: 8px;
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .cta1 {
+    background: var(--bronze);
+    color: var(--on-bronze);
+  }
+  .cta1:hover {
+    background: var(--gold);
+    color: var(--on-bronze);
+  }
+  .cta2 {
+    color: var(--fg-strong);
+    border: 1px solid var(--line-2);
+  }
+  .cta2:hover {
+    color: var(--fg-strong);
+    border-color: var(--bronze-dim);
+  }
+  @media (max-width: 480px) {
+    .plan {
+      padding: 24px;
+    }
+  }
+</style>

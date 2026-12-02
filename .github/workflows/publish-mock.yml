@@ -1,0 +1,74 @@
+name: Publish Mock to NPM
+
+# Trusted publishing: id-token: write. NPM_TOKEN is the fallback (NODE_AUTH_TOKEN).
+# Do not add a 2FA-bypass automation token. An empty token is removed so it does
+# not override OIDC. Mock is separate from publish-sdk.yml because it is not
+# part of the SDK version and its bundle includes the (unpublished) server.
+# prepack strips @bzr/bazaar-server from the published manifest.
+# ignore-scripts is true in .npmrc, so pack turns scripts back on.
+#
+# pnpm 10 prefers a static _authToken over OIDC. Pack with pnpm (so prepack runs)
+# and upload with npm publish. setup-node@v4 registry-url is omitted because it
+# exports a dummy NODE_AUTH_TOKEN. Do not pass --provenance: this repository is
+# private, and npm only accepts provenance from a public GitHub source.
+
+on:
+  push:
+    tags:
+      - "mock-v*"
+
+jobs:
+  publish:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build types
+        run: pnpm --filter @bzr/bazaar-types run build
+
+      - name: Build frontend (for mock server static files)
+        run: pnpm --filter @bzr/bazaar-frontend run build
+
+      - name: Build mock
+        run: pnpm --filter @bzr/bazaar-mock run build
+
+      - name: Copy frontend dist to mock
+        run: |
+          mkdir -p mock/dist/frontend
+          cp -r frontend/dist/* mock/dist/frontend/
+
+      - name: Publish mock
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            unset NODE_AUTH_TOKEN
+            if [ -n "${NPM_CONFIG_USERCONFIG:-}" ] && [ -f "$NPM_CONFIG_USERCONFIG" ]; then
+              sed -i '/_authToken/d' "$NPM_CONFIG_USERCONFIG"
+            fi
+          else
+            npm config set --location=user "//registry.npmjs.org/:_authToken" "${NODE_AUTH_TOKEN}"
+          fi
+          dest="${RUNNER_TEMP}/pack-mock"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          # pnpm 9.0.0 pack did not accept --filter (it errored on the recursive flag).
+          pnpm --dir mock pack --pack-destination "$dest" --config.ignore-scripts=false
+          tarball="$(find "$dest" -name '*.tgz' -print -quit)"
+          test -n "$tarball"
+          npm publish "$tarball" --access public

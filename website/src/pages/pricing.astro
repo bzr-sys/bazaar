@@ -1,0 +1,469 @@
+---
+import { CLOUD_URL } from "../utils";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import PlanCard from "../components/PlanCard.astro";
+
+const signUp = `${CLOUD_URL}/login`;
+
+// Per size: Small, Medium, Large. Bars are % of Large.
+const space = {
+  db: {
+    label: "Database",
+    values: ["1 GB", "2 GB", "4 GB"],
+    bars: [25, 50, 100],
+  },
+  files: {
+    label: "Files",
+    values: ["4 GB", "8 GB", "16 GB"],
+    bars: [25, 50, 100],
+  },
+  calls: {
+    label: "API calls / month",
+    values: ["1M", "1.5M", "2M"],
+    bars: [50, 75, 100],
+  },
+  dl: {
+    label: "Downloads / month",
+    values: ["10 GB", "15 GB", "20 GB"],
+    bars: [50, 75, 100],
+  },
+};
+const personal = [space.db, space.files, space.calls, space.dl];
+const free = [
+  { label: "Database", values: ["25 MB"], bars: [2] },
+  { label: "Files", values: ["100 MB"], bars: [2] },
+  { label: "API calls / month", values: ["100K"], bars: [5] },
+  { label: "Downloads / month", values: ["1 GB"], bars: [5] },
+];
+const team = [
+  {
+    label: "Shared database",
+    values: ["2 GB", "4 GB", "8 GB"],
+    bars: [25, 50, 100],
+  },
+  {
+    label: "Shared files",
+    values: ["8 GB", "16 GB", "32 GB"],
+    bars: [25, 50, 100],
+  },
+  {
+    label: "API calls / month",
+    values: ["1.5M", "2M", "3M"],
+    bars: [50, 67, 100],
+  },
+];
+const business = [
+  {
+    label: "Shared database",
+    values: ["4 GB per member", "8 GB per member", "16 GB per member"],
+    bars: [25, 50, 100],
+  },
+  {
+    label: "Shared files",
+    values: ["16 GB per member", "32 GB per member", "64 GB per member"],
+    bars: [25, 50, 100],
+  },
+];
+const member = [
+  { label: "Database", values: ["1 GB", "2 GB", "4 GB"] },
+  { label: "Files", values: ["4 GB", "8 GB", "16 GB"] },
+  { label: "API calls / month", values: ["2M", "3M", "5M"] },
+  { label: "Downloads / month", values: ["20 GB", "30 GB", "50 GB"] },
+];
+---
+
+<BaseLayout
+  title="Pricing"
+  description="You build with no running costs. Your users get free storage and upgrade only if they need more. Organizations pay for the data they own."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>Everyone pays for <span>their own slice.</span></h1>
+      <p class="mut">
+        You build with no running costs. Your users get free storage and upgrade
+        only if they need more, once, for every Bazaar app. Organizations pay
+        for the data they own.
+      </p>
+    </header>
+
+    <section class="who">
+      <div class="who-item">
+        <span class="sw sw-you"></span>
+        <div class="stack">
+          <strong>You, building: no running costs</strong><span
+            class="mut small"
+            >Unlimited apps on the free plan. No bill that grows with users.
+            Selling needs Creator.</span
+          >
+        </div>
+      </div>
+      <div class="who-item">
+        <span class="sw sw-users"></span>
+        <div class="stack">
+          <strong>Your users: their own storage</strong><span class="mut small"
+            >Free tier first. One plan covers every Bazaar app they use.</span
+          >
+        </div>
+      </div>
+      <div class="who-item">
+        <span class="sw sw-orgs"></span>
+        <div class="stack">
+          <strong>Organizations: shared data</strong><span class="mut small"
+            >Flat for small teams and clubs, per member for business.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="plans-sec">
+      <h2 class="h2">For individuals</h2>
+      <div class="plans">
+        <PlanCard
+          name="Free"
+          who="For everyone who uses or builds apps"
+          price={["$0"]}
+          per="forever"
+          oneSize="One size"
+          specs={free}
+          extras={[
+            "Use any Bazaar app",
+            "Create unlimited apps",
+            "Control over all your data",
+          ]}
+          cta={{ href: signUp, label: "Sign up free" }}
+        />
+        <PlanCard
+          name="Pro"
+          who="For people with lots of data"
+          price={["$5", "$9", "$16"]}
+          per="/month"
+          specs={personal}
+          extrasLead="Everything in Free, plus"
+          extras={["Email support"]}
+          cta={{ href: signUp, label: "Go Pro", primary: true, sized: true }}
+          highlight
+        />
+        <PlanCard
+          name="Creator"
+          who="For builders who sell in their apps"
+          price={["$10", "$18", "$32"]}
+          per="/month"
+          specs={personal}
+          extrasLead="Everything in Pro, plus"
+          gold={["Sell products and subscriptions"]}
+          extras={[
+            "Extra space for your apps' own data: 500 MB database, 2 GB files",
+          ]}
+          cta={{ href: signUp, label: "Become a creator", sized: true }}
+        />
+      </div>
+    </section>
+
+    <section class="plans-sec">
+      <div class="sec-head">
+        <h2 class="h2">For organizations</h2>
+        <a href="/teams" class="more">Bazaar for teams and clubs →</a>
+      </div>
+      <div class="plans">
+        <PlanCard
+          name="Team"
+          who="Small teams and clubs, one shared space"
+          price={["$10", "$18", "$32"]}
+          per="/month, flat"
+          specs={team}
+          extras={[
+            "An organization account",
+            "Same price for any number of members",
+            "Unlimited apps",
+            "Email support",
+          ]}
+          cta={{ href: signUp, label: "Create an org", sized: true }}
+        />
+        <PlanCard
+          name="Business"
+          who="Members get their own space too"
+          price={["$25", "$45", "$80"]}
+          per="/member/month"
+          specs={business}
+          memberSpecs={member}
+          extrasLead="Everything in Team, plus"
+          gold={["Sell products and subscriptions"]}
+          extras={[
+            "Extra space for your apps' own data: 1 GB database, 4 GB files",
+            "30-day audit log",
+          ]}
+          cta={{
+            href: signUp,
+            label: "Start Business",
+            primary: true,
+            sized: true,
+          }}
+          highlight
+        />
+        <PlanCard
+          name="Enterprise"
+          who="Custom terms and storage"
+          price={["Let's talk"]}
+          oneSize="Sized to you"
+          specs={[]}
+          extrasLead="Everything in Business, plus"
+          extras={[
+            "SAML SSO",
+            "Custom storage and API quotas",
+            "A dedicated contact",
+          ]}
+          cta={{ href: "mailto:sales@bzr.dev", label: "Contact sales" }}
+        />
+      </div>
+    </section>
+
+    <section class="selling">
+      <div class="selling-text">
+        <span class="mono beta">SELLING · BETA</span>
+        <h2 class="h2">Charge for the app, not the data.</h2>
+        <span class="mut small"
+          >Checkout, subscriptions, refunds and payouts run on Bazaar. No
+          billing backend, no webhooks.</span
+        >
+      </div>
+      <div class="facts">
+        <div class="fact">
+          <strong>10% + 30¢</strong><span class="mut"
+            >per payment after tax ($0.30 US, €0.30 EU), payment processing
+            included</span
+          >
+        </div>
+        <div class="fact">
+          <strong>90 days</strong><span class="mut"
+            >hold on each payment, then it's transferred</span
+          >
+        </div>
+        <div class="fact">
+          <strong>$25</strong><span class="mut"
+            >minimum payout (US), €25 in the EU</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="plans-sec">
+      <h2 class="h2">Pricing questions</h2>
+      <div class="qs">
+        <div class="q">
+          <strong>Do my users have to pay?</strong><span class="mut small"
+            >No. The free plan covers casual use. People with lots of data
+            upgrade once, and it covers every Bazaar app they use.</span
+          >
+        </div>
+        <div class="q">
+          <strong>What if my app takes off?</strong><span class="mut small"
+            >Your bill stays the same. Each new user brings their own storage.</span
+          >
+        </div>
+        <div class="q">
+          <strong>What happens at a user's limit?</strong><span
+            class="mut small"
+            >Storage full: reading and deleting keep working, new writes are
+            refused until they free space or upgrade. Out of API calls or
+            downloads: those wait until the 1st of the month, or an upgrade.</span
+          >
+        </div>
+        <div class="q">
+          <strong>Who pays for data the app itself owns?</strong><span
+            class="mut small"
+            >The app's owner, from their own plan. Catalogs, level packs and
+            shared content count against the owner's storage.</span
+          >
+        </div>
+        <div class="q">
+          <strong>Is the fee on top of card fees?</strong><span
+            class="mut small"
+            >No. The 10% + 30¢ covers payment processing, Stripe included. If
+            you sell in someone else's app, its owner may add an app fee of up
+            to 5%.</span
+          >
+        </div>
+        <div class="q">
+          <strong>Why do I need Creator to sell?</strong><span class="mut small"
+            >Selling turns on with the Creator plan today.</span
+          >
+        </div>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 88px;
+  }
+  .h2 {
+    font-size: 32px;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+  strong {
+    color: var(--fg-strong);
+  }
+  .small {
+    font-size: 15px;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pl {
+    color: var(--gold);
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    align-items: center;
+    text-align: center;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 76px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 20px;
+    max-width: 34em;
+  }
+
+  .who {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 14px;
+  }
+  .who-item {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 22px;
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+  }
+  .sw {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 22px;
+    margin-top: 4px;
+  }
+  .sw-you {
+    background: var(--gold);
+    border-radius: 7px 0 0 7px;
+  }
+  .sw-users {
+    background: var(--bronze);
+    border-radius: 0 7px 7px 0;
+  }
+  .sw-orgs {
+    border: 1px solid #6b6660;
+    border-radius: 6px;
+  }
+
+  .plans-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .sec-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px 16px;
+  }
+  .more {
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .plans {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 20px;
+  }
+
+  .selling {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px 56px;
+    align-items: center;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 40px;
+  }
+  .selling-text {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .beta {
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: #8fc47e;
+  }
+  .facts {
+    flex: 2 1 520px;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 18px;
+  }
+  .fact {
+    display: flex;
+    flex-direction: column;
+  }
+  .fact strong {
+    color: var(--gold);
+    font-size: 26px;
+    letter-spacing: -0.03em;
+  }
+  .fact span {
+    font-size: 14px;
+  }
+
+  .qs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 0 40px;
+  }
+  .q {
+    padding: 18px 0;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+      gap: 64px;
+    }
+    .selling {
+      padding: 24px;
+    }
+  }
+</style>

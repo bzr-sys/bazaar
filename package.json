@@ -1,0 +1,26 @@
+{
+  "name": "@bzr/monorepo",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "scripts": {
+    "build": "turbo run build",
+    "dev:mock": "concurrently -k \"pnpm --filter @bzr/bazaar-frontend run dev\" \"pnpm --filter @bzr/bazaar-mock run dev\"",
+    "test": "turbo run test",
+    "test:coverage": "turbo run test:coverage",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "format": "turbo run format",
+    "format:check": "turbo run format:check",
+    "dev": "concurrently -k \"pnpm --filter @bzr/bazaar-frontend run dev\" \"pnpm --filter @bzr/bazaar-server run dev\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "fallow": "^2.94.0",
+    "turbo": "^2.9.6"
+  },
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

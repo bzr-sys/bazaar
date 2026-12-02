@@ -1,0 +1,234 @@
+---
+import BaseLayout from "./BaseLayout.astro";
+
+interface Props {
+  frontmatter: {
+    title: string;
+    description?: string;
+    pubDate: string | Date;
+    author?: string;
+    tags?: string[];
+  };
+}
+
+const { frontmatter } = Astro.props;
+const date = new Date(frontmatter.pubDate);
+const formattedDate = date.toLocaleDateString("en-US", {
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+---
+
+<BaseLayout title={frontmatter.title} description={frontmatter.description}>
+  <div class="wrap page">
+    <article class="post">
+      <header class="head">
+        <div class="mono meta">
+          <a href="/blog" class="back">← All posts</a>
+          {
+            frontmatter.tags?.map((tag) => (
+              <>
+                <span class="mut">·</span>
+                <span class="tagp">{tag.toUpperCase()}</span>
+              </>
+            ))
+          }
+        </div>
+        <h1>{frontmatter.title}</h1>
+        {
+          frontmatter.description && (
+            <p class="mut lede">{frontmatter.description}</p>
+          )
+        }
+        <div class="byline">
+          {frontmatter.author && <strong>{frontmatter.author}</strong>}
+          <time class="mono mut" datetime={date.toISOString()}
+            >{formattedDate}</time
+          >
+        </div>
+      </header>
+      <div class="post-prose">
+        <slot />
+      </div>
+      <div class="cta">
+        <div class="cta-text">
+          <strong>Try it on your next side project.</strong><span
+            class="mut small">Free to build. No running costs.</span
+          >
+        </div>
+        <a href="/docs/start-here/getting-started" class="btn">Start building</a
+        >
+      </div>
+    </article>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+  }
+  .post {
+    display: flex;
+    flex-direction: column;
+    gap: 32px;
+  }
+  .head {
+    max-width: 760px;
+    width: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    font-size: 13px;
+  }
+  .back {
+    text-decoration: none;
+  }
+  .tagp {
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 2px 9px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(40px, 5vw, 56px);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .lede {
+    margin: 0;
+    font-size: 21px;
+    line-height: 1.5;
+  }
+  .byline {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.3;
+    padding-top: 6px;
+  }
+  .byline strong {
+    color: var(--fg-strong);
+    font-size: 15px;
+  }
+  .byline time {
+    font-size: 12px;
+  }
+
+  .post-prose {
+    max-width: 680px;
+    width: 100%;
+    margin: 0 auto;
+    font-size: 18px;
+    line-height: 1.7;
+    overflow-wrap: break-word;
+  }
+  .post-prose :global(p),
+  .post-prose :global(ul),
+  .post-prose :global(ol) {
+    margin: 0 0 20px;
+  }
+  .post-prose :global(li) {
+    margin-bottom: 6px;
+  }
+  .post-prose :global(h2) {
+    margin: 40px 0 14px;
+    color: var(--fg-strong);
+    font-size: 28px;
+    letter-spacing: -0.025em;
+    line-height: 1.2;
+  }
+  .post-prose :global(h3) {
+    margin: 32px 0 12px;
+    color: var(--fg-strong);
+    font-size: 22px;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+  .post-prose :global(strong) {
+    color: var(--fg-strong);
+  }
+  .post-prose :global(blockquote) {
+    margin: 32px 0;
+    padding: 0;
+    font-size: 26px;
+    line-height: 1.3;
+    color: var(--fg-strong);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .post-prose :global(blockquote p) {
+    margin: 0;
+  }
+  .post-prose :global(pre) {
+    margin: 0 0 20px;
+    padding: 18px;
+    background: #111 !important;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .post-prose :global(code) {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 0.88em;
+  }
+  .post-prose :global(img) {
+    height: auto;
+    border-radius: 10px;
+  }
+
+  .cta {
+    max-width: 680px;
+    width: 100%;
+    margin: 0 auto;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 28px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .cta-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .cta-text strong {
+    color: var(--fg-strong);
+    font-size: 20px;
+  }
+  .small {
+    font-size: 15px;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+    }
+    .cta {
+      padding: 24px;
+    }
+  }
+</style>

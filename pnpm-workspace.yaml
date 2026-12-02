@@ -1,0 +1,26 @@
+packages:
+  - "types"
+  - "sdk"
+  - "server"
+  - "mock"
+  - "frontend"
+  - "brand"
+  - "website"
+
+# Allow-list for packages that need install scripts (ignore-scripts=true in .npmrc)
+onlyBuiltDependencies:
+  - better-sqlite3
+  - esbuild
+  - sharp
+
+# Reject versions published less than 7 days ago (minutes)
+minimumReleaseAge: 10080
+
+# Fail if a package's trust level decreased vs its previous release
+trustPolicy: no-downgrade
+# Checked by hand: same maintainer, published without provenance
+trustPolicyExclude:
+  - chokidar@4.0.3 # 2024-12, via sass
+
+# Block git-based / tarball dependencies from transitive deps
+blockExoticSubdeps: true

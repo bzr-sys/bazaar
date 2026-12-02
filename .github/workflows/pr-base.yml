@@ -1,0 +1,19 @@
+name: PR base
+
+# PRs target main. A PR on another PR's branch merges into that branch, not main.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+jobs:
+  base-is-main:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - name: Base branch is main
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          if [ "$BASE" != "main" ]; then
+            echo "::error::This PR targets '$BASE', not main. Stacked PRs merge into the other PR's branch and never reach main. Retarget to main (Edit next to the title, or: gh pr edit <number> --base main) and rebase onto origin/main."
+            exit 1
+          fi

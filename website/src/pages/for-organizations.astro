@@ -1,0 +1,423 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { CLOUD_URL } from "../utils";
+
+const members = [
+  { name: "Ana", role: "admin" },
+  { name: "Ben", role: "member" },
+  { name: "Cleo", role: "member" },
+  { name: "Dan", role: "removed · no access", removed: true },
+];
+---
+
+<BaseLayout
+  title="For organizations"
+  description="Clubs, teams and companies get a Bazaar account of their own. The apps your people use keep the organization's data there."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>
+        Your organization's data, <span>in your organization's account.</span>
+      </h1>
+      <p class="mut">
+        Clubs, teams and companies get a Bazaar account of their own. The apps
+        your people use keep the organization's data there, not with whoever
+        built the app and not in one member's account.
+      </p>
+    </header>
+
+    <section class="grid">
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w on"></span><span class="w on"
+          ></span>
+        </div>
+        <strong>The data belongs to the organization.</strong><span
+          class="mut sm"
+          >Not to the app maker, not to one member. Whoever built the app can
+          leave; the app and the data keep working. Moving the data into another
+          app is planned.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w"></span>
+        </div>
+        <strong>Members use their own account.</strong><span class="mut sm"
+          >The same free Bazaar login they use everywhere. Remove someone and
+          their access to org data ends at once.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w dashed"></span>
+        </div>
+        <strong>No implicit access, admins included.</strong><span
+          class="mut sm"
+          >Access is granted per collection, member by member. Business adds a
+          30-day audit log.</span
+        >
+      </div>
+      <div class="card">
+        <div class="wins">
+          <span class="w on"></span><span class="w"></span><span class="w on"
+          ></span>
+        </div>
+        <strong>Each app gets its own space.</strong><span class="mut sm"
+          >An app works in its own part of the org's account. It can't see what
+          your other apps store.</span
+        >
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="split-text">
+        <h2 class="h2">People come and go. The organization's data stays.</h2>
+        <p class="mut lead">
+          Admins invite members and grant them read or write on a collection.
+          Access lasts while they're a member. Handing over to next year's
+          volunteers is changing an admin.
+        </p>
+      </div>
+      <div
+        class="st org"
+        role="img"
+        aria-label="Example organization with an admin, members and a removed member who has no access"
+      >
+        <div class="org-head">
+          <strong>Riverside Choir</strong><span class="mono mut role"
+            >organization</span
+          >
+        </div>
+        {
+          members.map((m) => (
+            <div class:list={["mem", { removed: m.removed }]}>
+              <span>{m.name}</span>
+              <span class="mono mut role">{m.role}</span>
+            </div>
+          ))
+        }
+        <div class="org-wins">
+          <span class="w on"></span><span class="w on"></span><span class="w on"
+          ></span><span class="w"></span><span class="mono mut role cols"
+            >rota · members · music</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="card truth">
+      <h2 class="h2">What's true today, and what's coming.</h2>
+      <div class="truth-grid">
+        <div class="li">
+          <strong>Bazaar can technically read org data.</strong><span
+            class="mut sm"
+            >There's no end-to-end encryption yet. It's <span class="soon"
+              >COMING SOON</span
+            >. Until then, the <a href="/privacy">privacy policy</a> says what we
+            do with it.</span
+          >
+        </div>
+        <div class="li">
+          <strong>US or EU hosting.</strong><span class="mut sm"
+            >An organization's data is kept in the region of the person who
+            created it. Bazaar itself is a US company.</span
+          >
+        </div>
+        <div class="li">
+          <strong>Your own servers, later.</strong><span class="mut sm"
+            >Bring your own backend is <span class="soon">COMING SOON</span>:
+            run your organization's data on your own servers or a host you pick.</span
+          >
+        </div>
+        <div class="li">
+          <strong>Not there yet.</strong><span class="mut sm"
+            >Security certifications, a standard DPA. If we shut down: at least
+            3 months' notice and exports for everyone.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="stack">
+      <div class="stack-head">
+        <h2 class="h2">One bill for the organization, any number of apps.</h2>
+      </div>
+      <div class="plans">
+        <div class="card">
+          <strong class="plan">Team</strong><span class="price"
+            ><span class="mono amount">$10</span> a month, flat</span
+          ><span class="mut sm"
+            >Shared storage for the whole organization, however many members.
+            Good for clubs and small teams.</span
+          >
+        </div>
+        <div class="card">
+          <strong class="plan">Business</strong><span class="price"
+            ><span class="mono amount">$25</span> per member a month</span
+          ><span class="mut sm"
+            >Shared storage plus space for each member, more API calls, and a
+            30-day audit log.</span
+          >
+        </div>
+        <div class="card">
+          <strong class="plan">Enterprise</strong><span class="price talk"
+            >Talk to us</span
+          ><span class="mut sm"
+            >SAML SSO, custom storage and terms. <a href="mailto:sales@bzr.dev"
+              >sales@bzr.dev</a
+            ></span
+          >
+        </div>
+      </div>
+      <a href="/pricing" class="plain">All plans and sizes →</a>
+    </section>
+
+    <section class="end">
+      <div class="end-text">
+        <h2 class="h2">Set up your organization.</h2>
+        <span class="mut"
+          >Create it from your Bazaar dashboard, then invite your people.</span
+        >
+      </div>
+      <div class="end-btns">
+        <a href={CLOUD_URL} class="btn">Create an organization</a><a
+          href="/teams"
+          class="btn2">Building tools for your team?</a
+        >
+      </div>
+      <a href="/for-users" class="plain end-link"
+        ><span class="mut">Using Bazaar apps on your own?</span> Bazaar for users
+        →</a
+      >
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 96px;
+  }
+  .card {
+    gap: 8px;
+  }
+  .card > strong {
+    color: var(--fg-strong);
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  .sm {
+    font-size: 15px;
+  }
+  .lead {
+    margin: 0;
+    font-size: 18px;
+  }
+  .plan {
+    color: var(--fg-strong);
+    font-size: 21px;
+  }
+  .plain {
+    font-size: 16px;
+    text-decoration: none;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 900px;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 20px;
+    max-width: 36em;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+    gap: 14px;
+  }
+  .wins {
+    display: flex;
+    gap: 6px;
+    height: 22px;
+    align-items: center;
+  }
+  .w.dashed {
+    border-style: dashed;
+  }
+
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+    align-items: center;
+  }
+  .split-text {
+    flex: 1 1 460px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .org {
+    flex: 1 1 340px;
+    min-width: 0;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+  }
+  .org-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-bottom: 10px;
+  }
+  .org-head strong {
+    color: var(--fg-strong);
+  }
+  .role {
+    font-size: 12px;
+  }
+  .mem {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-top: 1px solid var(--line);
+  }
+  .mem span:first-child {
+    color: var(--fg-strong);
+  }
+  .mem.removed {
+    opacity: 0.45;
+  }
+  .org-wins {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 12px;
+  }
+  .cols {
+    margin-left: 6px;
+  }
+
+  /* Title left, one column of items right; .card (site.css) sets column */
+  .card.truth {
+    padding: 40px;
+    border-color: var(--bronze-dim);
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 20px 56px;
+  }
+  .truth .h2 {
+    flex: 1 1 320px;
+    min-width: 0;
+    font-size: 36px;
+  }
+  .truth-grid {
+    flex: 2 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .li {
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .li strong {
+    color: var(--fg-strong);
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+  .stack-head {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 760px;
+  }
+  .plans {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+    gap: 14px;
+  }
+  .price {
+    color: var(--fg-strong);
+  }
+  .price.talk {
+    font-size: 20px;
+    font-weight: 600;
+  }
+  .amount {
+    font-size: 32px;
+    font-weight: 600;
+    color: var(--gold);
+  }
+
+  .end {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 56px;
+  }
+  .end-text {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .end .h2 {
+    font-size: 40px;
+  }
+  .end-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .end-link {
+    flex-basis: 100%;
+    font-size: 15px;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+      gap: 72px;
+    }
+    .card.truth {
+      padding: 24px 18px;
+    }
+    .truth .h2,
+    .end .h2 {
+      font-size: 32px;
+    }
+  }
+</style>

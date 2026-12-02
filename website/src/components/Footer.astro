@@ -1,0 +1,108 @@
+---
+import LogoTextSVG from "./LogoTextSVG.astro";
+
+// Blog stays out of the footer until the first post exists
+const hasPosts = Object.keys(import.meta.glob("../pages/blog/*.md")).length > 0;
+
+const columns = [
+  {
+    title: "Product",
+    links: [
+      ["How it works", "/how-it-works"],
+      ["Features", "/features"],
+      ["Apps", "/apps"],
+      ["Pricing", "/pricing"],
+      ["Compare", "/compare"],
+      ["For users", "/for-users"],
+      ["For organizations", "/for-organizations"],
+    ],
+  },
+  {
+    title: "Builders",
+    links: [
+      ["Use cases", "/use-cases"],
+      ["Build with AI", "/build-with-ai"],
+      ["Teams", "/teams"],
+      ["Docs", "/docs"],
+      ["FAQ & limits", "/faq"],
+    ],
+  },
+  {
+    title: "Company",
+    links: [
+      ["About", "/about"],
+      ...(hasPosts ? [["Blog", "/blog"]] : []),
+      ["X (Twitter)", "https://x.com/bzrsys"],
+      ["GitHub", "https://github.com/bzr-sys"],
+    ],
+  },
+  {
+    title: "Legal",
+    links: [
+      ["Terms", "/terms"],
+      ["Privacy", "/privacy"],
+      ["Acceptable use", "/acceptable-use-policy"],
+      ["Seller terms", "/seller-terms"],
+      ["Data processing", "/dpa"],
+    ],
+  },
+];
+---
+
+<footer class="foot">
+  <div class="wrap row">
+    <div class="brand">
+      <LogoTextSVG width="104px" />
+      <span class="mut">Your users' data, in your users' hands.</span>
+    </div>
+    <div class="cols">
+      {
+        columns.map((c) => (
+          <div class="col">
+            <strong>{c.title}</strong>
+            {c.links.map(([label, href]) => (
+              <a href={href} class="fl">
+                {label}
+              </a>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</footer>
+
+<style>
+  .foot {
+    border-top: 1px solid #262626;
+    background: var(--bg-3);
+  }
+  .row {
+    padding-block: 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 64px;
+    justify-content: space-between;
+  }
+  .brand {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 280px;
+    font-size: 15px;
+  }
+  .cols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 56px;
+    font-size: 15px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .col strong {
+    color: var(--fg-strong);
+  }
+</style>

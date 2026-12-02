@@ -1,0 +1,403 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const squeeze = [
+  [
+    "Lock users in with their own data.",
+    "Data sits in the user's account. They can download it, delete it, or revoke an app's access in the dashboard.",
+  ],
+  [
+    "Sell their attention, then their data.",
+    "We earn from storage plans and a fee on sales. No ads, no selling data, no training.",
+  ],
+  [
+    "Make builders pay more as their app grows.",
+    "Each user's data counts against their own plan, so more users don't raise the builder's bill.",
+  ],
+  [
+    "Raise prices once nobody can leave.",
+    "Fee changes come by email at least 30 days ahead, and never apply to past payments.",
+  ],
+  [
+    "Hide the code, and take everything down with you.",
+    "The server is Fair Source under the Functional Source License: read it, change it, host it yourself. It only rules out offering it as a competing service, and each release becomes Apache 2.0 two years after it ships.",
+  ],
+];
+---
+
+<BaseLayout
+  title="About"
+  description="We got tired of holding other people's data. So we built a backend where nobody has to."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>
+        We got tired of holding other people's data. <span
+          >So we built a backend where nobody has to.</span
+        >
+      </h1>
+      <p class="mut">
+        Bazaar started with a side project and a hosting bill. Every useful
+        little app we shared ran into the same wall: the moment friends used it,
+        we were paying for strangers, patching servers, and guarding a database
+        full of their data. Bazaar moves the data, and the bill, to the people
+        it belongs to.
+      </p>
+    </header>
+
+    <section class="ensh" aria-labelledby="ensh-title">
+      <div class="ensh-head">
+        <h2 class="h2" id="ensh-title">Against enshittification.</h2>
+        <p>
+          You know the pattern. A service is good to its users, then squeezes
+          them for advertisers and business customers, then squeezes those too.
+          It works because leaving is too hard: your data, your history and your
+          friends are stuck inside.
+        </p>
+        <p>
+          We're tired of it. Bazaar is our small part in making that squeeze
+          harder, including for ourselves.
+        </p>
+      </div>
+      <ul class="sq-grid" role="list">
+        {
+          squeeze.map(([usual, ours]) => (
+            <li class="sq">
+              <p class="sq-was">
+                <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M4 4l8 8M12 4l-8 8" />
+                </svg>
+                <span>
+                  <span class="sr-only">The usual squeeze: </span>
+                  {usual}
+                </span>
+              </p>
+              <p class="sq-now">
+                <svg class="ic" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="M3 8.5l3.2 3L13 4.5" />
+                </svg>
+                <span>
+                  <span class="sr-only">On Bazaar: </span>
+                  {ours}
+                </span>
+              </p>
+            </li>
+          ))
+        }
+        <li class="sq sq-close">
+          <p>
+            None of this makes us immune. It makes the squeeze visible and
+            leaving possible.
+          </p>
+          <strong>Hold us to it.</strong>
+        </li>
+      </ul>
+    </section>
+
+    <section class="values">
+      <div class="values-head">
+        <h2 class="h2">Five things we hold ourselves to.</h2>
+      </div>
+      <div class="values-list">
+        <div class="value">
+          <strong>Users own their data</strong><span class="mut"
+            >It sits in their account, under their name. Apps ask; users decide.</span
+          >
+        </div>
+        <div class="value">
+          <strong>We earn from storage, not attention</strong><span class="mut"
+            >People pay for what they store. No ads, no selling data, and no
+            training.</span
+          >
+        </div>
+        <div class="value">
+          <strong>Builders shouldn't pay for success</strong><span class="mut"
+            >No running costs for the people who make apps. A popular free app
+            should be able to stay free.</span
+          >
+        </div>
+        <div class="value">
+          <strong>Say what's missing</strong><span class="mut"
+            >No server code (not planned for now), and no end-to-end encryption
+            yet (coming soon). We'd rather you hear it from us. <a
+              href="/faq"
+              class="plain">Limits →</a
+            ></span
+          >
+        </div>
+        <div class="value">
+          <strong>Be leavable</strong><span class="mut"
+            >Users export everything, and moving data from an app that shut down
+            into another one is planned. The server is Fair Source under the
+            Functional Source License: read it, change it, host it yourself.
+            Bring your own backend is coming soon: run your data on your own
+            server or a host you pick.</span
+          >
+        </div>
+      </div>
+    </section>
+
+    <section class="pair">
+      <div class="card money">
+        <strong>How we make money</strong>
+        <span class="mut"
+          >Three lines, all on the pricing page: storage plans for people with
+          lots of data, flat or per-member plans for organizations, and a fee on
+          sales made through Bazaar apps.</span
+        >
+        <a href="/pricing" class="plain">Pricing →</a>
+      </div>
+      <div class="card money">
+        <strong>If we shut down</strong>
+        <span class="mut"
+          >At least 3 months' notice, exports for everyone, and the source stays
+          public.</span
+        >
+        <a href="/faq#license" class="plain">License and longevity →</a>
+      </div>
+    </section>
+
+    <section class="talk">
+      <div class="talk-text">
+        <h2 class="h2">Talk to us.</h2>
+        <span class="mut"
+          >Questions, feedback, an app you'd like to show us. Business: <a
+            href="mailto:sales@bzr.dev"
+            class="plain">sales@bzr.dev</a
+          >.</span
+        >
+      </div>
+      <div class="actions">
+        <a href="https://x.com/bzrsys" class="btn">Follow @bzrsys on X</a><a
+          href="/how-it-works"
+          class="btn2">How it works</a
+        >
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 104px;
+  }
+  strong {
+    color: var(--fg-strong);
+  }
+  .plain {
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    max-width: 900px;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 20px;
+    max-width: 36em;
+  }
+
+  .values {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 64px;
+  }
+  .values-head {
+    flex: 1 1 300px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .values-list {
+    flex: 2 1 560px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .value {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 22px 0;
+    border-top: 1px solid var(--line);
+  }
+  .value:last-child {
+    border-bottom: 1px solid var(--line);
+  }
+  .value strong {
+    font-size: 20px;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .ensh {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .ensh-head {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    max-width: 720px;
+  }
+  .ensh-head .h2 {
+    margin-bottom: 6px;
+  }
+  .ensh-head p {
+    margin: 0;
+    color: var(--fg);
+    font-size: 19px;
+    line-height: 1.6;
+  }
+  .sq-grid {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 14px;
+  }
+  .sq {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-width: 0;
+  }
+  .sq p {
+    margin: 0;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+  .ic {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 3px;
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .sq-was {
+    color: var(--fg);
+    font-size: 15px;
+    line-height: 1.5;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sq-was .ic {
+    stroke: var(--muted);
+    width: 16px;
+    height: 16px;
+  }
+  .sq-now {
+    color: var(--fg-strong);
+    font-size: 17px;
+    line-height: 1.55;
+  }
+  .sq-now .ic {
+    stroke: var(--gold);
+  }
+  .sq-close {
+    background: #1f1a14;
+    border-color: var(--bronze-dim);
+    justify-content: center;
+    gap: 10px;
+  }
+  .sq-close p {
+    display: block;
+    color: var(--fg-strong);
+    font-size: 19px;
+    line-height: 1.5;
+  }
+  .sq-close strong {
+    color: var(--gold);
+    font-size: 24px;
+    letter-spacing: -0.02em;
+  }
+
+  .pair {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 14px;
+  }
+  .money {
+    padding: 28px;
+  }
+  .money strong {
+    font-size: 22px;
+    letter-spacing: -0.02em;
+  }
+
+  .talk {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .talk-text {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .talk .h2 {
+    font-size: 36px;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+      gap: 72px;
+    }
+    .talk,
+    .money {
+      padding: 24px;
+    }
+  }
+</style>

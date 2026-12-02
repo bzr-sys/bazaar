@@ -1,0 +1,1160 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const steps = [
+  {
+    n: "01",
+    title: "They sign in",
+    text: "With a free Bazaar account. The same account works in every Bazaar app, so the second app is one click.",
+    code: "bzr.login()",
+  },
+  {
+    n: "02",
+    title: "Your app uses their database",
+    text: "Collections of JSON documents with live updates, plus files. Everything lands in the signed-in user's account.",
+    code: 'bzr.collection("notes")',
+  },
+  {
+    n: "03",
+    title: "They share on purpose",
+    text: "Read or write for one person, an organization, or anyone. Down to single documents. They can take it back.",
+    code: "bzr.permissions.create(…)",
+  },
+  {
+    n: "04",
+    title: "You deploy static files",
+    text: "No server, no secrets, no database credentials. GitHub Pages, Netlify, Cloudflare Pages, your own nginx.",
+    code: "npm run build",
+  },
+];
+
+const compare = [
+  ["Users' data", "One database you own and secure", "Each user's own account"],
+  [
+    "Who can see what",
+    "Rules you write and hope are right",
+    "Private until the owner grants access",
+  ],
+  ["Logins", "Your user table, your password resets", "Bazaar accounts"],
+  [
+    "Hosting bill",
+    "Yours, grows with every user",
+    "None for you; users' storage on their own plan",
+  ],
+  [
+    "Export and delete requests",
+    "You handle them",
+    "Users do it in their dashboard",
+  ],
+  [
+    "If you stop maintaining it",
+    "Shut down, users lose data",
+    "Keeps running; data stays with users",
+  ],
+  ["Server code", "Yes", "Not planned"],
+];
+
+const benefits = [
+  [
+    "Only frontend skills",
+    "If you can build the UI, you can ship the whole app. We've built chat, a microblog, a multiplayer game and a kanban board this way.",
+  ],
+  [
+    "Deploy like a blog",
+    "The app is a folder of static files. Host it anywhere, forever, for free on most static hosts.",
+  ],
+  [
+    "Less to be liable for",
+    "No table of personal data on your side, so far less to secure, breach or answer for. Your own legal duties don't vanish; there's just much less to cover.",
+  ],
+  [
+    "Social from day one",
+    "Contacts follow users across Bazaar apps. Someone who added their partner in a list app already has them in yours.",
+  ],
+  [
+    "Organizations, built in",
+    "Organizations own shared data. Remove a member and their access goes with them, instantly.",
+  ],
+  [
+    "Charge without a billing backend",
+    "A paywall is a permission filter. Products, subscriptions and checkout are in the SDK.",
+  ],
+];
+
+const notFor = [
+  [
+    "You need server-side logic",
+    "Scheduled jobs, push, webhooks, calls to other APIs. Not available, and not planned for now.",
+  ],
+  [
+    "You need to query across all users",
+    "Global leaderboards, analytics, a feed of strangers. There's no table of everyone.",
+  ],
+  [
+    "Your users can't make an account",
+    "Everyone signs in with Bazaar. Anonymous visitors can't read data.",
+  ],
+  [
+    "You need control over your users' data",
+    "Keeping records after a user deletes them, removing what someone posted, training on it. Here each user holds their data and decides what you get.",
+  ],
+];
+---
+
+<BaseLayout
+  title="How it works"
+  description="Each user has their own database. Your app works inside it with their sign-in, ships as static files, and never runs a server."
+>
+  <div class="wrap how">
+    <header class="hero">
+      <h1>
+        <span>You build the app.</span><span>The users keep their data.</span
+        ><span class="bronze">Bazaar takes care of the hassle.</span>
+      </h1>
+      <div class="art">
+        <svg
+          class="glow"
+          viewBox="0 0 1100 440"
+          role="img"
+          aria-label="Your app, the Bazaar logo at ground level, linked by angled lines to user accounts of different sizes, some standing in pairs. Windows light up as users sign in; dashes are data syncing."
+          ><path
+            d="M463.8,378 L259.0,378.0 Q250,378 250.0,369.0 L250,248"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:6.3s;animation-delay:-4.2s"
+            d="M463.8,378 L259.0,378.0 Q250,378 250.0,369.0 L250,248"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="232.0"
+              y="212.0"
+              width="36"
+              height="36"
+              rx="5.0"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="238.1"
+              y="218.1"
+              width="8.6"
+              height="8.6"
+              rx="2.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:9.8s;animation-delay:-4.1s"
+              x="238.1"
+              y="218.1"
+              width="8.6"
+              height="8.6"
+              rx="2.4"
+              fill="#eabf7d"></rect><rect
+              x="253.2"
+              y="233.2"
+              width="8.6"
+              height="8.6"
+              rx="2.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect></g
+          ><path
+            d="M463.8,398 L134.0,398.0 Q125,398 125.0,389.0 L125,350"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:5.5s;animation-delay:-2.6s"
+            d="M463.8,398 L134.0,398.0 Q125,398 125.0,389.0 L125,350"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="100.0"
+              y="300.0"
+              width="50"
+              height="50"
+              rx="7.0"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="108.5"
+              y="308.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:8.2s;animation-delay:-2.1s"
+              x="108.5"
+              y="308.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="#eabf7d"></rect><rect
+              x="129.5"
+              y="308.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:7.4s;animation-delay:-1.1s"
+              x="129.5"
+              y="308.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="#eabf7d"></rect><rect
+              x="108.5"
+              y="329.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              x="129.5"
+              y="329.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:6.5s;animation-delay:-0.2s"
+              x="129.5"
+              y="329.5"
+              width="12.0"
+              height="12.0"
+              rx="3.4"
+              fill="#eabf7d"></rect></g
+          ><path
+            d="M580,290.5 L580.0,179.0 Q580,170 571.0,170.0 L479.0,170.0 Q470,170 470.0,161.0 L470,102"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:6.4s;animation-delay:-4.3s"
+            d="M580,290.5 L580.0,179.0 Q580,170 571.0,170.0 L479.0,170.0 Q470,170 470.0,161.0 L470,102"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="448.0"
+              y="58.0"
+              width="44"
+              height="44"
+              rx="6.2"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="455.5"
+              y="65.5"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:9.9s;animation-delay:-4.2s"
+              x="455.5"
+              y="65.5"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="#eabf7d"></rect><rect
+              x="455.5"
+              y="84.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              x="474.0"
+              y="84.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:9.1s;animation-delay:-3.3s"
+              x="474.0"
+              y="84.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="#eabf7d"></rect></g
+          ><path
+            d="M635.3,310 L691.0,310.0 Q700,310 700.0,301.0 L700.0,79.0 Q700,70 709.0,70.0 L881,70"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:5.2s;animation-delay:-1.9s"
+            d="M635.3,310 L691.0,310.0 Q700,310 700.0,301.0 L700.0,79.0 Q700,70 709.0,70.0 L881,70"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="881.0"
+              y="51.0"
+              width="38"
+              height="38"
+              rx="5.3"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="894.5"
+              y="64.5"
+              width="10.9"
+              height="10.9"
+              rx="3.1"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:7.5s;animation-delay:-1.3s"
+              x="894.5"
+              y="64.5"
+              width="10.9"
+              height="10.9"
+              rx="3.1"
+              fill="#eabf7d"></rect></g
+          ><path
+            d="M635.3,385 L877,385"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:4.3s;animation-delay:-0.3s"
+            d="M635.3,385 L877,385"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="877.0"
+              y="362.0"
+              width="46"
+              height="46"
+              rx="6.4"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="884.8"
+              y="369.8"
+              width="11.0"
+              height="11.0"
+              rx="3.1"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              x="904.1"
+              y="389.1"
+              width="11.0"
+              height="11.0"
+              rx="3.1"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:10.9s;animation-delay:-5.4s"
+              x="904.1"
+              y="389.1"
+              width="11.0"
+              height="11.0"
+              rx="3.1"
+              fill="#eabf7d"></rect></g
+          ><path
+            d="M463.8,345 L339.0,345.0 Q330,345 330.0,336.0 L330.0,133.0 Q330,124 321.0,124.0 L116.0,124.0 Q110,124 110.0,118.0 L110,112"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            d="M170,124 L170,112"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:6.0s;animation-delay:-3.7s"
+            d="M463.8,345 L339.0,345.0 Q330,345 330.0,336.0 L330.0,133.0 Q330,124 321.0,124.0 L116.0,124.0 Q110,124 110.0,118.0 L110,112"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="78.0"
+              y="48.0"
+              width="64"
+              height="64"
+              rx="9.0"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="88.9"
+              y="58.9"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:9.3s;animation-delay:-3.4s"
+              x="88.9"
+              y="58.9"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="#eabf7d"></rect><rect
+              x="115.8"
+              y="85.8"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:8.4s;animation-delay:-2.4s"
+              x="115.8"
+              y="85.8"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="#eabf7d"></rect></g
+          ><g
+            ><rect
+              x="152.0"
+              y="76.0"
+              width="36"
+              height="36"
+              rx="5.0"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="164.8"
+              y="88.8"
+              width="10.4"
+              height="10.4"
+              rx="2.9"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:7.6s;animation-delay:-1.5s"
+              x="164.8"
+              y="88.8"
+              width="10.4"
+              height="10.4"
+              rx="2.9"
+              fill="#eabf7d"></rect></g
+          ><path
+            d="M635.3,345 L791.0,345.0 Q800,345 800.0,336.0 L800.0,243.0 Q800,234 809.0,234.0 L994.0,234.0 Q1000,234 1000.0,228.0 L1000,222"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            d="M930,234 L930,222"
+            fill="none"
+            stroke="#855f3b"
+            stroke-width="1.3"></path><path
+            class="packet"
+            style="animation-duration:4.4s;animation-delay:-0.4s"
+            d="M635.3,345 L791.0,345.0 Q800,345 800.0,336.0 L800.0,243.0 Q800,234 809.0,234.0 L994.0,234.0 Q1000,234 1000.0,228.0 L1000,222"
+            pathLength="100"
+            fill="none"
+            stroke="#eabf7d"
+            stroke-width="2.2"
+            stroke-linecap="round"
+            stroke-dasharray="4 96"></path><g
+            ><rect
+              x="908.0"
+              y="178.0"
+              width="44"
+              height="44"
+              rx="6.2"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="915.5"
+              y="185.5"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              x="915.5"
+              y="204.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:6.0s;animation-delay:-5.5s"
+              x="915.5"
+              y="204.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="#eabf7d"></rect><rect
+              x="934.0"
+              y="204.0"
+              width="10.6"
+              height="10.6"
+              rx="3.0"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect></g
+          ><g
+            ><rect
+              x="968.0"
+              y="158.0"
+              width="64"
+              height="64"
+              rx="9.0"
+              fill="#1c1a17"
+              stroke="#db9a59"
+              stroke-opacity=".9"
+              stroke-width="1.6"></rect><rect
+              x="978.9"
+              y="168.9"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              x="1005.8"
+              y="195.8"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="none"
+              stroke="#eabf7d"
+              stroke-opacity=".55"
+              stroke-width="1.2"></rect><rect
+              class="lit"
+              style="animation-duration:10.2s;animation-delay:-4.6s"
+              x="1005.8"
+              y="195.8"
+              width="15.4"
+              height="15.4"
+              rx="4.3"
+              fill="#eabf7d"></rect></g
+          ><g transform="translate(463 290) scale(1.6)"
+            ><path
+              d="M40.463,74.387 L7.327,74.387 C3.552,74.387 0.492,71.326 0.492,67.551 L0.492,27.845 C0.492,24.070 3.552,21.009 7.327,21.009 L40.463,21.009 L40.463,74.387 Z"
+              fill="#eabf7d"></path><path
+              d="M101.256,74.331 L53.885,74.331 L53.885,27.783 C53.885,24.007 50.825,20.946 47.051,20.946 L40.485,20.946 L40.485,6.738 C40.485,3.189 43.361,0.313 46.908,0.313 L101.256,0.313 C104.803,0.313 107.679,3.189 107.679,6.738 L107.679,67.906 C107.679,71.454 104.803,74.331 101.256,74.331 Z"
+              fill="#db9a59"></path></g
+          ></svg
+        >
+      </div>
+    </header>
+
+    <section class="intro">
+      <div class="intro-row">
+        <div class="intro-text">
+          <h2 class="h2">
+            One account per user. One database per account. <span class="bronze"
+              >Your app just asks.</span
+            >
+          </h2>
+          <p class="mut lede">
+            Most backends give you one big database with everyone's rows in it,
+            and you write the rules that keep them apart. Bazaar flips it: each
+            user has their own database, and your app works inside it with their
+            sign-in.
+          </p>
+        </div>
+        <div
+          class="versus"
+          role="img"
+          aria-label="Left: a typical backend, one database holding everyone's rows. Right: Bazaar, a separate database per user."
+        >
+          <div class="side">
+            <span class="mono mut tag">TYPICAL BACKEND</span>
+            <div class="shared">
+              {Array.from({ length: 16 }, () => <span class="w" />)}
+            </div>
+            <span class="mut s14"
+              >Everyone's rows, your database, your rules.</span
+            >
+          </div>
+          <div class="side">
+            <span class="mono tag gold">BAZAAR</span>
+            <div class="own">
+              <div class="st">
+                <span class="w on"></span><span class="w on"></span>
+              </div>
+              <div class="st"><span class="w on"></span></div>
+              <div class="st">
+                <span class="w on"></span><span class="w gh"></span>
+              </div>
+              <div class="st">
+                <span class="w on"></span><span class="w on"></span>
+              </div>
+            </div>
+            <span class="mut s14"
+              >One backend per user. Private until shared.</span
+            >
+          </div>
+        </div>
+      </div>
+
+      <div class="g250 grid">
+        {
+          steps.map((s) => (
+            <div class="card step">
+              <span class="mono num">{s.n}</span>
+              <strong class="ct">{s.title}</strong>
+              <span class="mut">{s.text}</span>
+              <code class="mono s13">{s.code}</code>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="col">
+      <h2 class="h2 narrow">The same app, two ways to build it.</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>THING</th><th>TYPICAL BACKEND</th><th class="th-bzr"
+                >BAZAAR</th
+              >
+            </tr>
+          </thead>
+          <tbody>
+            {
+              compare.map(([thing, typical, bazaar]) => (
+                <tr>
+                  <td class="strong">{thing}</td>
+                  <td class="mut">{typical}</td>
+                  <td>{bazaar}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="who-sees-what" class="split">
+      <div class="split-text">
+        <h2 class="h2 p44">The honest version of the security model.</h2>
+        <p class="mut flat">
+          Ownership changes who holds the data. It doesn't make anyone blind.
+          Here's exactly where the lines are.
+        </p>
+      </div>
+      <div class="who">
+        <div class="card who-card">
+          <span class="mark mark-app"></span>
+          <div class="who-text">
+            <strong>You, the app maker</strong><span class="mut s15"
+              >No server-side copy of anyone's data. Your app's code reads what
+              the user's sign-in allows, in their browser. Bazaar blocks reading
+              what wasn't granted; it can't stop an app from misusing what was.</span
+            >
+          </div>
+        </div>
+        <div class="card who-card">
+          <span class="mark mark-users"></span>
+          <div class="who-text">
+            <strong>Other users</strong><span class="mut s15"
+              >Nothing, until shared. Shares are per collection or document, per
+              person, organization or everyone, read or write.</span
+            >
+          </div>
+        </div>
+        <div class="card who-card">
+          <span class="mark mark-bzr"></span>
+          <div class="who-text">
+            <strong>Bazaar</strong><span class="mut s15"
+              >Runs the servers, so it technically can. Not end-to-end encrypted
+              yet; that's coming soon, as is bring your own backend. Hosted in
+              the US or the EU, the user picks. Used only to run the service.</span
+            >
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="col">
+      <h2 class="h2 narrow">Less power. Far fewer problems.</h2>
+      <div class="g300 grid">
+        {
+          benefits.map(([title, text]) => (
+            <div class="card">
+              <strong class="bt">{title}</strong>
+              <span class="mut">{text}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="split-text">
+        <h2 class="h2 p40">
+          We're not the backend for every app. And that's OK.
+        </h2>
+        <p class="mut flat">
+          The backend always runs as the end user, on the end user's account.
+          For most apps that's the point. For some it's a dealbreaker.
+        </p>
+      </div>
+      <div class="limits">
+        {
+          notFor.map(([title, text]) => (
+            <div class="limit">
+              <strong>{title}</strong>
+              <span class="mut s15">{text}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="next">
+      <div class="next-text">
+        <h2 class="h2 p40">From npm install to a signed-in, syncing app.</h2>
+        <span class="mut">Guides for React, Vue and plain JavaScript.</span>
+      </div>
+      <div class="row">
+        <a href="/docs/start-here/getting-started" class="btn"
+          >Read the quickstart</a
+        >
+        <a href="/apps" class="btn2">Fork a demo</a>
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .how {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 112px;
+  }
+  .h2 {
+    font-size: clamp(34px, 4.4vw, 48px);
+    line-height: 1.04;
+  }
+  .p44 {
+    font-size: 44px;
+  }
+  .p40 {
+    font-size: 40px;
+  }
+  .bronze {
+    color: var(--bronze);
+  }
+  .gold {
+    color: var(--gold);
+  }
+  .flat {
+    margin: 0;
+  }
+  .s13 {
+    font-size: 13px;
+  }
+  .s14 {
+    font-size: 14px;
+  }
+  .s15 {
+    font-size: 15px;
+  }
+  .narrow {
+    max-width: 760px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .grid {
+    display: grid;
+    gap: 14px;
+  }
+  .g250 {
+    grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  }
+  .g300 {
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  }
+
+  /* Hero */
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  h1 {
+    margin: 0;
+    text-align: center;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(40px, 5.6vw, 68px);
+    line-height: 1.02;
+    letter-spacing: -0.04em;
+  }
+  h1 span {
+    display: block;
+  }
+  .art {
+    margin: 0 -24px;
+  }
+  .art svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .glow {
+    filter: drop-shadow(0 0 5px rgba(219, 154, 89, 0.45));
+  }
+  .lit {
+    animation: lit 8s ease-in-out infinite;
+    opacity: 1;
+  }
+  @keyframes lit {
+    0%,
+    100% {
+      opacity: 0;
+    }
+    12%,
+    62% {
+      opacity: 1;
+    }
+    74% {
+      opacity: 0;
+    }
+  }
+  .packet {
+    animation: packet 3.4s linear infinite;
+  }
+  @keyframes packet {
+    from {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: -100;
+    }
+  }
+
+  /* Intro */
+  .intro {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .intro-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 48px;
+    align-items: center;
+  }
+  .intro-text {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .lede {
+    margin: 0;
+    font-size: 19px;
+    max-width: 34em;
+  }
+  .versus {
+    flex: 1 1 380px;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .tag {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+  .shared {
+    border: 1.6px solid #6b6660;
+    border-radius: 12px;
+    padding: 14px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .own {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .own .st {
+    padding: 8px;
+    display: flex;
+    gap: 4px;
+  }
+  .w.gh {
+    border-style: dashed;
+    border-color: var(--gold);
+  }
+  .step {
+    padding: 26px;
+  }
+  .num {
+    font-size: 40px;
+    font-weight: 600;
+    color: var(--gold);
+    line-height: 1;
+  }
+  .ct {
+    color: var(--fg-strong);
+    font-size: 21px;
+    letter-spacing: -0.02em;
+  }
+
+  /* Table */
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  table {
+    width: 100%;
+    min-width: 640px;
+    border-collapse: collapse;
+    font-size: 16px;
+  }
+  thead tr {
+    background: var(--bg-2);
+  }
+  td,
+  th {
+    padding: 16px 20px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th {
+    color: var(--muted);
+    font-weight: 500;
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+  }
+  .th-bzr {
+    color: var(--gold);
+    font-weight: 600;
+  }
+  tbody tr {
+    border-top: 1px solid var(--line);
+  }
+  .strong {
+    color: var(--fg-strong);
+  }
+
+  /* Security model */
+  .split {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 56px;
+  }
+  .split-text {
+    flex: 1 1 340px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .who {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .who-card {
+    flex-direction: row;
+    gap: 16px;
+    padding: 22px;
+  }
+  .who-text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .who-text strong {
+    color: var(--fg-strong);
+  }
+  .mark {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 26px;
+    margin-top: 3px;
+  }
+  .mark-app {
+    background: var(--gold);
+    border-radius: 9px 0 0 9px;
+  }
+  .mark-users {
+    background: var(--bronze);
+    border-radius: 0 9px 9px 0;
+  }
+  .mark-bzr {
+    border: 1px solid #6b6660;
+    border-radius: 7px;
+  }
+
+  .bt {
+    color: var(--fg-strong);
+    font-size: 20px;
+  }
+
+  /* Not for every app */
+  .panel {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 48px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 56px;
+  }
+  .limits {
+    flex: 1 1 460px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .limit {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .limit:last-child {
+    border-bottom: 0;
+  }
+  .limit strong {
+    color: var(--fg-strong);
+  }
+
+  /* Next step */
+  .next {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px;
+    align-items: center;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    padding-top: 56px;
+  }
+  .next-text {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  @media (max-width: 600px) {
+    .how {
+      padding-block: 56px 72px;
+      gap: 88px;
+    }
+    .p44,
+    .p40 {
+      font-size: 34px;
+    }
+    .panel {
+      padding: 32px 20px;
+    }
+    .who-card {
+      padding: 18px;
+      gap: 12px;
+    }
+    .versus {
+      gap: 16px;
+    }
+  }
+  @media (max-width: 480px) {
+    .art {
+      margin: 0 -16px;
+    }
+  }
+</style>

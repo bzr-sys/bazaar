@@ -1,0 +1,44 @@
+{
+  "name": "@bzr/bazaar-types",
+  "version": "1.9.0",
+  "description": "Shared types for Bazaar SDK and server",
+  "type": "module",
+  "files": [
+    "dist"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "format": "prettier --write src/",
+    "format:check": "prettier --check src/"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bzr-sys/bazaar.git",
+    "directory": "types"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": "bazaar",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "eslint": "^10.2.1",
+    "prettier": "^3.8.3",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.58.2"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}

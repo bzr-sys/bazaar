@@ -1,0 +1,117 @@
+import { createApp, nextTick, type App } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useStateStore } from "@/stores/state";
+
+const httpGet = vi.hoisted(() => vi.fn());
+
+vi.mock("@/http", () => ({
+  http: { get: httpGet, put: vi.fn(), post: vi.fn(), delete: vi.fn() },
+  getHttpErrorMessage: (e: unknown) =>
+    e instanceof Error ? e.message : "error",
+}));
+
+// A deployment that limits who an org takes, unless a test says there's none
+const deployment = vi.hoisted(() => ({
+  extensions: undefined as Record<string, unknown> | undefined,
+}));
+vi.mock("@/extensions", () => ({
+  get extensions() {
+    return deployment.extensions;
+  },
+}));
+
+import OrgCard from "./OrgCard.vue";
+
+const org = {
+  id: "org-1",
+  name: "Org One",
+  handle: "orgone",
+  admins: ["user-1"],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  primaryTeam: {
+    id: "org-1",
+    name: "Entire org",
+    ownerType: "org",
+    ownerId: "org-1",
+    primary: true,
+    admins: ["user-1"],
+    members: [],
+    invites: [],
+    requests: [],
+  },
+};
+
+async function flush() {
+  for (let i = 0; i < 8; i++) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+describe("OrgCard", () => {
+  let host: HTMLDivElement;
+  let app: App;
+
+  async function mountCard() {
+    httpGet.mockImplementation((url: string) => {
+      if (url === "/organizations/org-1") return Promise.resolve({ data: org });
+      if (url.startsWith("/users/")) {
+        const id = url.slice("/users/".length);
+        return Promise.resolve({ data: { id, name: id, handle: id } });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useStateStore().info.id = "user-1";
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/", name: "home", component: { template: "<div />" } },
+        ...["profile", "appCreate", "app", "profileModal"].map((name) => ({
+          path: `/${name}/:x?`,
+          name,
+          component: { template: "<div />" },
+        })),
+      ],
+    });
+    await router.push("/");
+    await router.isReady();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    app = createApp(OrgCard, { orgId: "org-1" });
+    app.use(pinia);
+    app.use(router);
+    app.mount(host);
+    await flush();
+  }
+
+  const invite = () =>
+    [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Invite Member",
+    );
+
+  afterEach(() => {
+    app.unmount();
+    host.remove();
+    deployment.extensions = undefined;
+  });
+
+  it("lets an admin invite members without a deployment that limits it (core)", async () => {
+    await mountCard();
+    expect(host.textContent).toContain("Org One");
+    expect(invite()).toBeDefined();
+  });
+
+  it("asks the deployment whether the org takes members", async () => {
+    deployment.extensions = {
+      takesMembers: () => false,
+      orgStatus: () => "",
+    };
+    await mountCard();
+    expect(host.textContent).toContain("Org One");
+    expect(invite()).toBeUndefined();
+  });
+});

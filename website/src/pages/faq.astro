@@ -1,0 +1,349 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="FAQ and limits"
+  description="Everything we'd ask about Bazaar, including the parts that might make you pick something else."
+>
+  <div class="wrap page">
+    <header class="hero">
+      <h1>Everything we'd ask, <span>if we were you.</span></h1>
+      <p class="mut">
+        Including the parts that might make you pick something else. Better you
+        hear them here than after you've built.
+      </p>
+    </header>
+
+    <section class="body">
+      <aside class="toc" aria-label="On this page">
+        <span class="mono mut toc-label">ON THIS PAGE</span>
+        <a href="#catch">The catch</a>
+        <a href="#privacy">Data and privacy</a>
+        <a href="#license">License and longevity</a>
+        <a href="#roadmap">Roadmap</a>
+      </aside>
+      <div class="groups">
+        <div id="catch" class="grp">
+          <h2>The catch</h2>
+          <div class="qa">
+            <strong>Can't I even look at my users' data?</strong><span
+              >Not unless they share it with you. You lose the god-view; you
+              also lose the liability. For data the whole team needs, use an
+              organization: it owns the data, not any one user.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>My users need another account?</strong><span
+              >Yes, one free Bazaar account. It's the same account for every
+              Bazaar app, so the second app costs them nothing. The first one is
+              still a step.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>No server code at all?</strong><span
+              >No scheduled jobs, push notifications or calls to other services,
+              and none planned for now. Your logic runs in the browser. If you
+              need those now, Bazaar isn't your backend.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Can an app misuse data I gave it?</strong><span
+              >An app's code runs in your browser with your sign-in, so it can
+              read what you let it, and a bad app could send that elsewhere.
+              Bazaar stops apps reading what you didn't grant. It can't police
+              what they do with what you did.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Can users move their data to another app?</strong><span
+              >They can export it as a file today. Moving it straight into
+              another app is planned, so an app shutting down doesn't strand
+              anyone.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Can I query across all my users?</strong><span
+              >No, and that's by design: there is no table of all users. If your
+              app needs a shared view, users can share with your app's
+              organization.</span
+            >
+          </div>
+        </div>
+        <div id="privacy" class="grp">
+          <h2>Data and privacy</h2>
+          <div class="qa">
+            <strong>Can Bazaar read the data?</strong><span
+              >Technically, yes. It isn't end-to-end encrypted yet, and we run
+              the servers. End-to-end encryption is coming soon. We use it only
+              to run the service.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Where is it hosted?</strong><span
+              >In the US or the EU: users pick their region when they sign up.
+              An organization's data stays in the region of the person who
+              created it.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>How do I delete my account?</strong><span
+              >Email <a href="mailto:privacy@bzr.dev">privacy@bzr.dev</a> and it's
+              deleted within 30 days. A delete button is coming. Per-app data can
+              be exported and deleted in the dashboard today.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Does this make my app GDPR compliant?</strong><span
+              >No backend can promise that. Holding less personal data does make
+              the job much smaller. Talk to your lawyer about the rest.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Do AI models train on my data?</strong><span
+              >No. We don't use your data to train AI models.</span
+            >
+          </div>
+        </div>
+        <div id="license" class="grp">
+          <h2>License and longevity</h2>
+          <div class="qa">
+            <strong>Is Bazaar open source?</strong><span
+              >Fair Source: the server, dashboard and mock are under the
+              Functional Source License. Read it, run it, change it, build
+              products on it; just don't offer it as a competing hosted
+              service. Each release becomes Apache 2.0 open source two years
+              after it ships. The SDK is Apache 2.0 now.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>Isn't Bazaar just the new lock-in?</strong><span
+              >A bit, honestly. We moved lock-in from every app to one place.
+              Mitigations: users can export everything, the server source is
+              public, and bring your own backend is coming soon, so you can run
+              it on your own server or a host you pick.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>What if Bazaar shuts down?</strong><span
+              >At least 3 months' notice, exports for everyone, and the source
+              stays public.</span
+            >
+          </div>
+          <div class="qa">
+            <strong>What if the app I use shuts down?</strong><span
+              >Your data stays in your account. The dashboard flags apps that
+              are gone and still lets you export. Moving the data into another
+              app is planned.</span
+            >
+          </div>
+        </div>
+        <div id="roadmap" class="grp">
+          <h2>Roadmap</h2>
+          <div class="cols">
+            <div class="col">
+              <span class="eb now">NOW</span><span
+                >Login, realtime data, files</span
+              ><span>Sharing, share links, contacts</span><span
+                >Organizations, audit log</span
+              ><span>Selling (Beta), with payouts in the US and EU</span>
+            </div>
+            <div class="col">
+              <span class="eb next">NEXT</span><span
+                >Agent docs, templates, MCP server</span
+              ><span>End-to-end encryption</span><span
+                >Bring your own backend</span
+              ><span>Account deletion button</span>
+            </div>
+            <div class="col">
+              <span class="eb later">LATER</span><span
+                >Moving data between apps</span
+              ><span>App directory</span>
+            </div>
+            <div class="col not">
+              <span class="eb later">NOT PLANNED FOR NOW</span><span class="mut"
+                >Server code: cron, push, webhooks</span
+              ><span class="mut">Anonymous reads</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="ask">
+      <div class="ask-text">
+        <strong>Didn't see your question?</strong>
+        <span class="mut"
+          >Ask the people who build it. We'll tell you if Bazaar is the wrong
+          fit.</span
+        >
+      </div>
+      <div class="ask-btns">
+        <a href="https://x.com/bzrsys" class="btn">Ask on X</a><a
+          href="/compare"
+          class="btn2">Compare backends</a
+        >
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 64px;
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    max-width: 880px;
+  }
+  .hero h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 72px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+  }
+  .hero h1 span {
+    color: var(--bronze);
+  }
+  .hero p {
+    margin: 0;
+    font-size: 20px;
+    max-width: 36em;
+  }
+  .body {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 40px 64px;
+    align-items: flex-start;
+  }
+  .toc {
+    flex: 1 1 200px;
+    max-width: 240px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .toc-label {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    padding-bottom: 8px;
+  }
+  .toc a {
+    display: block;
+    padding: 6px 0 6px 14px;
+    border-left: 1px solid var(--line);
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 15px;
+  }
+  .toc a:hover {
+    color: var(--gold);
+    border-left-color: var(--bronze);
+  }
+  .groups {
+    flex: 999 1 600px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 64px;
+  }
+  .grp {
+    display: flex;
+    flex-direction: column;
+    scroll-margin-top: 24px;
+  }
+  .grp h2 {
+    margin: 0 0 8px;
+    color: var(--fg-strong);
+    font-size: 30px;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+  .qa {
+    padding: 20px 0;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .qa strong {
+    color: var(--fg-strong);
+    font-size: 18px;
+  }
+  .qa span {
+    color: var(--muted);
+  }
+  .cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+    gap: 12px;
+    padding-top: 12px;
+  }
+  .col {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .col.not {
+    background: transparent;
+    border-style: dashed;
+  }
+  .now {
+    color: #6cb68a;
+  }
+  .next {
+    color: var(--gold);
+  }
+  .later {
+    color: var(--muted);
+  }
+  .ask {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 44px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 24px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ask-text {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ask-text strong {
+    color: var(--fg-strong);
+    font-size: 28px;
+    letter-spacing: -0.03em;
+  }
+  .ask-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+    }
+    .ask {
+      padding: 28px 20px;
+    }
+  }
+</style>

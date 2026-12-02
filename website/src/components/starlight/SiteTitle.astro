@@ -1,0 +1,36 @@
+---
+import LogoTextSVG from "../LogoTextSVG.astro";
+---
+
+<span class="site-title">
+  <a href="/" class="logo" aria-label="Bazaar home"
+    ><LogoTextSVG width="104px" /></a
+  >
+  <a href="/docs" class="docs mono">Docs</a>
+</span>
+
+<style>
+  .site-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .logo {
+    display: block;
+    line-height: 0;
+  }
+  .docs {
+    font-family: var(--sl-font-mono);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    text-decoration: none;
+    color: var(--sl-color-accent);
+    border-left: 1px solid var(--sl-color-hairline-light);
+    padding-left: 12px;
+  }
+  .docs:hover {
+    color: var(--sl-color-accent-high);
+  }
+</style>

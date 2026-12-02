@@ -1,0 +1,39 @@
+---
+import { CLOUD_URL } from "../utils";
+---
+
+<div class="end">
+  <a href={`${CLOUD_URL}/login`} class="signin">Sign in</a>
+  <a href={CLOUD_URL} class="start">Start building</a>
+</div>
+
+<style>
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+  }
+  a {
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .signin {
+    color: var(--sl-color-gray-2);
+    padding: 8px 10px;
+  }
+  .signin:hover {
+    color: var(--sl-color-white);
+  }
+  .start {
+    background: var(--sl-color-accent);
+    color: var(--sl-color-text-invert);
+    font-weight: 600;
+    border-radius: 6px;
+    padding: 8px 14px;
+  }
+  .start:hover {
+    background: var(--sl-color-accent-high);
+    color: var(--sl-color-text-invert);
+  }
+</style>

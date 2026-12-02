@@ -1,0 +1,157 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+
+interface Post {
+  url: string;
+  frontmatter: { title: string; pubDate: string | Date; tags?: string[] };
+}
+
+const formatDate = (date: string | Date) =>
+  new Date(date).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+
+const posts = Object.values(
+  import.meta.glob<Post>("./*.md", { eager: true }),
+).sort(
+  (a, b) =>
+    new Date(b.frontmatter.pubDate).getTime() -
+    new Date(a.frontmatter.pubDate).getTime(),
+);
+---
+
+<BaseLayout
+  title="Blog"
+  description="Notes from building a backend nobody owns but the user."
+>
+  <div class="wrap page">
+    <section class="index">
+      <div class="head">
+        <h1>
+          Notes from building <span>a backend nobody owns but the user.</span>
+        </h1>
+        <a href="/rss.xml" class="mono rss">RSS</a>
+      </div>
+      {
+        posts.length > 0 ? (
+          <div class="posts">
+            {posts.map((post) => (
+              <a href={post.url} class="post">
+                <span class="mono mut date">
+                  {formatDate(post.frontmatter.pubDate)}
+                </span>
+                <strong>{post.frontmatter.title}</strong>
+                {post.frontmatter.tags?.[0] ? (
+                  <span class="tagp">
+                    {post.frontmatter.tags[0].toUpperCase()}
+                  </span>
+                ) : (
+                  <span />
+                )}
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p class="mut empty">
+            No posts yet. Follow <a href="https://x.com/bzrsys">@bzrsys on X</a>{" "}
+            for updates.
+          </p>
+        )
+      }
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 88px 96px;
+  }
+  .index {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 16px;
+  }
+  h1 {
+    margin: 0;
+    min-width: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(40px, 5.4vw, 64px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+  }
+  h1 span {
+    color: var(--bronze);
+  }
+  .rss {
+    font-size: 13px;
+    text-decoration: none;
+  }
+  .posts {
+    display: flex;
+    flex-direction: column;
+    border-bottom: 1px solid var(--line);
+  }
+  .post {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr) auto;
+    gap: 8px 24px;
+    padding: 22px 0;
+    border-top: 1px solid var(--line);
+    align-items: baseline;
+    text-decoration: none;
+    color: inherit;
+  }
+  .post:hover {
+    color: inherit;
+  }
+  .post strong {
+    color: var(--fg-strong);
+    font-size: 22px;
+    letter-spacing: -0.02em;
+  }
+  .post:hover strong {
+    color: var(--gold);
+  }
+  .date {
+    font-size: 13px;
+  }
+  .tagp {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+    padding: 2px 9px;
+    color: var(--muted);
+    white-space: nowrap;
+    justify-self: start;
+  }
+  .empty {
+    margin: 0;
+    padding: 22px 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    font-size: 18px;
+  }
+  @media (max-width: 700px) {
+    .post {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 480px) {
+    .page {
+      padding-block: 56px 72px;
+    }
+  }
+</style>

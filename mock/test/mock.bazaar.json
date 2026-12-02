@@ -1,0 +1,47 @@
+{
+  "users": {
+    "free@example.com": {
+      "storageBytes": 2000,
+      "email": false
+    },
+    "busy@example.com": {
+      "apiCallsPerMonth": 3
+    },
+    "paid@example.com": {
+      "handle": "paidperson",
+      "name": "Paid Person"
+    },
+    "carol@example.com": {},
+    "dave@example.com": {}
+  },
+  "orgs": {
+    "acme": {
+      "name": "Acme",
+      "admins": ["carol@example.com"],
+      "members": ["dave@example.com"],
+      "storageBytes": 2000
+    }
+  },
+  "products": [
+    {
+      "id": "basic",
+      "name": "Basic",
+      "costInCents": 500,
+      "repeatInterval": "month",
+      "group": "plan"
+    },
+    {
+      "id": "pro",
+      "name": "Pro",
+      "costInCents": 1500,
+      "repeatInterval": "month",
+      "group": "plan"
+    }
+  ],
+  "purchases": [
+    {
+      "user": "paid@example.com",
+      "product": "pro"
+    }
+  ]
+}

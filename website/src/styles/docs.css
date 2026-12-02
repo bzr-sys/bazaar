@@ -1,0 +1,87 @@
+/* Docs (Starlight) in the site's style: same palette and fonts as site.css.
+   Dark only; ThemeProvider sets data-theme="dark". */
+:root {
+  --sl-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --sl-color-white: #f5f2ed;
+  --sl-color-gray-1: #e8e4de;
+  --sl-color-gray-2: #d6d3cf;
+  --sl-color-gray-3: #a19d97;
+  --sl-color-gray-4: #6f6b66;
+  --sl-color-gray-5: #3a3a3a;
+  --sl-color-gray-6: #1f1f1f;
+  --sl-color-black: #171717;
+
+  --sl-color-accent-low: #2a2016;
+  --sl-color-accent: #db9a59;
+  --sl-color-accent-high: #eabf7d;
+  --sl-color-text-accent: #db9a59;
+  --sl-color-text-invert: #1d1710;
+
+  --sl-color-bg: #171717;
+  --sl-color-bg-nav: #171717;
+  --sl-color-bg-sidebar: #171717;
+  --sl-color-bg-inline-code: #262626;
+  --sl-color-hairline: #262626;
+  --sl-color-hairline-light: #2e2e2e;
+  --sl-color-hairline-shade: #131313;
+  --sl-color-backdrop-overlay: rgba(19, 19, 19, 0.7);
+
+  /* LogoTextSVG fills its text with this token */
+  --color-base-content: #f5f2ed;
+  color-scheme: dark;
+}
+
+/* Links in content: bronze, gold on hover, like the site */
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--sl-color-accent);
+}
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  color: var(--sl-color-accent-high);
+}
+
+/* Headings: tight like the site's */
+.sl-markdown-content :is(h1, h2, h3, h4):not(:where(.not-content *)),
+h1#_top {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre code)) {
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+/* Current page in the sidebar: bronze-tinted, not a solid block */
+.sidebar-content a[aria-current="page"] {
+  background: var(--sl-color-accent-low);
+  color: var(--sl-color-accent-high);
+  font-weight: 500;
+}
+
+.main-pane ul:not(.not-content ul) {
+  list-style: disc;
+  padding-left: 1rem;
+}
+
+/* Mobile menu button: outlined, not a white disc */
+starlight-menu-button button {
+  background-color: var(--sl-color-gray-6);
+  color: var(--sl-color-white);
+  border: 1px solid var(--sl-color-hairline-light);
+}
+
+/* Buttons and cards: the site's 6px buttons, 10px cards */
+.sl-link-button {
+  border-radius: 6px;
+}
+.sl-link-card {
+  border-radius: 10px;
+  border-color: var(--sl-color-hairline-light);
+  background: var(--sl-color-gray-6);
+}
+.sl-link-card:hover {
+  border-color: var(--sl-color-accent);
+  background: var(--sl-color-gray-6);
+}

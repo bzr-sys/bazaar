@@ -1,0 +1,180 @@
+import { createApp, nextTick, type App } from "vue";
+import { createPinia, setActivePinia } from "pinia";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const httpGet = vi.hoisted(() => vi.fn());
+const httpPost = vi.hoisted(() => vi.fn());
+
+vi.mock("@/http", () => ({
+  http: {
+    get: httpGet,
+    put: vi.fn(),
+    post: httpPost,
+    delete: vi.fn(),
+    defaults: { headers: { common: {} } },
+  },
+  getHttpErrorMessage: (e: unknown) =>
+    e instanceof Error ? e.message : "error",
+}));
+
+import LoginFlow from "./LoginFlow.vue";
+import { AUTH_NONCE_STORAGE_KEY } from "@/utils/auth-popup";
+
+const OAUTH_URL =
+  "http://localhost:3377/oauth2?client_id=test&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A5173%2F";
+
+async function flush() {
+  for (let i = 0; i < 8; i++) {
+    await Promise.resolve();
+    await nextTick();
+  }
+}
+
+describe("LoginFlow dev login", () => {
+  let host: HTMLDivElement;
+  let app: App;
+  let fakeLocation: { href: string; origin: string };
+  const realLocation = window.location;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    fakeLocation = { href: OAUTH_URL, origin: "http://localhost:3377" };
+    Object.defineProperty(window, "location", {
+      value: fakeLocation,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    app?.unmount();
+    host?.remove();
+    Object.defineProperty(window, "location", {
+      value: realLocation,
+      configurable: true,
+    });
+    vi.clearAllMocks();
+  });
+
+  async function signUp(dataFromDevLogin: Record<string, unknown>) {
+    httpGet.mockResolvedValue({ data: { method: "dev" } });
+    httpPost.mockResolvedValue({ data: dataFromDevLogin });
+    const doLogin = vi.fn();
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/oauth2", component: { template: "<div />" } }],
+    });
+    await router.push("/oauth2");
+    await router.isReady();
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    app = createApp(LoginFlow, { doLogin });
+    app.use(pinia);
+    app.use(router);
+    app.mount(host);
+    await flush();
+
+    const input = host.querySelector<HTMLInputElement>("#email")!;
+    input.value = "new@example.com";
+    input.dispatchEvent(new Event("input"));
+    host.querySelector("form")!.dispatchEvent(new Event("submit"));
+    await flush();
+    return doLogin;
+  }
+
+  it("keeps the OAuth page as the return target when a new user must onboard", async () => {
+    const doLogin = await signUp({ token: "t", requiresHandle: true });
+
+    expect(httpPost).toHaveBeenCalledWith("/auth/dev-login", {
+      email: "new@example.com",
+    });
+    expect(fakeLocation.href).toBe("/onboarding");
+    expect(sessionStorage.getItem("authReturnTo")).toBe(OAUTH_URL);
+    expect(doLogin).not.toHaveBeenCalled();
+  });
+
+  it("logs an existing user in without onboarding", async () => {
+    const doLogin = await signUp({ token: "t" });
+
+    expect(doLogin).toHaveBeenCalledOnce();
+    expect(fakeLocation.href).toBe(OAUTH_URL);
+    expect(sessionStorage.getItem("authReturnTo")).toBeNull();
+  });
+});
+
+describe("LoginFlow WorkOS login", () => {
+  let host: HTMLDivElement;
+  let app: App;
+  let fakeLocation: { href: string; origin: string; search: string };
+  const realLocation = window.location;
+
+  beforeEach(() => {
+    sessionStorage.clear();
+    fakeLocation = {
+      href: "http://localhost:3377/login",
+      origin: "http://localhost:3377",
+      search: "",
+    };
+    Object.defineProperty(window, "location", {
+      value: fakeLocation,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    app?.unmount();
+    host?.remove();
+    Object.defineProperty(window, "location", {
+      value: realLocation,
+      configurable: true,
+    });
+    vi.clearAllMocks();
+  });
+
+  async function mount(path: string) {
+    httpGet.mockImplementation((url: string) =>
+      Promise.resolve({
+        data:
+          url === "/auth/config"
+            ? { method: "workos" }
+            : { url: "https://authkit.example/authorize?state=s", nonce: "n" },
+      }),
+    );
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/login", component: { template: "<div />" } }],
+    });
+    await router.push(path);
+    await router.isReady();
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    app = createApp(LoginFlow, { doLogin: vi.fn() });
+    app.use(pinia);
+    app.use(router);
+    app.mount(host);
+    await flush();
+  }
+
+  it("keeps the nonce in this tab before leaving for AuthKit", async () => {
+    await mount("/login");
+    host.querySelector("button")!.click();
+    await flush();
+
+    expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("n");
+    expect(fakeLocation.href).toBe("https://authkit.example/authorize?state=s");
+  });
+
+  it("keeps the nonce in the AuthKit popup", async () => {
+    await mount("/login?authPopup=1");
+
+    expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("n");
+    expect(fakeLocation.href).toBe("https://authkit.example/authorize?state=s");
+  });
+});

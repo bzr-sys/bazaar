@@ -1,0 +1,135 @@
+<aside class="cookie" aria-label="Cookie notice" hidden>
+  <div class="box">
+    <svg
+      width="30"
+      height="30"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="#eabf7d"
+      stroke-width="1.6"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      ><path
+        d="M21 12.5A9 9 0 1 1 11.5 3a3 3 0 0 0 3.5 3.5 3 3 0 0 0 3 3 3 3 0 0 0 3 3z"
+      ></path><circle cx="8.5" cy="10" r="0.9" fill="#eabf7d"></circle><circle
+        cx="12"
+        cy="15.5"
+        r="0.9"
+        fill="#eabf7d"></circle><circle
+        cx="15.5"
+        cy="12.5"
+        r="0.9"
+        fill="#eabf7d"></circle></svg
+    >
+    <div class="text">
+      <strong>Looking for cookies? Sorry, we ate them all.</strong>
+      <span
+        >This site sets none. Page views are counted without them. <a
+          href="/privacy">Privacy</a
+        ></span
+      >
+    </div>
+    <button type="button">Fair enough</button>
+  </div>
+</aside>
+
+<script>
+  // Shown once per browser; dismissing it remembers that in localStorage, not a cookie.
+  const KEY = "bzr-cookie-note";
+  const note = document.querySelector<HTMLElement>(".cookie");
+  let seen = false;
+  try {
+    seen = localStorage.getItem(KEY) === "1";
+  } catch {}
+  if (note && !seen) {
+    note.hidden = false;
+    note.querySelector("button")?.addEventListener("click", () => {
+      note.hidden = true;
+      try {
+        localStorage.setItem(KEY, "1");
+      } catch {}
+    });
+  }
+</script>
+
+<style>
+  .cookie {
+    position: sticky;
+    bottom: 16px;
+    z-index: 10;
+    max-width: 680px;
+    margin: 0 auto 24px;
+    padding: 0 16px;
+  }
+  .cookie[hidden] {
+    display: none;
+  }
+  .box {
+    display: flex;
+    align-items: center;
+    gap: 12px 16px;
+    background: #1f1a14;
+    border: 1px solid var(--bronze-dim);
+    border-radius: 12px;
+    padding: 14px 16px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  }
+  svg {
+    flex: none;
+  }
+  .text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.4;
+  }
+  .text strong {
+    color: var(--fg-strong);
+    font-size: 16px;
+  }
+  .text span {
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .text a {
+    text-decoration: none;
+  }
+  button {
+    flex: none;
+    background: transparent;
+    color: var(--fg-strong);
+    border: 1px solid var(--bronze-dim);
+    border-radius: 6px;
+    padding: 10px 14px;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  /* Small on phones so it doesn't cover the hero */
+  @media (max-width: 560px) {
+    .cookie {
+      bottom: 10px;
+      padding: 0 10px;
+    }
+    .box {
+      padding: 10px 12px;
+      gap: 10px;
+    }
+    svg {
+      display: none;
+    }
+    .text strong {
+      font-size: 14px;
+    }
+    .text span {
+      font-size: 13px;
+    }
+    button {
+      padding: 8px 12px;
+      min-height: 40px;
+    }
+  }
+</style>

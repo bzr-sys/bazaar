@@ -1,0 +1,102 @@
+---
+// Self-hosted, so no visitor IPs go to a font CDN
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "../styles/site.css";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import CookieNote from "../components/CookieNote.astro";
+
+interface Props {
+  title: string;
+  description?: string;
+}
+
+const {
+  title,
+  description = "Bazaar is a backend where every user keeps their data in their own account. The app is yours. The data is theirs.",
+} = Astro.props;
+const fullTitle = `${title} | Bazaar`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <!--
+      Cookieless Google Analytics: its _ga cookies live in page memory only,
+      so each page load is a new visitor (users equal page views).
+    -->
+    <script is:inline>
+      (function () {
+        const cookie = Object.getOwnPropertyDescriptor(
+          Document.prototype,
+          "cookie",
+        );
+        const memory = new Map();
+        Object.defineProperty(document, "cookie", {
+          get() {
+            const real = cookie.get.call(document);
+            const ga = [...memory].map(([name, value]) => name + "=" + value);
+            return [real, ...ga].filter(Boolean).join("; ");
+          },
+          set(value) {
+            const [pair, ...attributes] = value.split(";");
+            const name = pair.split("=")[0].trim();
+            if (!name.startsWith("_ga"))
+              return cookie.set.call(document, value);
+            const expired = attributes.some((a) => {
+              const [key, val] = a
+                .split("=")
+                .map((s) => s.trim().toLowerCase());
+              return (
+                (key === "expires" && Date.parse(val) <= Date.now()) ||
+                (key === "max-age" && Number(val) <= 0)
+              );
+            });
+            if (expired) memory.delete(name);
+            else memory.set(name, pair.slice(pair.indexOf("=") + 1).trim());
+          },
+        });
+        window.dataLayer = window.dataLayer || [];
+        window.gtag = function () {
+          dataLayer.push(arguments);
+        };
+        gtag("js", new Date());
+        gtag("config", "G-X26XYQ6XR9");
+      })();
+    </script>
+    <script
+      is:inline
+      async
+      src="https://www.googletagmanager.com/gtag/js?id=G-X26XYQ6XR9"></script>
+    <meta charset="UTF-8" />
+    <meta name="description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(Astro.url.pathname, Astro.site)} />
+    <meta property="og:image" content={new URL("/og.png", Astro.site)} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Bazaar: The backend where users own their data."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <meta name="generator" content={Astro.generator} />
+    <title>{fullTitle}</title>
+  </head>
+  <body>
+    <Header />
+    <main>
+      <slot />
+    </main>
+    <CookieNote />
+    <Footer />
+  </body>
+</html>

@@ -1,0 +1,492 @@
+---
+import type { GetStaticPaths } from "astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { features, type Feature } from "../../data/features";
+
+export const getStaticPaths = (() =>
+  features.map((feature) => ({
+    params: { slug: feature.slug },
+    props: { feature },
+  }))) satisfies GetStaticPaths;
+
+const { feature: f } = Astro.props as { feature: Feature };
+const others = features.filter((o) => o.slug !== f.slug);
+---
+
+<BaseLayout title={f.title} description={f.lead}>
+  <div class="wrap page" style={`--fc: ${f.color}`}>
+    <header class="head">
+      <div class="mono mut crumbs">
+        <a href="/features">Features</a><span>/</span><span class="strong"
+          >{f.name}</span
+        ><span class="status">{f.status}</span>
+      </div>
+      <div class="hero">
+        <div class="hero-text">
+          <h1>{f.headline[0]} <span class="accent">{f.headline[1]}</span></h1>
+          <p class="mut lead">{f.lead}</p>
+          <div class="ctas">
+            <a href={f.docs.href} class="btn">{f.docs.label}</a><a
+              href={f.secondary.href}
+              class="btn2">{f.secondary.label}</a
+            >
+          </div>
+        </div>
+        <div class="diagram" role="img" aria-label={f.diagram.label}>
+          <div class="st source">
+            <strong class="strong">{f.diagram.source.title}</strong>
+            <div class="windows">
+              <span class="w on"></span><span class="w on"></span><span
+                class="fw fw-sm"></span>
+            </div>
+            <span class="mono mut tiny">{f.diagram.source.caption}</span>
+          </div>
+          <svg class="links" aria-hidden="true">
+            {
+              f.diagram.targets.map((_, i) => (
+                <g>
+                  <path class="base" />
+                  <path
+                    class="packet"
+                    pathLength="100"
+                    style={`animation-delay: ${-i * 1.1}s`}
+                  />
+                </g>
+              ))
+            }
+          </svg>
+          <div class="targets">
+            {
+              f.diagram.targets.map((t) => (
+                <div class="target">
+                  <strong class="strong target-name">{t.name}</strong>
+                  <span class="mono mut tiny">{t.caption}</span>
+                </div>
+              ))
+            }
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="grid-300">
+      {
+        f.cards.map((c) => (
+          <div class="col-item">
+            <strong class="strong card-title">{c.title}</strong>
+            <span class="mut small-15">{c.text}</span>
+          </div>
+        ))
+      }
+    </section>
+
+    <section class="code-sec">
+      <div class="code-text">
+        <h2 class="h2">{f.code.title}</h2>
+        <p class="mut">{f.code.text}</p>
+      </div>
+      <div class="code-blocks">
+        {f.code.blocks.map((b) => <pre class="code" set:html={b} />)}
+      </div>
+    </section>
+
+    <section class="grid-320">
+      {
+        f.points.map((p) => (
+          <div class="card point">
+            <strong class="strong point-title">{p.title}</strong>
+            <span class="mut" set:html={p.html} />
+          </div>
+        ))
+      }
+    </section>
+
+    <section class="panel">
+      <div class="panel-title">
+        <h2 class="h2">{f.limitsTitle}</h2>
+      </div>
+      <div class="panel-list">
+        {
+          f.limits.map((l) => (
+            <div class="limit">
+              <strong class="strong">{l.title}</strong>
+              <span class="mut small-15">{l.text}</span>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <section class="others">
+      <h2 class="others-title">Other features</h2>
+      <div class="grid-160">
+        {
+          others.map((o) => (
+            <a href={`/features/${o.slug}`} class="card other">
+              <span class="fw" style={`--c: ${o.color}`} />
+              <span class="strong">{o.name}</span>
+            </a>
+          ))
+        }
+      </div>
+    </section>
+  </div>
+</BaseLayout>
+
+<style>
+  .page {
+    padding-block: 56px 96px;
+    display: flex;
+    flex-direction: column;
+    gap: 96px;
+  }
+  .strong {
+    color: var(--fg-strong);
+  }
+  .tiny {
+    font-size: 11px;
+  }
+  .small-15 {
+    font-size: 15px;
+  }
+  .head {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .crumbs {
+    font-size: 13px;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .status {
+    margin-left: 6px;
+    color: var(--fc);
+    border: 1px solid var(--bronze-dim);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  .crumbs a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .crumbs a:hover {
+    color: var(--gold);
+  }
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 48px;
+    align-items: center;
+  }
+  .hero-text {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  h1 {
+    margin: 0;
+    color: var(--fg-strong);
+    font-weight: 700;
+    font-size: clamp(44px, 6vw, 68px);
+    line-height: 1;
+    letter-spacing: -0.04em;
+    text-wrap: balance;
+    overflow-wrap: break-word;
+  }
+  @media (max-width: 400px) {
+    h1 {
+      font-size: 38px;
+    }
+  }
+  .accent {
+    color: var(--fc);
+  }
+  .lead {
+    margin: 0;
+    font-size: 20px;
+    max-width: 32em;
+  }
+  .ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .fw {
+    width: 16px;
+    height: 16px;
+    border: 1.4px solid var(--c);
+    border-radius: 4px;
+  }
+  .fw-sm {
+    --c: var(--fc);
+  }
+  .fw-sm {
+    width: 14px;
+    height: 14px;
+  }
+
+  /* Diagram: the owner's stall, animated lines, the grantees */
+  .diagram {
+    flex: 1 1 420px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+  }
+  .source {
+    flex: 0 0 170px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .windows {
+    display: flex;
+    gap: 6px;
+  }
+  /* Lines from the source to each target, drawn by the script below: the
+     outer ones bend twice, light runs their whole length */
+  .links {
+    flex: 1 1 0;
+    min-width: 64px;
+    align-self: stretch;
+    overflow: visible;
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--fc) 45%, transparent));
+  }
+  .links path {
+    fill: none;
+  }
+  /* Dashed like the target borders */
+  .base {
+    stroke: color-mix(in srgb, var(--fc) 60%, transparent);
+    stroke-width: 1.3;
+    stroke-dasharray: 4 3;
+  }
+  .packet {
+    stroke: var(--fc);
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-dasharray: 4 96;
+    animation: packet 3.4s linear infinite;
+  }
+  @keyframes packet {
+    from {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: -100;
+    }
+  }
+  .targets {
+    flex: 0 0 190px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .target {
+    border: 1.4px dashed var(--fc);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+  }
+  .target-name {
+    font-size: 15px;
+  }
+  @media (max-width: 560px) {
+    .diagram {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 16px;
+    }
+    .diagram {
+      position: relative;
+    }
+    .source,
+    .targets {
+      flex: none;
+    }
+    /* Stacked: the lines run as one trunk down the left, a branch into each target */
+    .links {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .targets {
+      margin-left: 40px;
+    }
+  }
+
+  .grid-300,
+  .grid-320 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: 14px;
+  }
+  .grid-320 {
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  }
+  /* The three intro points as columns, not boxed cards */
+  .col-item {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+  .card-title {
+    font-size: 20px;
+  }
+  .point {
+    padding: 28px;
+  }
+  .point-title {
+    font-size: 22px;
+  }
+  .point :global(code) {
+    font-size: 14px;
+  }
+
+  .code-sec {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 48px;
+    align-items: flex-start;
+  }
+  .code-text {
+    flex: 1 1 360px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .code-text p {
+    margin: 0;
+  }
+  .code-blocks {
+    flex: 1 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .panel {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 44px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 28px 56px;
+  }
+  @media (max-width: 480px) {
+    .panel {
+      padding: 28px 20px;
+    }
+  }
+  .panel-title {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+  .panel-title .h2 {
+    font-size: 34px;
+  }
+  .panel-list {
+    flex: 2 1 520px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .limit {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .limit:last-child {
+    border-bottom: none;
+  }
+
+  .others {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .others-title {
+    margin: 0;
+    color: var(--fg-strong);
+    font-size: 22px;
+    letter-spacing: -0.02em;
+  }
+  .grid-160 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+  }
+  .other {
+    padding: 16px;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+</style>
+
+<script>
+  // Side by side: lines start at the source's right edge, a little apart, and
+  // end at the middle of each target's left edge; the outer ones bend twice.
+  // Stacked (phones): one trunk down from the source's bottom edge, a branch
+  // into each target.
+  const R = 8;
+  function draw(d: HTMLElement) {
+    const svg = d.querySelector<SVGSVGElement>(".links");
+    const src = d.querySelector(".source");
+    const targets = [...d.querySelectorAll(".target")];
+    if (!svg || !src) return;
+    const box = svg.getBoundingClientRect();
+    if (!box.width) return;
+    const s = src.getBoundingClientRect();
+    const stacked = targets[0].getBoundingClientRect().top >= s.bottom;
+    const w = box.width;
+    const n = targets.length;
+    svg.setAttribute("viewBox", `0 0 ${w} ${box.height}`);
+    svg.querySelectorAll("g").forEach((g, i) => {
+      const t = targets[i].getBoundingClientRect();
+      const y1 = t.top + t.height / 2 - box.top;
+      let path: string;
+      if (stacked) {
+        const x0 = s.left + 20 - box.left;
+        const y0 = s.bottom - box.top;
+        const x1 = t.left - box.left;
+        path =
+          `M${x0},${y0} L${x0},${y1 - R} Q${x0},${y1} ${x0 + R},${y1} ` +
+          `L${x1},${y1}`;
+      } else {
+        const y0 = s.top + s.height / 2 - box.top + (i - (n - 1) / 2) * 14;
+        const mx = w / 2;
+        const dy = y1 - y0;
+        const r = Math.min(R, Math.abs(dy) / 2);
+        const k = Math.sign(dy);
+        path =
+          r < 1
+            ? `M0,${y0} L${w},${y1}`
+            : `M0,${y0} L${mx - r},${y0} Q${mx},${y0} ${mx},${y0 + k * r} ` +
+              `L${mx},${y1 - k * r} Q${mx},${y1} ${mx + r},${y1} L${w},${y1}`;
+      }
+      g.querySelectorAll("path").forEach((p) => p.setAttribute("d", path));
+    });
+  }
+  for (const d of document.querySelectorAll<HTMLElement>(".diagram")) {
+    new ResizeObserver(() => draw(d)).observe(d);
+  }
+</script>

@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+.git
+website
+*.md
+!types/src/**
+.github
+.vscode
+**/.env*
+**/dist
+**/.db
+dev-data
+**/coverage
+**/.turbo

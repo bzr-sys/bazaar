@@ -1,0 +1,110 @@
+name: CI
+
+# A push to main hands the commit on once everything passes.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  lint-build-test:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # On a PR, HEAD is the merge into main: HEAD^1 is main, for the mutants' diff
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          # The version the image runs: the server runs .ts directly.
+          node-version: 26
+          cache: "pnpm"
+
+      # .npmrc sets ignore-scripts=true, which also skips the packages allowed
+      # in pnpm-workspace.yaml (onlyBuiltDependencies). Without better-sqlite3's
+      # native build every SQLite test fails. Allowing scripts here still runs
+      # only the allow-listed ones.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --config.ignore-scripts=false
+
+      - name: Format check
+        run: pnpm run format:check
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Type check (including the dashboard's .vue files)
+        run: pnpm run typecheck
+
+      - name: Build
+        run: pnpm run build
+
+      # The image runs .ts through Node's type stripping, which tests (compiled
+      # by vitest) never exercise. Type check catches non-erasable syntax
+      # (erasableSyntaxOnly); this catches what still fails only at boot.
+      - name: Boot the server with plain Node
+        run: |
+          D=$(mktemp -d)
+          openssl genrsa -out $D/jwt.pem 2048
+          openssl rsa -in $D/jwt.pem -pubout -out $D/jwt.pub
+          boot() {
+            (cd $1 && PORT=3399 SQLITE_PATH=$D/$1/ BLOB_STORE_PATH=$D/$1/blob AUDIT_BLOB_STORE_PATH=$D/$1/audit \
+              EMAIL_PROVIDER=mock \
+              JWT_PRIVATE_KEY="$(cat $D/jwt.pem)" JWT_PUBLIC_KEY="$(cat $D/jwt.pub)" \
+              exec node app.ts > $D/$1/boot.log 2>&1) &
+            pid=$!
+            for i in $(seq 1 30); do
+              if curl -sf localhost:3399/health; then kill $pid; wait $pid || true; return 0; fi
+              kill -0 $pid 2>/dev/null || break
+              sleep 1
+            done
+            cat $D/$1/boot.log
+            kill $pid 2>/dev/null
+            return 1
+          }
+          mkdir -p $D/server
+          boot server
+
+      # The server's tests run below.
+      - name: Test
+        run: pnpm exec turbo run test --filter='!@bzr/bazaar-server'
+
+      # PRs: mock only, to save Actions minutes. SQLite and Postgres run on main.
+      - name: Test the server on mock
+        if: github.event_name == 'pull_request'
+        run: pnpm --filter @bzr/bazaar-server run test
+
+      # Only the spec mutants this PR touches: most PRs run none
+      - name: Spec mutants of changed files
+        if: github.event_name == 'pull_request'
+        working-directory: server
+        run: node tests/spec/mutants.ts --changed HEAD^1
+
+      # Mock, SQLite and Postgres (Docker) in one serial run.
+      - name: Test the server on all backends
+        if: github.event_name != 'pull_request'
+        run: pnpm --filter @bzr/bazaar-server run test:full
+
+  # The hosted service builds on core elsewhere: this hands over the commit
+  # once everything passed. Needs the DEPLOY_REPO variable and a DEPLOY_TOKEN
+  # secret (Actions: write there); skipped without them, so forks don't.
+  hand-over:
+    needs: [lint-build-test]
+    if: github.event_name == 'push' && vars.DEPLOY_REPO != ''
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions: {}
+    steps:
+      - name: Hand over the commit
+        env:
+          GH_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          DEPLOY_REPO: ${{ vars.DEPLOY_REPO }}
+        # REST, not `gh workflow run`: that looks up the default branch over
+        # GraphQL, which a token with only Actions access can't read
+        run: >-
+          gh api -X POST "repos/$DEPLOY_REPO/actions/workflows/bazaar-cloud.yml/dispatches"
+          -f ref=main -f "inputs[core_sha]=$GITHUB_SHA"

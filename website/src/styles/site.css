@@ -1,0 +1,225 @@
+/* Marketing site styles. Docs (Starlight) use docs.css instead. */
+:root {
+  --bg: #171717;
+  --bg-2: #1f1f1f;
+  --bg-3: #131313;
+  --line: #2e2e2e;
+  --line-2: #3a3a3a;
+  --fg: #d6d3cf;
+  --fg-strong: #f5f2ed;
+  --muted: #a19d97;
+  --bronze: #db9a59;
+  --gold: #eabf7d;
+  --bronze-dim: #6b5236;
+  --on-bronze: #1d1710;
+  /* LogoTextSVG fills its text with this daisyUI token */
+  --color-base-content: var(--fg-strong);
+  color-scheme: dark;
+}
+
+/* Anchors land below the sticky header */
+@media (min-width: 761px) {
+  html {
+    scroll-padding-top: 88px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+a {
+  color: var(--bronze);
+}
+a:hover {
+  color: var(--gold);
+}
+
+.wrap {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-inline: 24px;
+}
+@media (max-width: 480px) {
+  .wrap {
+    padding-inline: 16px;
+  }
+}
+
+.eb {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--bronze);
+}
+.h2 {
+  margin: 0;
+  color: var(--fg-strong);
+  font-weight: 700;
+  font-size: clamp(32px, 4vw, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.mut {
+  color: var(--muted);
+}
+.mono {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+}
+.card {
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+a.card {
+  text-decoration: none;
+  color: inherit;
+}
+a.card:hover {
+  border-color: var(--bronze-dim);
+  color: inherit;
+}
+.btn {
+  background: var(--bronze);
+  color: var(--on-bronze);
+  padding: 14px 22px;
+  border-radius: 6px;
+  font-weight: 600;
+  text-decoration: none;
+  display: inline-block;
+}
+.btn:hover {
+  background: var(--gold);
+  color: var(--on-bronze);
+}
+.btn2 {
+  color: var(--fg-strong);
+  padding: 13px 21px;
+  border-radius: 6px;
+  border: 1px solid var(--line-2);
+  text-decoration: none;
+  display: inline-block;
+}
+.btn2:hover {
+  color: var(--fg-strong);
+  border-color: var(--bronze-dim);
+}
+.nl {
+  color: var(--fg);
+  text-decoration: none;
+}
+.nl:hover,
+.nl[aria-current="page"] {
+  color: var(--fg-strong);
+}
+.nl[aria-current="page"] {
+  font-weight: 600;
+}
+.fl {
+  color: var(--muted);
+  text-decoration: none;
+}
+.fl:hover {
+  color: var(--gold);
+}
+.soon {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  border: 1px solid var(--bronze-dim);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+/* Stall motif: an account is a stall, its databases are windows */
+.st {
+  border: 1.6px solid var(--bronze);
+  border-radius: 12px;
+  background: rgba(219, 154, 89, 0.05);
+  box-shadow:
+    0 0 16px rgba(219, 154, 89, 0.16),
+    inset 0 0 12px rgba(219, 154, 89, 0.05);
+}
+.w {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.2px solid rgba(234, 191, 125, 0.55);
+  border-radius: 4px;
+}
+.w.on {
+  background: var(--gold);
+  border-color: var(--gold);
+}
+.fw {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--c);
+}
+
+/* Code */
+pre.code {
+  margin: 0;
+  padding: 20px;
+  background: #111;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.hl-k {
+  color: #c4a7e7;
+}
+.hl-s {
+  color: #a8c98a;
+}
+.hl-f {
+  color: #eabf7d;
+}
+.hl-p {
+  color: #9ec3e6;
+}
+.hl-t {
+  color: #5fb3a8;
+}
+.hl-c {
+  color: #8f8a84;
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+  }
+}

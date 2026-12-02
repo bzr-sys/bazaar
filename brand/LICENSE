@@ -1,0 +1,19 @@
+Copyright © 2026, Bazaar. All rights reserved.
+
+The files in this directory are Bazaar's logos, icons, images, design files
+and brand tokens.
+
+You may, without modifying them:
+- copy and distribute the files in assets/ and src/ as part of Bazaar, or of
+  an unmodified build of it;
+- use the logos in assets/ to refer to Bazaar: in articles, videos, talks,
+  documentation, and in apps that work with Bazaar, including "Sign in with
+  Bazaar" buttons.
+
+You may not modify them, use them in your own product's name, logo or domain,
+or use them in a way that suggests Bazaar made or endorses your product. The
+files in source-files/ are not licensed for any use.
+
+This grants no rights to the Bazaar name or other trademarks beyond the above
+(../TRADEMARKS.md). If you distribute a modified version of Bazaar, or offer
+it to others as a hosted service, replace these files and the Bazaar name.
