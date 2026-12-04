@@ -335,8 +335,7 @@ export function createSqliteCollectionDb(
       if (!v.success) return v;
       const t = q(sqlCollectionTable(collectionName));
       const row = prepare(`SELECT data FROM ${t} WHERE id = ?`).get(docId) as
-        | { data: string }
-        | undefined;
+        { data: string } | undefined;
       if (!row) return ok(null as T | null);
       return ok(JSON.parse(row.data) as T);
     },
@@ -443,8 +442,7 @@ export function createSqliteCollectionDb(
 
       const t = q(sqlCollectionTable(collectionName));
       const row = prepare(`SELECT data FROM ${t} WHERE id = ?`).get(doc.id) as
-        | { data: string }
-        | undefined;
+        { data: string } | undefined;
       if (!row) return ok(undefined);
 
       const existing = JSON.parse(row.data);

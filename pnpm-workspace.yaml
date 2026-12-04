@@ -24,3 +24,16 @@ trustPolicyExclude:
 
 # Block git-based / tarball dependencies from transitive deps
 blockExoticSubdeps: true
+
+# Security fixes not yet in the dependents' ranges
+overrides:
+  # engine.io and engine.io-client pin ~8.21.0 (GHSA-37g9-w4hg-h9qr)
+  ws: ^8.23.0
+  # vite allows ^0.27 (GHSA-g7r4-m6w7-qqqr)
+  esbuild: ^0.28.1
+  # @tailwindcss/typography pins 6.0.10 (GHSA-rj75-hqrm-r3gf)
+  "@tailwindcss/typography>postcss-selector-parser": ^6.1.5
+  # js-beautify (via @vue/test-utils) uses glob and editorconfig only in its
+  # CLI (GHSA-qxr8-q827-836c, GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4)
+  "js-beautify>glob": ^14.0.6
+  "editorconfig>minimatch": ^11.0.8

@@ -3,8 +3,7 @@ import type { TableDB } from "../db/table/types.ts";
 import type { AppDbStores } from "../appdb/types.ts";
 
 export type CallerContext =
-  | { type: "socket"; socketId: string }
-  | { type: "rest" };
+  { type: "socket"; socketId: string } | { type: "rest" };
 
 export interface OpenOptions {
   /** Create the DB for this owner (team ID) if it doesn't exist. */

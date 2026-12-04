@@ -295,8 +295,7 @@ async function submitAuthorize(): Promise<void> {
           </h1>
           <p class="-mt-1.5 text-[15px] text-muted">
             Use your Bazaar account to log in to
-            <strong class="text-strong">{{ appName }}</strong
-            >.
+            <strong class="text-strong">{{ appName }}</strong>.
           </p>
 
           <LoginFlow :do-login="doLogin" />

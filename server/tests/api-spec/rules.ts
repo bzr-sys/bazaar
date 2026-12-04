@@ -28,12 +28,7 @@ export const notChecked = [
 
 /** Where an event's access is checked: its own collection or table, or a system collection */
 export type Target =
-  | "collection"
-  | "table"
-  | "_meta_db"
-  | "_permissions"
-  | "_groups"
-  | "_files";
+  "collection" | "table" | "_meta_db" | "_permissions" | "_groups" | "_files";
 
 /** Each event's access type and target in another owner's DB */
 export const socketRoutes: Record<string, [string, Target]> = {

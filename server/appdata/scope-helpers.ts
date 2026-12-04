@@ -30,8 +30,7 @@ export function mergeGetAllOpts(
   pf: PF,
 ): CollectionGetAllOptions | undefined {
   const filter = (mergeFilters([opts?.filter, pf]) ?? undefined) as
-    | FilterObject
-    | undefined;
+    FilterObject | undefined;
   if (!filter && !opts) return undefined;
   return { ...opts, filter };
 }
@@ -41,8 +40,7 @@ export function mergeQueryOpts(
   pf: PF,
 ): CollectionQueryOptions | undefined {
   const filter = (mergeFilters([opts?.filter, pf]) ?? undefined) as
-    | FilterObject
-    | undefined;
+    FilterObject | undefined;
   if (!filter && !opts) return undefined;
   return { ...opts, filter };
 }
@@ -52,8 +50,7 @@ export function mergeTableQuery(
   pf: PF,
 ): TableQuery | undefined {
   const where = (mergeFilters([opts?.where, pf]) ?? undefined) as
-    | FilterObject
-    | undefined;
+    FilterObject | undefined;
   if (!where && !opts) return undefined;
   return { ...opts, where };
 }
@@ -63,8 +60,7 @@ export function mergeWhereOpts(
   pf: PF,
 ): TableWhereOptions | undefined {
   const where = (mergeFilters([opts?.where, pf]) ?? undefined) as
-    | FilterObject
-    | undefined;
+    FilterObject | undefined;
   if (!where && !opts) return undefined;
   return { ...opts, where };
 }

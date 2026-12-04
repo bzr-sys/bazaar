@@ -15,9 +15,9 @@
     "dev": "concurrently -k \"pnpm --filter @bzr/bazaar-frontend run dev\" \"pnpm --filter @bzr/bazaar-server run dev\""
   },
   "devDependencies": {
-    "concurrently": "^9.2.1",
-    "fallow": "^2.94.0",
-    "turbo": "^2.9.6"
+    "concurrently": "^9.2.5",
+    "fallow": "^3.49.0",
+    "turbo": "^2.11.13"
   },
   "packageManager": "pnpm@10.34.9",
   "engines": {

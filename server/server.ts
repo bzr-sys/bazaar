@@ -247,8 +247,7 @@ export const server = function (config: ServerConfig): http.Server {
     disconnect(
       ids.filter((id) => {
         const socket = io.sockets.sockets.get(id) as unknown as
-          | BazaarSocket
-          | undefined;
+          BazaarSocket | undefined;
         if (socket?.appId !== appId) return false;
         const token = (socket.handshake.auth as Record<string, string>).token;
         return accessToken === undefined || token === accessToken;
