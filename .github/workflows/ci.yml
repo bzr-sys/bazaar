@@ -17,6 +17,10 @@ jobs:
           # On a PR, HEAD is the merge into main: HEAD^1 is main, for the mutants' diff
           fetch-depth: 2
 
+      # pnpm's minimumReleaseAge only gates new resolutions; this covers the lockfile
+      - name: Locked versions at least 7 days old
+        run: node scripts/check-release-age.mjs
+
       - uses: pnpm/action-setup@v3
 
       - uses: actions/setup-node@v4
