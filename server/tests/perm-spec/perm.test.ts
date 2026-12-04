@@ -239,15 +239,13 @@ for (const t of backends) {
           invalid: [{ filter: "operator" }],
           filtered: [{ filter: "user" }],
           full: [{ filter: "none" }],
-        }[c.grants].map(
-          (g): Grant => ({
-            id: "p1",
-            grantee: "me",
-            target: "same",
-            types: ["read"],
-            filter: g.filter as Grant["filter"],
-          }),
-        );
+        }[c.grants].map((g): Grant => ({
+          id: "p1",
+          grantee: "me",
+          target: "same",
+          types: ["read"],
+          filter: g.filter as Grant["filter"],
+        }));
         await check(
           { owner: c.owner, db: c.db, target: c.target, type: "read" },
           grant,

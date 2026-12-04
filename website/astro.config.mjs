@@ -2,6 +2,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import mdx from "@astrojs/mdx";
 import sitemap from "@astrojs/sitemap";
+import { unified } from "@astrojs/markdown-remark";
 import codeTheme from "./src/code-theme.json" with { type: "json" };
 
 const DEFAULT_CLOUD_URL = "https://cloud.bzr.dev";
@@ -36,8 +37,12 @@ export default defineConfig({
     "/features/zero-running-costs": "/pricing",
     "/blog/story-of-bazaar": "/blog",
   },
+  // Astro 7's default "jsx" drops spaces between inline elements
+  compressHTML: true,
+  // Starlight set this site-wide until 0.43; "attribute" changes specificity
+  scopedStyleStrategy: "where",
   markdown: {
-    remarkPlugins: [remarkCloudUrl],
+    processor: unified({ remarkPlugins: [remarkCloudUrl] }),
   },
   integrations: [
     sitemap(),
@@ -85,27 +90,19 @@ export default defineConfig({
       sidebar: [
         {
           label: "Start Here",
-          autogenerate: {
-            directory: "docs/start-here",
-          },
+          items: [{ autogenerate: { directory: "docs/start-here" } }],
         },
         {
           label: "Guides",
-          autogenerate: {
-            directory: "docs/guides",
-          },
+          items: [{ autogenerate: { directory: "docs/guides" } }],
         },
         {
           label: "Features",
-          autogenerate: {
-            directory: "docs/features",
-          },
+          items: [{ autogenerate: { directory: "docs/features" } }],
         },
         {
           label: "Advanced Features",
-          autogenerate: {
-            directory: "docs/advanced",
-          },
+          items: [{ autogenerate: { directory: "docs/advanced" } }],
         },
         { label: "API Reference", link: "/api" },
       ],

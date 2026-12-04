@@ -142,13 +142,11 @@ export class CollectionAPI<T extends Doc = AnyDoc> {
             await this.collectionOptions.onCreate();
           }
         } catch (createError: unknown) {
-          if (
-            !(
-              error instanceof BazaarError &&
-              createError instanceof BazaarError &&
-              createError.type == ErrorTypes.AlreadyExists
-            )
-          ) {
+          if (!(
+            error instanceof BazaarError &&
+            createError instanceof BazaarError &&
+            createError.type == ErrorTypes.AlreadyExists
+          )) {
             throw createError;
           }
         }

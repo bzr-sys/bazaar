@@ -313,12 +313,7 @@ export interface SentEmailRecord {
 // ---------------------------------------------------------------------------
 
 export type AuditCategory =
-  | "mutation"
-  | "read"
-  | "ddl"
-  | "permission"
-  | "auth"
-  | "admin";
+  "mutation" | "read" | "ddl" | "permission" | "auth" | "admin";
 
 /** audit_logs table row in the audit CollectionDB */
 export interface AuditLogRecord {

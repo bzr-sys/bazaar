@@ -81,8 +81,7 @@ export interface SdkHandlerOptions<T> {
   validateFrom?: "body" | "query";
   permissionType: string;
   permissionTarget:
-    | PermissionTarget
-    | ((value: T, req: Request) => PermissionTarget);
+    PermissionTarget | ((value: T, req: Request) => PermissionTarget);
   getOwnerId?: (value: T, req: Request) => string | undefined;
   checkBlobStorageQuota?: boolean;
   /** Count the form fields and file name against the DB quota */

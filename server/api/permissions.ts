@@ -77,8 +77,7 @@ export const permissionsList = createHandler<PermissionsListPayload>(
     const { query = {} } = value;
     const { collectionName, granteeType, granteeId, type } = query;
     const tableName = (query as Record<string, unknown>).tableName as
-      | string
-      | undefined;
+      string | undefined;
 
     const filter: FilterObject = {};
     if (collectionName != null && collectionName !== "") {

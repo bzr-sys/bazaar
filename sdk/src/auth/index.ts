@@ -462,8 +462,7 @@ export class Auth {
 function loginErrorMessage(error: unknown): string {
   if (error instanceof OAuth2HttpError) {
     const body = error.parsedBody as
-      | { error?: { message?: unknown } }
-      | undefined;
+      { error?: { message?: unknown } } | undefined;
     if (typeof body?.error?.message === "string") return body.error.message;
   }
   return error instanceof Error ? error.message : String(error);
