@@ -12,6 +12,10 @@ import {
   // getTeams,
   removeAdmin,
 } from "../controllers/organizations.ts";
+import {
+  listOrgDatabases,
+  downloadOrgDatabase,
+} from "../controllers/databases.ts";
 import { domainRouter } from "./domains.ts";
 
 export const organizationRouter = (config: ServerConfig): express.Router => {
@@ -34,6 +38,8 @@ export const organizationRouter = (config: ServerConfig): express.Router => {
   router.put("/:orgId/removeAdmin", removeAdmin(config));
 
   router.use("/:orgId/domains", domainRouter(config));
+  router.get("/:orgId/databases", listOrgDatabases(config));
+  router.get("/:orgId/databases/:databaseName", downloadOrgDatabase(config));
 
   return router;
 };

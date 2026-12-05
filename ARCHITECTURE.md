@@ -63,6 +63,8 @@ Each DB has one storage form: the bazaar and audit DBs are SQL tables (TableDB),
 
 On SQLite a collection DB and a table DB of the same name share one file handle; the factory closes it when the last of them closes.
 
+Only the SQLite factory has `backup` (the dashboard's database export): SQLite's online backup into a file, then drops the triggers there, since they call `_bzr_notify`, a function registered on Bazaar's connection, and any write to the copy would fail elsewhere. Collection triggers feed subscriptions.
+
 The Postgres TableDB reads a table's columns from `information_schema` once and keeps them for the instance's life; its own schema changes refresh them. A schema change through another instance or process isn't seen until reopen, so each DB is changed through one instance: the bazaar DB's, opened at startup (migrations included), and `AppData`'s per app DB.
 
 ---
@@ -125,7 +127,7 @@ A new reserved collection is created in `migrateAppDB()`, which runs only when a
 
 ## Permission Check Flow (`appData.openFor`)
 
-`appData.openFor` (`server/appdata/index.ts`) is the one way to reach an app DB on a caller's behalf; the socket and SDK REST handler factories and `links:delete` call it. Server code that checked access itself (team admin permissions, granted permission lookups, the owner's database list, `checkSpace`) uses `appData.open`, unscoped. It checks permissions and returns the DB, stores and TableDB already scoped to the permission filter (`appdata/scoped-db.ts`, `scoped-stores.ts`), so the filter never leaves the module. An ESLint rule keeps `appdata/`'s internals and `createAppDbStores` from being imported elsewhere.
+`appData.openFor` (`server/appdata/index.ts`) is the one way to reach an app DB on a caller's behalf; the socket and SDK REST handler factories and `links:delete` call it. Server code that checked access itself (team admin permissions, granted permission lookups, the owner's and org admins' database list and export, `checkSpace`) uses `appData.open`, unscoped. It checks permissions and returns the DB, stores and TableDB already scoped to the permission filter (`appdata/scoped-db.ts`, `scoped-stores.ts`), so the filter never leaves the module. An ESLint rule keeps `appdata/`'s internals and `createAppDbStores` from being imported elsewhere.
 
 1. **Own DB** — If `ownerId` is absent or equals `userId`: return immediate full access.
 2. **Other DB** — Look up team by `ownerId` -> resolve user's teams/orgs/groups -> query `_permissions` for matching grants:

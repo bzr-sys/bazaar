@@ -113,3 +113,19 @@ export function formatMoney(amount: number, currency: string): string {
     return `${(amount / 100).toFixed(2)} ${currency.toUpperCase()}`;
   }
 }
+
+/** Has the browser save this file */
+export function saveFile(data: Blob, filename: string): void {
+  const a = document.createElement("a");
+  a.download = filename;
+  a.href = URL.createObjectURL(data);
+  a.dispatchEvent(
+    new MouseEvent("click", {
+      bubbles: true,
+      cancelable: false,
+      view: window,
+    }),
+  );
+  // The link was never added to the page, only its URL needs freeing
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

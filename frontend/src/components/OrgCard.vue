@@ -7,6 +7,7 @@ import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
 import ProfileLink from "./ProfileLink.vue";
 import AvatarInitials from "./AvatarInitials.vue";
 import CopyField from "./CopyField.vue";
+import OrgDatabases from "./OrgDatabases.vue";
 import OrgDomains from "./OrgDomains.vue";
 import TeamPermissions from "./TeamPermissions.vue";
 import { useOrgStatus } from "@/composables/orgStatus";
@@ -392,7 +393,7 @@ async function acceptRequest(teamId: string, userId: string) {
         <button class="btn btn-sm">Make owner</button>
       </form>
       <p v-if="isOrgAdmin && !isModal" class="pt-1 text-xs opacity-50">
-        Owners manage the org's apps and its email domains.
+        Owners manage the org's apps and email domains, and export its data.
       </p>
     </section>
 
@@ -706,6 +707,16 @@ async function acceptRequest(teamId: string, userId: string) {
       <p v-if="orgApps.length === 0" class="pt-1 text-sm opacity-50">
         This organization doesn't own any apps yet.
       </p>
+    </section>
+
+    <!-- The org's data in apps -->
+    <section v-if="isOrgAdmin && !isModal">
+      <h2 class="eyebrow">Data</h2>
+      <p class="pt-1 text-sm opacity-60">
+        What apps store for this organization and its teams. Export downloads a
+        SQLite file.
+      </p>
+      <OrgDatabases :org-id="org.id" />
     </section>
 
     <!-- Email sending domains -->

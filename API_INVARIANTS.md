@@ -264,7 +264,7 @@ Socket.IO API only.
 
 - **Creating a collection grants no automatic permissions on it.** In a shared DB, a team member with `_meta_db` insert permission can create a collection that only the DB owner (user-owned) can access. Other team members need explicit permissions added.
 - **Dropping a collection deletes `_permissions` entries but NOT `granted_permissions`.** Stale granted_permission records remain in the global table.
-- **If all permissions for a collection are deleted:** For user-owned DBs, the owner retains implicit full access. For org/team-owned DBs, nobody can access the collection.
+- **If all permissions for a collection are deleted:** For user-owned DBs, the owner retains implicit full access. For org/team-owned DBs, nobody can access the collection (the org's admins can still export the whole DB).
 
 #### Gaps
 
@@ -795,8 +795,10 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/databases/` | JWT | List databases the user owns |
-| `GET` | `/databases/:databaseName` | JWT | Download a database backup |
+| `GET` | `/databases/:databaseName` | JWT | Download the database as a SQLite file |
 | `DELETE` | `/databases/:databaseName` | JWT | Delete a database |
+| `GET` | `/organizations/:orgId/databases` | JWT | List the org's databases (org admins) |
+| `GET` | `/organizations/:orgId/databases/:databaseName` | JWT | Download one of them as a SQLite file (org admins) |
 
 **Sessions (REST):**
 
@@ -814,6 +816,8 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 - Every app has a team (ID = app ID, `kind: "app"`, `primary: false`, `ownerType`/`ownerId` = the app's user or org). Its admins follow the app's owner: the user, or the org's admins (synced when org admins change). A deleted app's team has no admins. Team REST mutations refuse app teams. `/teams/:teamId/permissions*` refuses another app's ID for an app team. Team lists leave app teams out, they don't count toward `maxTeams`, and org lists and org-level grants never take an org app's team for the org
 - User CANNOT access or delete databases they don't own (checked via `isDbOwner`)
 - `GET /databases/` includes `appUrl` (the app's registered `url`) and `appIconUrl` when the app still exists
+- `GET /databases/:databaseName` sends one standalone SQLite file (`application/vnd.sqlite3`, attachment `{databaseName}.db`): a consistent copy with every collection, table and reserved collection, without the triggers that call `_bzr_notify`, so plain SQLite tools can write to it. A missing DB: 404. A backend that doesn't keep DBs as SQLite files (mock, Postgres): 500 "This server can't export databases"
+- Org admins CAN list and export the DBs of the org's primary team and sub-teams (`/organizations/:orgId/databases`, same file), the one access to an org-owned DB outside `_permissions`. Not its apps' teams' DBs (app DBs): 400 "This database isn't the organization's", as for any DB another owner holds. Not an org admin: 403 "Not an admin of this organization". The list adds `teamId` and `teamName` to what `GET /databases/` gives
 - User CANNOT see or terminate other users' sessions
 - `GET /sessions/` omits `accessToken` and `refreshToken`, and includes `appUrl` (the app's registered `url`) when the app still exists
 
