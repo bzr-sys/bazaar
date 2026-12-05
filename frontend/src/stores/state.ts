@@ -20,6 +20,7 @@ import {
 
 import { ref, computed } from "vue";
 import { defineStore } from "pinia";
+import axios from "axios";
 import { getHttpErrorMessage, http, setApiUrl } from "@/http";
 import { setLogoutUrl, setToken } from "@/utils/token";
 import { extensions } from "@/extensions";
@@ -416,13 +417,26 @@ export const useStateStore = defineStore("state", () => {
     }
   }
 
+  /** The DB as a SQLite file: your own, or with `orgId` one of that org's */
   async function downloadDatabase(
     name: string,
-  ): Promise<{ data?: { [key: string]: object[] }; error?: string }> {
+    orgId?: string,
+  ): Promise<{ data?: Blob; error?: string }> {
+    const path =
+      orgId == null
+        ? `/databases/${name}`
+        : `/organizations/${orgId}/databases/${name}`;
     try {
-      const response = await http.get(`/databases/${name}`);
+      const response = await http.get<Blob>(path, { responseType: "blob" });
       return { data: response.data };
     } catch (e) {
+      // A refusal arrives as a Blob too
+      if (axios.isAxiosError(e) && e.response?.data instanceof Blob) {
+        e.response.data = await e.response.data
+          .text()
+          .then(JSON.parse)
+          .catch(() => null);
+      }
       return { error: getHttpErrorMessage(e) };
     }
   }

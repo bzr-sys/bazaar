@@ -113,7 +113,7 @@ When your account is deleted, we delete your account information and content wit
 ## Your Choices and Rights
 
 - **Correct:** change your name in the dashboard, or email us.
-- **Access and export:** download each app's data as JSON in the dashboard, or ask us for a copy of your information.
+- **Access and export:** download each app's data as a SQLite file in the dashboard, or ask us for a copy of your information.
 - **Delete:** delete an app's data or revoke an app's access in the dashboard, or ask us to delete your account at [privacy@bzr.dev](mailto:privacy@bzr.dev).
 - **Unsubscribe:** use the link in any product news email. Service emails can't be turned off while you have an account.
 

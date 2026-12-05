@@ -20,4 +20,10 @@ export interface DBFactory {
   list: () => Promise<string[]>;
   /** Drop a database entirely. */
   drop: (name: string) => Promise<void>;
+  /**
+   * Copy an existing database, consistently while in use, into one standalone
+   * SQLite file at `dest` that plain SQLite tools open and write. Only
+   * backends that keep a database as a SQLite file have it.
+   */
+  backup?: (name: string, dest: string) => Promise<void>;
 }

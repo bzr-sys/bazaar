@@ -6,7 +6,13 @@ import { useRoute, useRouter } from "vue-router";
 import LoadingIndicator from "@/components/LoadingIndicator.vue";
 import BaseCard from "@/components/BaseCard.vue";
 import TrashIconSVG from "@/components/TrashIconSVG.vue";
-import { bytesToString, externalAppUrl, formatDate, hostOf } from "@/utils";
+import {
+  bytesToString,
+  externalAppUrl,
+  formatDate,
+  hostOf,
+  saveFile,
+} from "@/utils";
 import PageHeader from "@/components/PageHeader.vue";
 import AvatarInitials from "@/components/AvatarInitials.vue";
 
@@ -45,28 +51,8 @@ void (async () => {
 
 async function exportDatabase(name: string) {
   const ret = await store.downloadDatabase(name);
-  if (ret.error != null) {
-    store.addAlert(ret.error);
-  } else {
-    // Create blob
-    const data = JSON.stringify(ret.data);
-    const blob = new Blob([data], { type: "text/plain" });
-
-    // Save as file
-    const a = document.createElement("a");
-    a.download = `${name}.json`;
-    a.href = URL.createObjectURL(blob);
-    a.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: false,
-        view: window,
-      }),
-    );
-
-    // Cleanup: the link was never added to the page, only its URL needs freeing
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
+  if (ret.data != null) saveFile(ret.data, `${name}.db`);
+  else store.addAlert(ret.error ?? "Export failed");
 }
 
 async function deleteDatabase(name: string, appName: string) {

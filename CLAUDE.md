@@ -36,4 +36,4 @@ Core (public): server (Express 5, Socket.IO), frontend (Vue 3, Pinia), sdk (`@bz
 
 - Results `{ success, value | error }`, not throws: check `success`, avoid `unwrap()`. Wrap throwing externals in `safeTry()`.
 - Reserved app collections `_permissions`, `_groups`, `_files`, `_table_migrations` are created in `migrateAppDB()`.
-- User-owned DB: owner has implicit full access. Team/org-owned (app DBs too): nobody does, all through `_permissions`.
+- User-owned DB: owner has implicit full access. Team/org-owned (app DBs too): nobody does, all through `_permissions`. One exception: org admins export the DBs of the org's teams (not app DBs).

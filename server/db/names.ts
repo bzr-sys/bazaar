@@ -17,6 +17,10 @@ export const getAppIdFromDb = function (dbName: string): string {
   return dbName.split("_")[1]!;
 };
 
+export const getOwnerIdFromDb = function (dbName: string): string {
+  return dbName.split("_")[0]!;
+};
+
 export const isDbOwner = function (dbName: string, ownerId: string): boolean {
   return dbName.split("_")[0] === ownerId;
 };

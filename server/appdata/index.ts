@@ -18,6 +18,8 @@ import { scopeCollectionDB, scopeTableDB } from "./scoped-db.ts";
 import { scopeAppDbStores } from "./scoped-stores.ts";
 import { getDbName } from "../db/names.ts";
 import type { DbError } from "../types/db-error.ts";
+import { externalError } from "../types/db-error.ts";
+import { safeTry } from "../utils/safe-try.ts";
 import type { PermissionRecord } from "../types/db-records.ts";
 import type {
   AppDb,
@@ -162,6 +164,23 @@ export class AppData {
   /** Names of all app DBs on this server. */
   async list(): Promise<string[]> {
     return this.factory.list();
+  }
+
+  /** Copy a DB into a standalone SQLite file at `dest`. */
+  async backup(dbName: string, dest: string): Promise<Result<void>> {
+    const backup = this.factory.backup;
+    if (backup == null) {
+      return err({
+        type: ErrorTypes.Unspecified,
+        message: "This server can't export databases",
+      });
+    }
+    // Refuses a missing or locked DB
+    const open = await this.open(dbName);
+    if (!open.success) return open;
+    const [e] = await safeTry(backup(dbName, dest));
+    if (e) return err(dbErrorToApiError(externalError(e)));
+    return ok(undefined);
   }
 
   async drop(dbName: string): Promise<void> {

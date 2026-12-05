@@ -110,5 +110,28 @@ export function getSqliteDbFactory(opts: {
     closeAll: async () => {
       for (const name of Object.keys(sqliteDbs)) forceClose(name);
     },
+    backup: async (name, dest) => {
+      const db = openSqliteDb(name);
+      try {
+        await db.backup(dest);
+      } finally {
+        closeSqliteDb(name);
+      }
+      const copy = new Database(dest);
+      try {
+        // Triggers call `_bzr_notify`, which only exists in Bazaar: elsewhere
+        // every write to the copy would fail
+        const triggers = copy
+          .prepare("SELECT name FROM sqlite_master WHERE type='trigger'")
+          .all() as { name: string }[];
+        for (const { name: trigger } of triggers) {
+          copy.exec(`DROP TRIGGER "${trigger.replace(/"/g, '""')}"`);
+        }
+        // One file, no -wal or -shm next to it
+        copy.pragma("journal_mode = DELETE");
+      } finally {
+        copy.close();
+      }
+    },
   };
 }
