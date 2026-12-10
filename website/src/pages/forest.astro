@@ -1,0 +1,813 @@
+---
+// Easter egg: turn off every lit window in the homepage hero to get here
+import BaseLayout from "../layouts/BaseLayout.astro";
+
+const start = "/docs/start-here/getting-started";
+
+const cabins = [
+  {
+    name: "Ana's cabin",
+    size: "38 MB",
+    lights: [3, 3.6],
+    shown: true,
+    holds: "notes · photos · trip (Cleo's, read)",
+  },
+  { name: "Ben's cabin", size: "4 MB", lights: [4], holds: "notes" },
+  {
+    name: "Cleo's cabin",
+    lights: [3.3, 3.9],
+    lent: true,
+    holds: `"trip" shown to Ana: read`,
+  },
+];
+
+const rules = [
+  [
+    "Tend the trails, not the cabins.",
+    "Your app builds the paths. What's inside each cabin belongs to its owner, and starts out private.",
+  ],
+  [
+    "Knock before you enter.",
+    "Your app works inside a cabin only when its owner signs in and lets it. No master key, no back door.",
+  ],
+  [
+    "Don't map who visits whom.",
+    "Friends live with each user, not in your app. Your app sees one person's neighbors while they're signed in, never the map of the whole forest.",
+  ],
+];
+
+const scale = [
+  ["10 CABINS", "few"],
+  ["10,000 CABINS", "many"],
+  ["1,000,000 CABINS", "mass"],
+];
+
+const catches = [
+  [
+    `"Can the rangers see inside the cabins?"`,
+    "Today, technically yes: there's no end-to-end encryption yet. It's coming soon. Until then, a promise: no ads, no selling, no training.",
+  ],
+  [
+    `"So who does know who knows whom?"`,
+    "Bazaar does, so your friends follow you from app to app. Each list belongs to its user and is shown only to them and the apps they sign in to. Never sold.",
+  ],
+];
+
+const back = "Leave the forest ↩";
+---
+
+<BaseLayout
+  title="Tend the forest"
+  description="You found the forest. Tend the trails, stay out of the cabins."
+  secret
+>
+  <div class="forest">
+    <div class="wrap">
+      <header class="top">
+        <a href="/" class="logo">
+          <svg class="pair" viewBox="19 -4 82 83" aria-hidden="true">
+            <defs>
+              <mask
+                id="pine-gap"
+                maskUnits="userSpaceOnUse"
+                x="-10"
+                y="-10"
+                width="130"
+                height="100"
+              >
+                <rect x="-10" y="-10" width="130" height="100" fill="white"
+                ></rect>
+                <path
+                  fill="black"
+                  stroke="black"
+                  stroke-width="9"
+                  stroke-linejoin="round"
+                  d="M41,22 L59,74.5 L23,74.5 Z"></path>
+              </mask>
+            </defs>
+            <path
+              class="pine-back"
+              mask="url(#pine-gap)"
+              d="M73,0.5 L97,74.5 L49,74.5 Z"></path>
+            <path class="pine-front" d="M41,22 L59,74.5 L23,74.5 Z"></path>
+          </svg>
+          bazaar
+        </a>
+        <nav class="nav" aria-label="Forest">
+          <a href="/how-it-works">The trails</a>
+          <a href="/for-users">Cabins</a>
+          <a href="#rules">Forest rules</a>
+          <a href="/pricing">Who pays</a>
+        </nav>
+        <a href="/" class="exit">{back}</a>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="hero-text">
+            <h1>
+              Tend the forest. <span class="leaf">Stay out of the cabins.</span>
+            </h1>
+            <p class="mut">
+              You're the forester. You clear the trails, plant new trees and
+              keep every path walkable. The cabins belong to the people who live
+              in them: their notes, their photos, their friends. You knock. They
+              open the door, or they don't.
+            </p>
+            <div class="row">
+              <a href={start} class="btn">Start tending</a>
+              <a href="#rules" class="btn2">Read the forest rules ↓</a>
+            </div>
+            <div class="row install">
+              <code class="cmd">npm i @bzr/bazaar</code>
+              <span class="mut small">a trail kit for any static host</span>
+            </div>
+          </div>
+
+          <div class="hero-art">
+            <div
+              class="woods"
+              role="img"
+              aria-label="Your app is a trail through the forest. Each user has a cabin with the curtains drawn; the trail leads inside only when the owner opens the door."
+            >
+              <div class="scene">
+                <div class="app">
+                  <span class="mono lbl">YOUR APP</span>
+                  <strong>The dark forest</strong>
+                  <span class="sub">you tend paths, not homes</span>
+                </div>
+                <div class="trails">
+                  <span class="trail"></span>
+                  <span class="opened">
+                    <span class="mono mut tiny">door opened</span>
+                    <span class="trail walk"></span>
+                  </span>
+                  <span class="trail"></span>
+                </div>
+                <div class="cabins">
+                  {
+                    cabins.map((c) => (
+                      <div class="cabin">
+                        <div class="cabin-head">
+                          <strong>{c.name}</strong>
+                          {c.size && (
+                            <span class="mono mut tiny">{c.size}</span>
+                          )}
+                        </div>
+                        <div class="wins">
+                          {c.lights.map((s, i) => (
+                            <span
+                              class:list={[
+                                "win",
+                                { lent: c.lent && i === c.lights.length - 1 },
+                              ]}
+                              style={`animation-duration: ${s}s`}
+                            />
+                          ))}
+                          {c.shown && <span class="win ghost" />}
+                        </div>
+                        <span class="mono mut tiny">{c.holds}</span>
+                      </div>
+                    ))
+                  }
+                </div>
+              </div>
+              <svg
+                class="pines"
+                viewBox="0 0 560 90"
+                preserveAspectRatio="xMidYMax slice"
+                aria-hidden="true"
+              >
+                <path
+                  class="back"
+                  d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
+                ></path>
+                <path
+                  class="front"
+                  d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
+                ></path>
+                <path class="sapling s1" d="M192,90 L200,66 L208,90 Z"></path>
+                <path class="sapling s2" d="M362,90 L368,72 L374,90 Z"></path>
+              </svg>
+            </div>
+            <div class="legend mono mut">
+              <span
+                ><span class="win"></span>someone's home, curtains drawn</span
+              >
+              <span
+                ><span class="trail key"></span>a trail you tend, walked with
+                permission</span
+              >
+              <span><span class="tree"></span>a new trail, freshly planted</span
+              >
+            </div>
+          </div>
+        </section>
+
+        <section id="rules" class="panel">
+          <div class="panel-text">
+            <h2 class="h2">
+              Three forest rules. <span class="leaf"
+                >Bazaar keeps them for you.</span
+              >
+            </h2>
+            <p class="mut">
+              You give up the master key to every cabin. In return, nobody can
+              blame you for what's behind the doors.
+            </p>
+          </div>
+          <ol class="rules" role="list">
+            {
+              rules.map(([rule, why], i) => (
+                <li>
+                  <span class="mono num">0{i + 1}</span>
+                  <div>
+                    <strong>{rule}</strong>
+                    <span class="mut">{why}</span>
+                  </div>
+                </li>
+              ))
+            }
+          </ol>
+        </section>
+
+        <section class="col">
+          <h2 class="h2 sm">
+            Ten cabins or a million. <span class="leaf"
+              >The forest grows, your bill doesn't.</span
+            >
+          </h2>
+          <p class="mut narrow">
+            Each user's data counts against their own plan. More cabins means
+            more forest, not more upkeep for you.
+          </p>
+          <div class="scale">
+            {
+              scale.map(([label, density], i) => (
+                <div class="card">
+                  <span class="mono mut tiny">{label}</span>
+                  <div class:list={["dots", density]} />
+                  <span class="mut small">Your bill</span>
+                  <strong class:list={["bill", { leaf: i === 2 }]}>$0</strong>
+                </div>
+              ))
+            }
+          </div>
+        </section>
+
+        <section class="col">
+          <span class="eb">THE CATCH, FROM THE RANGER STATION</span>
+          <div class="catches">
+            {
+              catches.map(([q, a]) => (
+                <div class="card">
+                  <strong class="q">{q}</strong>
+                  <span class="mut">{a}</span>
+                </div>
+              ))
+            }
+          </div>
+        </section>
+      </main>
+
+      <footer class="bottom">
+        <div class="sign">
+          <strong class="logo">bazaar</strong>
+          <span class="mut">Leave the forest better than you found it.</span>
+        </div>
+        <a href="/" class="exit">{back}</a>
+      </footer>
+    </div>
+  </div>
+</BaseLayout>
+
+<style>
+  :global(body) {
+    background: #0c120d;
+  }
+  .forest {
+    --bg: #0c120d;
+    --panel: #111a13;
+    --line: #213025;
+    --line-2: #2a3b2e;
+    --fg: #d3dbd2;
+    --fg-strong: #f0f4ee;
+    --muted: #8fa094;
+    --leaf: #a8c97f;
+    --leaf-dim: #3f5530;
+    --ember: #e0a458;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .forest a {
+    color: var(--leaf);
+  }
+  .forest a:hover {
+    color: #c3e09c;
+  }
+  .forest .mut {
+    color: var(--muted);
+  }
+  .leaf {
+    color: var(--leaf);
+  }
+  .forest .mono {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+  }
+  .tiny {
+    font-size: 11px;
+  }
+  .small {
+    font-size: 14px;
+  }
+  .forest .eb {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: var(--leaf);
+  }
+
+  .top,
+  .bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+  }
+  .top {
+    min-height: 72px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .forest .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 22px;
+    letter-spacing: -0.03em;
+    color: var(--fg-strong);
+    text-decoration: none;
+  }
+  .pair {
+    width: 32px;
+    height: auto;
+  }
+  .pine-front {
+    fill: var(--leaf-dim);
+  }
+  .pine-back {
+    fill: #2e4230;
+  }
+  .nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    font-size: 15px;
+  }
+  .forest .nav a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .forest .nav a:hover {
+    color: var(--fg-strong);
+  }
+  .forest .exit {
+    border: 1px solid var(--leaf-dim);
+    font-size: 15px;
+    padding: 9px 16px;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 48px;
+    padding: 64px 0;
+  }
+  .hero-text {
+    flex: 1 1 440px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(38px, 5vw, 52px);
+    line-height: 1.04;
+    letter-spacing: -0.035em;
+    color: var(--fg-strong);
+    text-wrap: balance;
+  }
+  .hero-text p {
+    margin: 0;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .forest .btn {
+    background: var(--leaf);
+    color: #12200b;
+    font-weight: 600;
+    padding: 12px 20px;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+  .forest .btn:hover {
+    color: #12200b;
+  }
+  .forest .btn2 {
+    border: 1px solid var(--line-2);
+    color: var(--fg-strong);
+    padding: 11px 20px;
+    border-radius: 10px;
+    text-decoration: none;
+  }
+  .cmd {
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 14px;
+    color: var(--fg-strong);
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 8px 12px;
+  }
+
+  .hero-art {
+    flex: 1 1 440px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .woods {
+    position: relative;
+    overflow: hidden;
+    background: #0f1811;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 28px 24px 104px;
+  }
+  .scene {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: stretch;
+  }
+  .app {
+    flex: 0 1 140px;
+    min-width: 92px;
+    background: var(--leaf);
+    color: #12200b;
+    border-radius: 18px 0 0 18px;
+    padding: 20px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .app strong {
+    font-size: 22px;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .lbl {
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    font-weight: 600;
+  }
+  .trails {
+    flex: 1 1 0;
+    min-width: 32px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-around;
+  }
+  .trail {
+    display: block;
+    height: 2px;
+    background-image: linear-gradient(
+      90deg,
+      #3d5246 0 4px,
+      transparent 4px 8px
+    );
+    background-size: 8px 2px;
+  }
+  .trail.walk,
+  .trail.key {
+    background-image: linear-gradient(
+      90deg,
+      var(--leaf) 0 4px,
+      transparent 4px 12px
+    );
+    background-size: 12px 2px;
+  }
+  .trail.walk {
+    align-self: stretch;
+    animation: walk 1.4s linear infinite;
+  }
+  .opened {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
+  }
+  .cabins {
+    flex: 0 1 230px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cabin {
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .cabin-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+  .cabin strong {
+    color: var(--fg-strong);
+    font-size: 14px;
+  }
+  .wins {
+    display: flex;
+    gap: 6px;
+  }
+  .win {
+    display: inline-block;
+    flex: none;
+    width: 18px;
+    height: 12px;
+    border-radius: 2px;
+    background: repeating-linear-gradient(
+      180deg,
+      var(--ember) 0 1px,
+      #2b1f12 1px 3px
+    );
+    animation: ember 3s ease-in-out infinite;
+  }
+  .win.ghost {
+    background: none;
+    border: 1px dashed #6f7d74;
+    animation: none;
+  }
+  .win.lent {
+    outline: 1px solid var(--ember);
+    outline-offset: 2px;
+  }
+  .pines {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 96px;
+  }
+  .pines .back {
+    fill: #0b140d;
+  }
+  .pines .front {
+    fill: #060a07;
+  }
+  .sapling {
+    fill: var(--leaf-dim);
+    transform-box: fill-box;
+    transform-origin: bottom;
+    animation: grow 5s ease-in-out infinite;
+  }
+  .sapling.s2 {
+    animation-duration: 6s;
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    font-size: 12px;
+  }
+  .legend > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .legend .win {
+    width: 14px;
+    height: 10px;
+    animation: none;
+  }
+  .legend .trail {
+    width: 18px;
+  }
+  .tree {
+    width: 0;
+    height: 0;
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-bottom: 12px solid var(--leaf-dim);
+  }
+
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 40px;
+    margin-bottom: 72px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 32px 56px;
+  }
+  .panel-text {
+    flex: 1 1 320px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .panel-text p {
+    margin: 0;
+  }
+  .forest .h2 {
+    color: var(--fg-strong);
+    font-size: clamp(30px, 4vw, 40px);
+  }
+  .forest .h2.sm {
+    font-size: clamp(28px, 3.5vw, 36px);
+  }
+  .rules {
+    flex: 1.4 1 420px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .rules li {
+    display: flex;
+    gap: 16px;
+    padding: 16px 0;
+  }
+  .rules li + li {
+    border-top: 1px solid var(--line);
+  }
+  .rules li div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .rules strong {
+    color: var(--fg-strong);
+  }
+  .rules li .mut {
+    font-size: 16px;
+  }
+  .num {
+    flex: none;
+    font-size: 13px;
+    color: var(--leaf);
+    padding-top: 3px;
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    margin-bottom: 72px;
+  }
+  .col p {
+    margin: 0;
+  }
+  .narrow {
+    max-width: 640px;
+  }
+  .scale,
+  .catches {
+    display: grid;
+    gap: 16px;
+  }
+  .scale {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  }
+  .catches {
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  }
+  .forest .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .catches .card {
+    padding: 24px;
+    gap: 10px;
+  }
+  .catches .mut {
+    font-size: 16px;
+  }
+  .q {
+    font-size: 18px;
+    color: var(--fg-strong);
+  }
+  .dots {
+    height: 64px;
+    border-radius: 8px;
+  }
+  .dots.few {
+    background-image: radial-gradient(#2e4230 2.5px, transparent 2.7px);
+    background-size: 22px 22px;
+    background-position: 4px 4px;
+  }
+  .dots.many {
+    background-image: radial-gradient(#2e4230 2px, transparent 2.2px);
+    background-size: 12px 12px;
+  }
+  .dots.mass {
+    background-image: radial-gradient(#2e4230 1.4px, transparent 1.6px);
+    background-size: 6px 6px;
+  }
+  .bill {
+    font-size: 32px;
+    line-height: 1;
+    color: var(--fg-strong);
+  }
+  .bill.leaf {
+    color: var(--leaf);
+  }
+
+  .bottom {
+    padding: 40px 0;
+    border-top: 1px solid var(--line);
+  }
+  .sign {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sign .logo {
+    font-size: 20px;
+  }
+  .sign .mut {
+    font-size: 15px;
+  }
+
+  @keyframes ember {
+    0%,
+    100% {
+      opacity: 0.75;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+  @keyframes walk {
+    to {
+      background-position: 24px 0;
+    }
+  }
+  @keyframes grow {
+    0%,
+    100% {
+      transform: scaleY(0.92);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
+
+  @media (max-width: 560px) {
+    .opened .tiny {
+      display: none;
+    }
+    .hero {
+      padding: 40px 0;
+    }
+    .woods {
+      padding: 20px 14px 96px;
+    }
+    .panel {
+      padding: 24px 18px;
+    }
+  }
+</style>

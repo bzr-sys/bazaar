@@ -161,9 +161,11 @@ const questions = [
               <div class="wins">
                 <span
                   class="w"
+                  data-light
                   style="animation: si 9s ease-out 0s infinite, arr 3s ease-out 1.5s infinite"
                 ></span><span
                   class="w"
+                  data-light
                   style="animation: si 9s ease-out 0.12s infinite"></span><span
                   class="w gh"></span>
               </div>
@@ -180,6 +182,7 @@ const questions = [
               <div class="wins">
                 <span
                   class="w"
+                  data-light
                   style="animation: si 9s ease-out 0.5s infinite, arr 3s ease-out 2.5s infinite"
                 ></span>
               </div>
@@ -190,9 +193,11 @@ const questions = [
               <div class="wins">
                 <span
                   class="w"
+                  data-light
                   style="animation: si 9s ease-out 1s infinite, arr 3s ease-out 3.5s infinite"
                 ></span><span
                   class="w"
+                  data-light
                   style="animation: si 9s ease-out 1.12s infinite; outline: 1px solid #eabf7d; outline-offset: 2px"
                 ></span>
               </div>
@@ -472,6 +477,19 @@ const questions = [
   </div>
 </BaseLayout>
 
+<script>
+  const lights = [...document.querySelectorAll<HTMLElement>("[data-light]")];
+  for (const light of lights) {
+    light.addEventListener("click", () => {
+      light.classList.add("out");
+      if (!lights.every((l) => l.classList.contains("out"))) return;
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      document.body.classList.add("lights-out");
+      setTimeout(() => location.assign("/forest"), still ? 0 : 1200);
+    });
+  }
+</script>
+
 <style>
   .home {
     display: flex;
@@ -681,6 +699,24 @@ const questions = [
     border-radius: 12px;
     background: rgba(234, 191, 125, 0.07);
     box-shadow: 0 0 16px rgba(234, 191, 125, 0.18);
+  }
+  /* Easter egg: put out every lit window to enter the forest */
+  .w[data-light] {
+    cursor: pointer;
+  }
+  .w.out {
+    animation: none !important;
+    background: transparent;
+    border-color: rgba(234, 191, 125, 0.18);
+    outline-color: rgba(234, 191, 125, 0.18) !important;
+  }
+  :global(body.lights-out) {
+    background: #0c120d;
+    transition: background 1.2s ease;
+  }
+  :global(body.lights-out > *) {
+    opacity: 0;
+    transition: opacity 1.2s ease;
   }
   .w.gh {
     border-style: dashed;

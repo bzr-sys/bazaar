@@ -10,11 +10,14 @@ import CookieNote from "../components/CookieNote.astro";
 interface Props {
   title: string;
   description?: string;
+  /** A hidden page (easter egg): no site header or footer, not indexed */
+  secret?: boolean;
 }
 
 const {
   title,
   description = "Bazaar is a backend where every user keeps their data in their own account. The app is yours. The data is theirs.",
+  secret = false,
 } = Astro.props;
 const fullTitle = `${title} | Bazaar`;
 ---
@@ -84,6 +87,7 @@ const fullTitle = `${title} | Bazaar`;
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    {secret && <meta name="robots" content="noindex" />}
     <link rel="sitemap" href="/sitemap-index.xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -92,11 +96,19 @@ const fullTitle = `${title} | Bazaar`;
     <title>{fullTitle}</title>
   </head>
   <body>
-    <Header />
-    <main>
-      <slot />
-    </main>
-    <CookieNote />
-    <Footer />
+    {
+      secret ? (
+        <slot />
+      ) : (
+        <>
+          <Header />
+          <main>
+            <slot />
+          </main>
+          <CookieNote />
+          <Footer />
+        </>
+      )
+    }
   </body>
 </html>

@@ -45,7 +45,8 @@ export default defineConfig({
     processor: unified({ remarkPlugins: [remarkCloudUrl] }),
   },
   integrations: [
-    sitemap(),
+    // The forest is an easter egg, found from the homepage only
+    sitemap({ filter: (page) => !page.includes("/forest") }),
     starlight({
       title: "Bazaar Docs",
       head: [
