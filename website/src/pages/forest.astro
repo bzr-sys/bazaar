@@ -64,7 +64,35 @@ const back = "Leave the forest ↩";
   <div class="forest">
     <div class="wrap">
       <header class="top">
-        <a href="/" class="logo">bazaar</a>
+        <a href="/" class="logo">
+          <svg class="pair" viewBox="19 -4 82 83" aria-hidden="true">
+            <defs>
+              <mask
+                id="pine-gap"
+                maskUnits="userSpaceOnUse"
+                x="-10"
+                y="-10"
+                width="130"
+                height="100"
+              >
+                <rect x="-10" y="-10" width="130" height="100" fill="white"
+                ></rect>
+                <path
+                  fill="black"
+                  stroke="black"
+                  stroke-width="9"
+                  stroke-linejoin="round"
+                  d="M41,22 L59,74.5 L23,74.5 Z"></path>
+              </mask>
+            </defs>
+            <path
+              class="pine-back"
+              mask="url(#pine-gap)"
+              d="M73,0.5 L97,74.5 L49,74.5 Z"></path>
+            <path class="pine-front" d="M41,22 L59,74.5 L23,74.5 Z"></path>
+          </svg>
+          bazaar
+        </a>
         <nav class="nav" aria-label="Forest">
           <a href="/how-it-works">The trails</a>
           <a href="/for-users">Cabins</a>
@@ -314,11 +342,24 @@ const back = "Leave the forest ↩";
     border-bottom: 1px solid var(--line);
   }
   .forest .logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
     font-weight: 700;
     font-size: 22px;
     letter-spacing: -0.03em;
     color: var(--fg-strong);
     text-decoration: none;
+  }
+  .pair {
+    width: 32px;
+    height: auto;
+  }
+  .pine-front {
+    fill: var(--leaf-dim);
+  }
+  .pine-back {
+    fill: #2e4230;
   }
   .nav {
     display: flex;
