@@ -1,6 +1,7 @@
 ---
 // Easter egg: turn off every lit window in the homepage hero to get here
 import BaseLayout from "../layouts/BaseLayout.astro";
+import CopyCommand from "../components/CopyCommand.astro";
 
 const start = "/docs/start-here/getting-started";
 
@@ -17,7 +18,7 @@ const cabins = [
     name: "Cleo's cabin",
     lights: [3.3, 3.9],
     lent: true,
-    holds: `"trip" shown to Ana: read`,
+    holds: `"trip" shared with Ana: read`,
   },
 ];
 
@@ -65,7 +66,7 @@ const back = "Leave the forest ↩";
     <div class="wrap">
       <header class="top">
         <a href="/" class="logo">
-          <svg class="pair" viewBox="19 -4 82 83" aria-hidden="true">
+          <svg class="pair" viewBox="23 0.5 74 74" aria-hidden="true">
             <defs>
               <mask
                 id="pine-gap"
@@ -119,9 +120,13 @@ const back = "Leave the forest ↩";
               <a href="#rules" class="btn2">Read the forest rules ↓</a>
             </div>
             <div class="row install">
-              <code class="cmd">npm i @bzr/bazaar</code>
+              <CopyCommand command="npm i @bzr/bazaar" />
               <span class="mut small">a trail kit for any static host</span>
             </div>
+            <a href="/for-users" class="users-link"
+              ><span class="mut">Living in one of the cabins?</span> What your account
+              is for →</a
+            >
           </div>
 
           <div class="hero-art">
@@ -161,7 +166,7 @@ const back = "Leave the forest ↩";
                                 "win",
                                 { lent: c.lent && i === c.lights.length - 1 },
                               ]}
-                              style={`animation-duration: ${s}s`}
+                              style={`animation-duration: ${s + 1.5}s, ${s}s`}
                             />
                           ))}
                           {c.shown && <span class="win ghost" />}
@@ -172,36 +177,47 @@ const back = "Leave the forest ↩";
                   }
                 </div>
               </div>
-              <svg
-                class="pines"
-                viewBox="0 0 560 90"
-                preserveAspectRatio="xMidYMax slice"
-                aria-hidden="true"
-              >
-                <path
-                  class="back"
-                  d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
-                ></path>
-                <path
-                  class="front"
-                  d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
-                ></path>
-                <path class="sapling s1" d="M192,90 L200,66 L208,90 Z"></path>
-                <path class="sapling s2" d="M362,90 L368,72 L374,90 Z"></path>
-              </svg>
             </div>
             <div class="legend mono mut">
-              <span
-                ><span class="win"></span>someone's home, curtains drawn</span
-              >
+              <span><span class="win"></span>someone's cabin</span>
               <span
                 ><span class="trail key"></span>a trail you tend, walked with
                 permission</span
               >
-              <span><span class="tree"></span>a new trail, freshly planted</span
-              >
+              <span><span class="tree"></span>a new pine, freshly planted</span>
             </div>
           </div>
+          <svg
+            class="pines"
+            viewBox="0 0 1120 90"
+            preserveAspectRatio="xMidYMax slice"
+            aria-hidden="true"
+          >
+            <g>
+              <path
+                class="back"
+                d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
+              ></path>
+              <path
+                class="front"
+                d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
+              ></path>
+            </g>
+            <g transform="translate(560 0)">
+              <path
+                class="back"
+                d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
+              ></path>
+              <path
+                class="front"
+                d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
+              ></path>
+            </g>
+            <path class="sapling s1" d="M192,90 L200,66 L208,90 Z"></path>
+            <path class="sapling s2" d="M362,90 L368,72 L374,90 Z"></path>
+            <path class="sapling s1" d="M742,90 L749,70 L756,90 Z"></path>
+            <path class="sapling s2" d="M926,90 L934,64 L942,90 Z"></path>
+          </svg>
         </section>
 
         <section id="rules" class="panel">
@@ -296,6 +312,8 @@ const back = "Leave the forest ↩";
     --leaf: #a8c97f;
     --leaf-dim: #3f5530;
     --ember: #e0a458;
+    /* CopyCommand's hover and done colour */
+    --gold: var(--leaf);
     min-height: 100vh;
     background: var(--bg);
     color: var(--fg);
@@ -337,7 +355,7 @@ const back = "Leave the forest ↩";
     gap: 12px 24px;
   }
   .top {
-    min-height: 72px;
+    min-height: 73px;
     padding: 12px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -346,14 +364,17 @@ const back = "Leave the forest ↩";
     align-items: center;
     gap: 10px;
     font-weight: 700;
-    font-size: 22px;
+    font-size: 27px;
+    line-height: 1;
     letter-spacing: -0.03em;
     color: var(--fg-strong);
     text-decoration: none;
   }
+  /* Sized like the main logo: icon a quarter taller than the letters */
   .pair {
-    width: 32px;
-    height: auto;
+    width: 23.5px;
+    height: 23.5px;
+    margin-top: 1px;
   }
   .pine-front {
     fill: var(--leaf-dim);
@@ -382,29 +403,33 @@ const back = "Leave the forest ↩";
     text-decoration: none;
   }
 
+  /* Same layout as the homepage hero, so the switch lines up */
   .hero {
     display: flex;
     flex-wrap: wrap;
-    gap: 48px;
-    padding: 64px 0;
+    align-items: center;
+    gap: 56px;
+    padding-top: 88px;
   }
   .hero-text {
-    flex: 1 1 440px;
+    flex: 1 1 520px;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 22px;
+    gap: 26px;
   }
   h1 {
     margin: 0;
-    font-size: clamp(38px, 5vw, 52px);
-    line-height: 1.04;
-    letter-spacing: -0.035em;
+    font-size: clamp(44px, 6.4vw, 84px);
+    line-height: 0.96;
+    letter-spacing: -0.045em;
     color: var(--fg-strong);
     text-wrap: balance;
   }
   .hero-text p {
     margin: 0;
+    max-width: 31em;
+    font-size: 20px;
   }
   .row {
     display: flex;
@@ -415,45 +440,32 @@ const back = "Leave the forest ↩";
   .forest .btn {
     background: var(--leaf);
     color: #12200b;
-    font-weight: 600;
-    padding: 12px 20px;
-    border-radius: 10px;
-    text-decoration: none;
   }
   .forest .btn:hover {
+    background: #c3e09c;
     color: #12200b;
   }
-  .forest .btn2 {
-    border: 1px solid var(--line-2);
+  .forest .btn2:hover {
     color: var(--fg-strong);
-    padding: 11px 20px;
-    border-radius: 10px;
-    text-decoration: none;
-  }
-  .cmd {
-    font-family: "Geist Mono Variable", ui-monospace, monospace;
-    font-size: 14px;
-    color: var(--fg-strong);
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 8px 12px;
+    border-color: var(--leaf-dim);
   }
 
+  .forest .users-link {
+    align-self: flex-start;
+    font-size: 15px;
+    text-decoration: none;
+    border-top: 1px solid var(--line);
+    padding-top: 14px;
+  }
   .hero-art {
     flex: 1 1 440px;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
   }
   .woods {
-    position: relative;
-    overflow: hidden;
-    background: #0f1811;
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 28px 24px 104px;
+    display: block;
   }
   .scene {
     position: relative;
@@ -489,10 +501,11 @@ const back = "Leave the forest ↩";
   }
   .trails {
     flex: 1 1 0;
-    min-width: 32px;
+    min-width: 48px;
     display: flex;
     flex-direction: column;
     justify-content: space-around;
+    padding: 10px 8px;
   }
   .trail {
     display: block;
@@ -525,21 +538,20 @@ const back = "Leave the forest ↩";
     text-align: center;
   }
   .cabins {
-    flex: 0 1 230px;
+    flex: 0 1 214px;
     min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 10px;
   }
   .cabin {
-    border: 1px solid var(--line-2);
-    border-radius: 10px;
-    padding: 10px 12px;
+    border: 1.6px solid #3a4f3c;
+    border-radius: 12px;
+    padding: 12px 14px;
     background: var(--bg);
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    line-height: 1.4;
+    gap: 8px;
   }
   .cabin-head {
     display: flex;
@@ -550,7 +562,7 @@ const back = "Leave the forest ↩";
   }
   .cabin strong {
     color: var(--fg-strong);
-    font-size: 14px;
+    font-size: 16px;
   }
   .wins {
     display: flex;
@@ -559,19 +571,23 @@ const back = "Leave the forest ↩";
   .win {
     display: inline-block;
     flex: none;
-    width: 18px;
-    height: 12px;
-    border-radius: 2px;
-    background: repeating-linear-gradient(
-      180deg,
-      var(--ember) 0 1px,
-      #2b1f12 1px 3px
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    /* A candle burning low inside: slow breathing, uneven flicker */
+    background: radial-gradient(
+      circle at 50% 50%,
+      #b97a3c 0,
+      #6e4219 50%,
+      #2a1a0c 100%
     );
-    animation: ember 3s ease-in-out infinite;
+    animation:
+      breathe 4.5s ease-in-out infinite,
+      flicker 3.3s linear infinite;
   }
   .win.ghost {
     background: none;
-    border: 1px dashed #6f7d74;
+    border: 1.2px dashed #6f7d74;
     animation: none;
   }
   .win.lent {
@@ -579,9 +595,7 @@ const back = "Leave the forest ↩";
     outline-offset: 2px;
   }
   .pines {
-    position: absolute;
-    left: 0;
-    bottom: 0;
+    flex: 1 0 100%;
     width: 100%;
     height: 96px;
   }
@@ -603,7 +617,8 @@ const back = "Leave the forest ↩";
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 22px;
+    justify-content: flex-end;
+    gap: 4px 16px;
     font-size: 12px;
   }
   .legend > span {
@@ -612,8 +627,6 @@ const back = "Leave the forest ↩";
     gap: 8px;
   }
   .legend .win {
-    width: 14px;
-    height: 10px;
     animation: none;
   }
   .legend .trail {
@@ -772,13 +785,50 @@ const back = "Leave the forest ↩";
     font-size: 15px;
   }
 
-  @keyframes ember {
+  /* Brightness, so it layers with the flicker's opacity */
+  @keyframes breathe {
     0%,
     100% {
-      opacity: 0.75;
+      filter: brightness(0.75);
     }
     50% {
+      filter: brightness(1);
+    }
+  }
+  @keyframes flicker {
+    0%,
+    100% {
+      opacity: 0.8;
+    }
+    7% {
+      opacity: 0.94;
+    }
+    11% {
+      opacity: 0.76;
+    }
+    19% {
+      opacity: 0.9;
+    }
+    31% {
+      opacity: 0.84;
+    }
+    38% {
       opacity: 1;
+    }
+    45% {
+      opacity: 0.78;
+    }
+    58% {
+      opacity: 0.92;
+    }
+    69% {
+      opacity: 0.83;
+    }
+    78% {
+      opacity: 0.97;
+    }
+    88% {
+      opacity: 0.77;
     }
   }
   @keyframes walk {
@@ -796,18 +846,29 @@ const back = "Leave the forest ↩";
     }
   }
 
-  @media (max-width: 560px) {
-    .opened .tiny {
-      display: none;
-    }
+  @media (max-width: 600px) {
     .hero {
-      padding: 40px 0;
+      padding-top: 56px;
     }
-    .woods {
-      padding: 20px 14px 96px;
+    .app {
+      padding: 16px 12px;
+    }
+    .app strong {
+      font-size: 19px;
+    }
+    .trails {
+      min-width: 28px;
+    }
+    .cabin {
+      padding: 10px;
     }
     .panel {
       padding: 24px 18px;
+    }
+  }
+  @media (max-width: 560px) {
+    .opened .tiny {
+      display: none;
     }
   }
 </style>
