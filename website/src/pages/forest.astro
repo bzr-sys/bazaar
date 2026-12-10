@@ -166,7 +166,7 @@ const back = "Leave the forest ↩";
                                 "win",
                                 { lent: c.lent && i === c.lights.length - 1 },
                               ]}
-                              style={`animation-duration: ${s}s`}
+                              style={`animation-duration: ${s + 1.5}s, ${s}s`}
                             />
                           ))}
                           {c.shown && <span class="win ghost" />}
@@ -574,13 +574,16 @@ const back = "Leave the forest ↩";
     width: 14px;
     height: 14px;
     border-radius: 4px;
-    /* Curtains drawn: ember light between the folds */
-    background: repeating-linear-gradient(
-      180deg,
-      var(--ember) 0 1.5px,
-      #2b1f12 1.5px 3.5px
+    /* A candle burning low inside: slow breathing, uneven flicker */
+    background: radial-gradient(
+      circle at 50% 50%,
+      #b97a3c 0,
+      #6e4219 50%,
+      #2a1a0c 100%
     );
-    animation: ember 3s ease-in-out infinite;
+    animation:
+      breathe 4.5s ease-in-out infinite,
+      flicker 3.3s linear infinite;
   }
   .win.ghost {
     background: none;
@@ -782,13 +785,50 @@ const back = "Leave the forest ↩";
     font-size: 15px;
   }
 
-  @keyframes ember {
+  /* Brightness, so it layers with the flicker's opacity */
+  @keyframes breathe {
     0%,
     100% {
-      opacity: 0.75;
+      filter: brightness(0.75);
     }
     50% {
+      filter: brightness(1);
+    }
+  }
+  @keyframes flicker {
+    0%,
+    100% {
+      opacity: 0.8;
+    }
+    7% {
+      opacity: 0.94;
+    }
+    11% {
+      opacity: 0.76;
+    }
+    19% {
+      opacity: 0.9;
+    }
+    31% {
+      opacity: 0.84;
+    }
+    38% {
       opacity: 1;
+    }
+    45% {
+      opacity: 0.78;
+    }
+    58% {
+      opacity: 0.92;
+    }
+    69% {
+      opacity: 0.83;
+    }
+    78% {
+      opacity: 0.97;
+    }
+    88% {
+      opacity: 0.77;
     }
   }
   @keyframes walk {
