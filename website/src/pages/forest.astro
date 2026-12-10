@@ -77,14 +77,13 @@ const back = "Leave the forest ↩";
       <main>
         <section class="hero">
           <div class="hero-text">
-            <span class="eb">LIGHTS OUT. THE FOREST IS YOURS TO TEND.</span>
             <h1>
               Tend the forest. <span class="leaf">Stay out of the cabins.</span>
             </h1>
             <p class="mut">
-              You're the forester. You clear the trails, plant new ones and keep
-              every path walkable. The cabins belong to the people who live in
-              them: their notes, their photos, their friends. You knock. They
+              You're the forester. You clear the trails, plant new trees and
+              keep every path walkable. The cabins belong to the people who live
+              in them: their notes, their photos, their friends. You knock. They
               open the door, or they don't.
             </p>
             <div class="row">
@@ -106,8 +105,8 @@ const back = "Leave the forest ↩";
               <div class="scene">
                 <div class="app">
                   <span class="mono lbl">YOUR APP</span>
-                  <strong>The forester's trails</strong>
-                  <span class="tiny-sans mut">you tend paths, not homes</span>
+                  <strong>The dark forest</strong>
+                  <span class="sub">you tend paths, not homes</span>
                 </div>
                 <div class="trails">
                   <span class="trail"></span>
@@ -424,28 +423,28 @@ const back = "Leave the forest ↩";
   .app {
     flex: 0 1 140px;
     min-width: 92px;
-    align-self: center;
-    border: 1px dashed #4a6338;
-    border-radius: 10px;
-    padding: 14px;
+    background: var(--leaf);
+    color: #12200b;
+    border-radius: 18px 0 0 18px;
+    padding: 20px 18px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    background: var(--bg);
+    justify-content: space-between;
+    gap: 16px;
   }
   .app strong {
-    color: var(--fg-strong);
-    font-size: 16px;
-    line-height: 1.25;
+    font-size: 22px;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+  .sub {
+    font-size: 13px;
+    line-height: 1.4;
   }
   .lbl {
     font-size: 11px;
-    letter-spacing: 0.08em;
-    color: var(--leaf);
-  }
-  .tiny-sans {
-    font-size: 12px;
-    line-height: 1.4;
+    letter-spacing: 0.1em;
+    font-weight: 600;
   }
   .trails {
     flex: 1 1 0;
