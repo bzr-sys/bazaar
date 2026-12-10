@@ -66,7 +66,7 @@ const back = "Leave the forest ↩";
     <div class="wrap">
       <header class="top">
         <a href="/" class="logo">
-          <svg class="pair" viewBox="19 -4 82 83" aria-hidden="true">
+          <svg class="pair" viewBox="23 0.5 74 74" aria-hidden="true">
             <defs>
               <mask
                 id="pine-gap"
@@ -364,14 +364,17 @@ const back = "Leave the forest ↩";
     align-items: center;
     gap: 10px;
     font-weight: 700;
-    font-size: 22px;
+    font-size: 27px;
+    line-height: 1;
     letter-spacing: -0.03em;
     color: var(--fg-strong);
     text-decoration: none;
   }
+  /* Sized like the main logo: icon a quarter taller than the letters */
   .pair {
-    width: 32px;
-    height: auto;
+    width: 23.5px;
+    height: 23.5px;
+    margin-top: 1px;
   }
   .pine-front {
     fill: var(--leaf-dim);
@@ -571,7 +574,12 @@ const back = "Leave the forest ↩";
     width: 14px;
     height: 14px;
     border-radius: 4px;
-    background: var(--ember);
+    /* Curtains drawn: ember light between the folds */
+    background: repeating-linear-gradient(
+      180deg,
+      var(--ember) 0 1.5px,
+      #2b1f12 1.5px 3.5px
+    );
     animation: ember 3s ease-in-out infinite;
   }
   .win.ghost {
