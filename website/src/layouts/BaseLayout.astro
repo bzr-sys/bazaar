@@ -12,12 +12,15 @@ interface Props {
   description?: string;
   /** A hidden page (easter egg): no site header or footer, not indexed */
   secret?: boolean;
+  /** The homepage: the footer year starts the years easter egg */
+  yearsEgg?: boolean;
 }
 
 const {
   title,
   description = "Bazaar is a backend where every user keeps their data in their own account. The app is yours. The data is theirs.",
   secret = false,
+  yearsEgg = false,
 } = Astro.props;
 const fullTitle = `${title} | Bazaar`;
 ---
@@ -106,7 +109,7 @@ const fullTitle = `${title} | Bazaar`;
             <slot />
           </main>
           <CookieNote />
-          <Footer />
+          <Footer yearsEgg={yearsEgg} />
         </>
       )
     }

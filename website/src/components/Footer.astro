@@ -4,6 +4,13 @@ import LogoTextSVG from "./LogoTextSVG.astro";
 // Blog stays out of the footer until the first post exists
 const hasPosts = Object.keys(import.meta.glob("../pages/blog/*.md")).length > 0;
 
+interface Props {
+  /** The homepage: the year is the easter egg's button */
+  yearsEgg?: boolean;
+}
+const { yearsEgg = false } = Astro.props;
+const year = new Date().getFullYear();
+
 const columns = [
   {
     title: "Product",
@@ -53,15 +60,34 @@ const columns = [
   <div class="wrap row">
     <div class="brand">
       <LogoTextSVG width="104px" />
-      <span class="mut">Your users' data, in your users' hands.</span>
+      <span class="mut" data-t="tag"
+        >Your users' data, in your users' hands.</span
+      >
+      {
+        yearsEgg ? (
+          <button type="button" class="yr" data-yr>
+            © {year}
+          </button>
+        ) : (
+          <span class="yr" data-yr>
+            © {year}
+          </span>
+        )
+      }
     </div>
     <div class="cols">
       {
         columns.map((c) => (
           <div class="col">
-            <strong>{c.title}</strong>
+            <strong data-t={c.title === "Company" ? "coH" : undefined}>
+              {c.title}
+            </strong>
             {c.links.map(([label, href]) => (
-              <a href={href} class="fl">
+              <a
+                href={href}
+                class="fl"
+                data-t={label === "X (Twitter)" ? "co2" : undefined}
+              >
                 {label}
               </a>
             ))}
@@ -71,6 +97,13 @@ const columns = [
     </div>
   </div>
 </footer>
+
+<script>
+  // Built once, shown for years: the year comes from the visitor's clock
+  document.querySelectorAll<HTMLElement>("[data-yr]").forEach((el) => {
+    el.textContent = `© ${new Date().getFullYear()}`;
+  });
+</script>
 
 <style>
   .foot {
@@ -101,6 +134,23 @@ const columns = [
     display: flex;
     flex-direction: column;
     gap: 8px;
+  }
+  .yr {
+    align-self: flex-start;
+    background: transparent;
+    border: 0;
+    padding: 4px 0;
+    color: var(--muted);
+    font: inherit;
+    font-family: "Geist Mono Variable", ui-monospace, monospace;
+    font-size: 13px;
+  }
+  button.yr {
+    cursor: pointer;
+    min-height: 32px;
+  }
+  button.yr:hover {
+    color: var(--gold);
   }
   .col strong {
     color: var(--fg-strong);

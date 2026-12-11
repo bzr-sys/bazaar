@@ -12,6 +12,7 @@
   --gold: #eabf7d;
   --bronze-dim: #6b5236;
   --on-bronze: #1d1710;
+  --green: #6cb68a;
   /* LogoTextSVG fills its text with this daisyUI token */
   --color-base-content: var(--fg-strong);
   color-scheme: dark;

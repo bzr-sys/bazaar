@@ -1,0 +1,397 @@
+/* Homepage easter egg: the site, a year later each click on the footer's year.
+   Global, since the script injects markup that scoped styles don't reach.
+   Body classes: egg-1 … egg-5 (years after now), egg-rot (years 1–4). */
+:root {
+  --rot: #e48f8f;
+}
+.egg-banner[hidden],
+.egg-cycle[hidden],
+.tomb[hidden],
+.foot-note[hidden],
+.cmanage[hidden] {
+  display: none;
+}
+
+/* What changed is red; it stays red while the rest goes grey */
+.rot {
+  color: var(--rot) !important;
+}
+.ast {
+  color: var(--rot);
+}
+.ast.sm {
+  font-size: 0.5em;
+  vertical-align: super;
+  line-height: 0;
+}
+.hl-r {
+  color: var(--rot);
+  font-style: italic;
+}
+.foot-note {
+  margin-top: -14px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.rm-item.new strong {
+  color: var(--rot);
+}
+.rm-item.cut strong {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+:is(.egg-3, .egg-4) :is([data-t="navcta"], [data-t="btn1"], [data-t="ctaB"]) {
+  background: var(--rot);
+  color: var(--on-bronze);
+}
+
+/* Last year before the end */
+body.egg-4 {
+  --bg: #141414;
+}
+.egg-4 .st {
+  box-shadow: none;
+  background: transparent;
+}
+.egg-4 .app-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+  color: var(--muted);
+}
+.egg-4 .cta {
+  color: var(--fg-strong);
+  background: #2a2a2a;
+}
+
+.egg-banner {
+  background: var(--rot);
+  color: var(--on-bronze);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 9px 16px;
+}
+
+/* Where you are in the cycle, and the way back */
+.egg-cycle {
+  background: #0e0e0e;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.cycle-row {
+  padding-block: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+.cycle-lbl {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--rot);
+  font-weight: 600;
+}
+.steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 12px;
+}
+.steps li {
+  color: #6b6660;
+}
+.steps li + li::before {
+  content: "\203A";
+  margin-right: 6px;
+  color: #4a4744;
+}
+.steps li.done {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.steps li.now {
+  color: var(--rot);
+  font-weight: 600;
+}
+.cycle-now {
+  flex: 1 1 260px;
+  min-width: 0;
+  color: var(--fg);
+}
+.cycle-back {
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* The cookie note turns into a consent wall */
+.cmanage {
+  font-size: 12px;
+  color: #6b6660;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+.egg-rot .cookie .box {
+  background: var(--fg-strong);
+  border-color: var(--fg-strong);
+}
+.egg-rot .cookie svg {
+  display: none;
+}
+.egg-rot .cookie .text strong {
+  color: var(--on-bronze);
+}
+.egg-rot .cookie .text span {
+  color: #4a4744;
+}
+.egg-rot .cookie button {
+  background: var(--on-bronze);
+  color: var(--fg-strong);
+  border-color: var(--on-bronze);
+  font-weight: 600;
+}
+
+.egg-flash {
+  position: fixed;
+  left: 50%;
+  top: 24px;
+  transform: translate(-50%, -8px);
+  z-index: 30;
+  background: #0b0b0b;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  padding: 8px 18px;
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--fg-strong);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.25s,
+    transform 0.25s;
+  white-space: nowrap;
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.egg-flash.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.egg-flash b {
+  color: var(--rot);
+  font-weight: 600;
+}
+
+/* The end: only the tombstone is left */
+body.egg-5 > :is(header, footer, .egg-banner),
+.egg-5 :is(.cookie, .home) {
+  display: none;
+}
+.tomb {
+  background: #0e0e0e;
+  padding-block: 96px 120px;
+}
+.tomb .wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 48px;
+}
+.stone {
+  width: 360px;
+  max-width: 100%;
+  background: #2a2a2a;
+  border: 1px solid #3a3a3a;
+  border-radius: 180px 180px 10px 10px;
+  padding: 72px 32px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  box-shadow: inset 0 -12px 24px rgba(0, 0, 0, 0.35);
+}
+.stone svg {
+  --color-base-content: #6b6660;
+  filter: grayscale(1);
+  opacity: 0.5;
+}
+.stone-years {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 22px;
+  color: var(--fg);
+  letter-spacing: 0.04em;
+  font-weight: 600;
+}
+.stone-ep {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.ground {
+  width: 560px;
+  max-width: 100%;
+  height: 2px;
+  background: var(--line);
+  margin-top: -48px;
+  margin-bottom: 24px;
+}
+.explain {
+  width: 100%;
+  max-width: 1132px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 32px 64px;
+}
+.explain-text {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.explain-text p {
+  margin: 0;
+  color: var(--muted);
+  max-width: 34em;
+}
+.explain-text a {
+  color: var(--fg-strong);
+}
+.recap {
+  flex: 1 1 460px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+.recap li {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 2px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.recap li:last-child {
+  border-bottom: 0;
+}
+.recap .ry {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 13px;
+  color: var(--fg-strong);
+  grid-row: span 2;
+  padding-top: 2px;
+}
+.recap .rs {
+  color: var(--fg-strong);
+  font-weight: 600;
+}
+.recap .rd {
+  color: var(--muted);
+  font-size: 15px;
+}
+/* The way out keeps its color */
+.answer {
+  --bronze: #db9a59;
+  --gold: #eabf7d;
+  --green: #6cb68a;
+  width: 100%;
+  max-width: 1132px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 56px 48px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 40px 64px;
+}
+.answer-text {
+  flex: 1 1 340px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.answer-text p {
+  margin: 0;
+}
+.answer .h2 {
+  font-size: clamp(32px, 4vw, 44px);
+}
+.answer .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+.answer button.btn {
+  border: 0;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.exits {
+  flex: 1 1 460px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.exit {
+  display: flex;
+  gap: 16px;
+  align-items: baseline;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.exit:last-child {
+  border-bottom: 0;
+}
+.exit .st8 {
+  flex: 0 0 104px;
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.st8.today {
+  color: var(--green);
+}
+.st8.dev {
+  color: var(--gold);
+}
+.exit strong {
+  color: var(--fg-strong);
+}
+.dead-yr {
+  font-family: "Geist Mono Variable", ui-monospace, monospace;
+  font-size: 13px;
+  color: #6b6660;
+}
+
+@media (max-width: 560px) {
+  .egg-rot .cookie .box {
+    flex-wrap: wrap;
+  }
+  .egg-rot .cookie .text {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 600px) {
+  .answer {
+    padding: 36px 20px;
+  }
+  .exit {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .exit .st8 {
+    flex: none;
+  }
+}

@@ -1,6 +1,8 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
 import CopyCommand from "../components/CopyCommand.astro";
+import LogoTextSVG from "../components/LogoTextSVG.astro";
+import "../styles/years-egg.css";
 
 const start = "/docs/start-here/getting-started";
 
@@ -150,29 +152,50 @@ const roadmap = [
 <BaseLayout
   title="The app is yours, the data is theirs"
   description="Bazaar is a backend where every user owns their own database. Your app is a static site that works inside it, with their permission. Login, realtime data, files and sharing from one SDK."
+  yearsEgg
 >
+  <!-- Easter egg: the script moves these into place (above and inside the header) -->
+  <div class="egg-banner" data-t="banner" hidden></div>
+  <div class="egg-cycle" hidden>
+    <div class="wrap cycle-row">
+      <span class="cycle-lbl">ENSHITTIFICATION</span>
+      <ol class="steps" aria-label="Stages">
+        <li>Good to users</li><li>Squeeze users</li><li>Squeeze builders</li><li
+        >
+          Squeeze for shareholders
+        </li><li>Die</li>
+      </ol>
+      <span class="cycle-now"></span>
+      <a href="#" class="cycle-back" data-back
+        >Back to <span data-yo="0"></span></a
+      >
+    </div>
+  </div>
+
   <div class="wrap home">
     <header class="hero">
       <div class="hero-text">
-        <h1>
+        <h1 data-t="h1">
           The app is yours. <span class="bronze">The data is theirs.</span>
         </h1>
-        <p class="mut lede">
+        <span class="foot-note" data-t="note" hidden></span>
+        <p class="mut lede" data-t="lede">
           Bazaar is a backend where every user owns their own database. Your app
           is a static site that works inside it, with their permission. Login,
           realtime data, files and sharing from one SDK, and no server for you
           to run.
         </p>
         <div class="row">
-          <a href={start} class="btn">Start building</a>
-          <a href="#catch" class="btn2">Hear the catch ↓</a>
+          <a href={start} class="btn" data-t="btn1">Start building</a>
+          <a href="#catch" class="btn2" data-t="btn2">Hear the catch ↓</a>
         </div>
         <div class="install">
           <CopyCommand command="npm i @bzr/bazaar" />
-          <span class="mut small">React, Vue or plain JS · any static host</span
+          <span class="mut small" data-t="npmNote"
+            >React, Vue or plain JS · any static host</span
           >
         </div>
-        <a href="/for-users" class="users-link"
+        <a href="/for-users" class="users-link" data-t="users"
           ><span class="mut">Using a Bazaar app?</span> What your account is for →</a
         >
       </div>
@@ -184,8 +207,8 @@ const roadmap = [
           aria-label="Your app, a static site, connects with permission to each user's own database. Windows light up as users sign in; dashes are saves syncing."
         >
           <div class="app">
-            <span class="mono app-lbl">YOUR APP</span>
-            <span class="app-title">A static site</span>
+            <span class="mono app-lbl" data-t="appLbl">YOUR APP</span>
+            <span class="app-title" data-t="appTitle">A static site</span>
             <span class="app-hosts"
               >GitHub Pages, Cloudflare, Netlify, your own box</span
             >
@@ -196,7 +219,8 @@ const roadmap = [
             </div>
             <div class="ln">
               <span class="pk" style="animation-delay: 2.5s"></span><span
-                class="mono mut perm">with permission</span
+                class="mono mut perm"
+                data-t="perm">with permission</span
               >
             </div>
             <div class="ln">
@@ -206,8 +230,8 @@ const roadmap = [
           <div class="stalls">
             <div class="st stall">
               <div class="stall-head">
-                <strong>Ana's database</strong><span class="mono mut tiny"
-                  >38 MB</span
+                <strong data-t="sA">Ana's database</strong><span
+                  class="mono mut tiny">38 MB</span
                 >
               </div>
               <div class="wins">
@@ -221,14 +245,14 @@ const roadmap = [
                   style="animation: si 9s ease-out 0.12s infinite"></span><span
                   class="w gh"></span>
               </div>
-              <span class="mono mut tiny"
+              <span class="mono mut tiny" data-t="sAx"
                 >notes · photos · trip (Cleo's, read)</span
               >
             </div>
             <div class="st stall">
               <div class="stall-head">
-                <strong>Ben's database</strong><span class="mono mut tiny"
-                  >4 MB</span
+                <strong data-t="sB">Ben's database</strong><span
+                  class="mono mut tiny">4 MB</span
                 >
               </div>
               <div class="wins">
@@ -238,10 +262,10 @@ const roadmap = [
                   style="animation: si 9s ease-out 0.5s infinite, arr 3s ease-out 2.5s infinite"
                 ></span>
               </div>
-              <span class="mono mut tiny">notes</span>
+              <span class="mono mut tiny" data-t="sBx">notes</span>
             </div>
             <div class="st stall">
-              <strong>Cleo's database</strong>
+              <strong data-t="sC">Cleo's database</strong>
               <div class="wins">
                 <span
                   class="w"
@@ -253,11 +277,13 @@ const roadmap = [
                   style="animation: si 9s ease-out 1.12s infinite; outline: 1px solid #eabf7d; outline-offset: 2px"
                 ></span>
               </div>
-              <span class="mono mut tiny">"trip" shared with Ana: read</span>
+              <span class="mono mut tiny" data-t="sCx"
+                >"trip" shared with Ana: read</span
+              >
             </div>
           </div>
         </div>
-        <div class="legend">
+        <div class="legend" data-t="legend">
           <span
             ><span class="w on"></span><span class="mono mut">signed in</span
             ></span
@@ -277,7 +303,9 @@ const roadmap = [
     </header>
 
     <section class="apps-strip">
-      <span class="mut cap">Running on Bazaar, with no app server</span>
+      <span class="mut cap" data-t="appsCap"
+        >Running on Bazaar, with no app server</span
+      >
       <ul class="names" role="list">
         {
           apps.map(([name, what, href]) => (
@@ -296,14 +324,22 @@ const roadmap = [
     </section>
 
     <section class="col">
-      <h2 class="h2 narrow">You've built the frontend. Here's the rest.</h2>
+      <h2 class="h2 narrow" data-t="audH">
+        You've built the frontend. Here's the rest.
+      </h2>
       <div class="g255 grid">
         {
-          audiences.map((a) => (
+          audiences.map((a, i) => (
             <a href={a.href} class="card">
-              <strong class="ct">{a.title}</strong>
-              <span class="mut s15">{a.text}</span>
-              <span class="more">{a.more}</span>
+              <strong class="ct" data-t={`a${i + 1}t`}>
+                {a.title}
+              </strong>
+              <span class="mut s15" data-t={`a${i + 1}x`}>
+                {a.text}
+              </span>
+              <span class="more" data-t={`a${i + 1}m`}>
+                {a.more}
+              </span>
             </a>
           ))
         }
@@ -312,18 +348,18 @@ const roadmap = [
 
     <section class="split">
       <div class="split-text">
-        <h2 class="h2">
+        <h2 class="h2" data-t="billH">
           Two users or two million. <span class="bronze"
             >Your bill doesn't move.</span
           >
         </h2>
-        <p class="mut flat">
+        <p class="mut flat" data-t="billP">
           There's no server of yours to scale. Each user's data sits in their
           own account and counts against their own plan. The free plan covers
           casual use; people with lots of data upgrade their account once, for
           every Bazaar app.
         </p>
-        <a href="/pricing" class="go">Who pays for what →</a>
+        <a href="/pricing" class="go" data-t="billGo">Who pays for what →</a>
       </div>
       <div
         class="scale"
@@ -335,7 +371,9 @@ const roadmap = [
           <div class="dots">
             {Array.from({ length: 10 }, () => <span />)}
           </div>
-          <span class="bill-lbl">Your bill</span><strong class="bill">$0</strong
+          <span class="bill-lbl">Your bill</span><strong
+            class="bill"
+            data-t="b1">$0</strong
           >
         </div>
         <div class="card scale-card">
@@ -343,14 +381,17 @@ const roadmap = [
           <div class="dots">
             {Array.from({ length: 48 }, () => <span />)}
           </div>
-          <span class="bill-lbl">Your bill</span><strong class="bill">$0</strong
+          <span class="bill-lbl">Your bill</span><strong
+            class="bill"
+            data-t="b2">$0</strong
           >
         </div>
         <div class="card scale-card million">
           <span class="mono mut scale-lbl">1,000,000 USERS</span>
           <div class="mass"></div>
-          <span class="bill-lbl">Your bill</span><strong class="bill gold"
-            >$0</strong
+          <span class="bill-lbl">Your bill</span><strong
+            class="bill gold"
+            data-t="b3">$0</strong
           >
         </div>
       </div>
@@ -358,22 +399,22 @@ const roadmap = [
 
     <section class="panel">
       <div class="panel-text">
-        <h2 class="h2 big">
+        <h2 class="h2 big" data-t="relH">
           Your users own the backend. Sounds limiting? <span class="liberating"
             >It's liberating.</span
           >
         </h2>
-        <p class="mut flat">
+        <p class="mut flat" data-t="relP">
           You give up the god-view of everyone's data. In return, a whole
           category of work stops being yours.
         </p>
       </div>
       <div class="relief">
         {
-          relief.map(([was, now]) => (
+          relief.map(([was, now], i) => (
             <div class="relief-row">
               <span class="mut struck">{was}</span>
-              <strong>{now}</strong>
+              <strong data-t={`r${i}`}>{now}</strong>
             </div>
           ))
         }
@@ -382,15 +423,15 @@ const roadmap = [
 
     <section class="split">
       <div class="split-text">
-        <h2 class="h2">
+        <h2 class="h2" data-t="sdkH">
           Firebase-style DX. <span class="bronze">Solid-style ownership.</span>
         </h2>
-        <p class="mut flat">
+        <p class="mut flat" data-t="sdkP">
           One SDK, a small fixed surface: no server code, no rules language.
           Small enough that you, or the AI you build with, get it right the
           first time.
         </p>
-        <div class="chips">
+        <div class="chips" data-t="chips">
           {
             chips.map(([c, label]) => (
               <span class="chip">
@@ -404,13 +445,15 @@ const roadmap = [
       </div>
       <div class="editor">
         <div class="mono tabs"><span>app.js</span></div>
-        <pre class="code" set:html={code} />
+        <pre class="code" data-t="code" set:html={code} />
       </div>
     </section>
 
     <section class="col">
       <div class="head-row">
-        <h2 class="h2 narrow">See whose database each move lands in.</h2>
+        <h2 class="h2 narrow" data-t="demH">
+          See whose database each move lands in.
+        </h2>
         <a href="/apps" class="go">All six apps →</a>
       </div>
       <div class="g300 grid">
@@ -438,7 +481,9 @@ const roadmap = [
               >Each player keeps their half of the game in their own database.
               The other side reads your shots, never your ships.</span
             >
-            <span class="mono flow">your half ⇄ their half: read only</span>
+            <span class="mono flow" data-t="f1"
+              >your half ⇄ their half: read only</span
+            >
           </div>
         </div>
         <div class="card demo">
@@ -463,7 +508,7 @@ const roadmap = [
               >A small Twitter. Every post sits in its author's own database,
               shared with everyone for reading.</span
             >
-            <span class="mono flow">author DB → anyone: read</span>
+            <span class="mono flow" data-t="f2">author DB → anyone: read</span>
           </div>
         </div>
         <div class="card demo">
@@ -490,7 +535,9 @@ const roadmap = [
               >Daily puzzles. Your progress is yours; level packs sell from the
               app's own database.</span
             >
-            <span class="mono flow">app DB → buyers: read after purchase</span>
+            <span class="mono flow" data-t="f3"
+              >app DB → buyers: read after purchase</span
+            >
           </div>
         </div>
       </div>
@@ -498,15 +545,19 @@ const roadmap = [
 
     <section id="catch" class="col">
       <div class="head-row">
-        <h2 class="h2 narrow">Fair questions. Straight answers.</h2>
+        <h2 class="h2 narrow" data-t="catchH">
+          Fair questions. Straight answers.
+        </h2>
         <a href="/faq" class="go">All questions and limits →</a>
       </div>
       <div class="g320 grid">
         {
-          questions.map(([q, a]) => (
+          questions.map(([q, a], i) => (
             <div class="card">
               <strong class="q">{q}</strong>
-              <span class="mut">{a}</span>
+              <span class="mut" data-t={`q${i + 1}`}>
+                {a}
+              </span>
             </div>
           ))
         }
@@ -515,21 +566,21 @@ const roadmap = [
 
     <section class="cta">
       <div class="cta-text">
-        <h2>Build something that deserves its users.</h2>
-        <span
+        <h2 data-t="ctaH">Build something that deserves its users.</h2>
+        <span data-t="ctaP"
           >Free to start. Your users pay for their own storage, so your app's
           success is never your bill.</span
         >
       </div>
       <div class="cta-actions">
-        <a href={start} class="cta-btn">Start building</a>
+        <a href={start} class="cta-btn" data-t="ctaB">Start building</a>
         <CopyCommand command="npm i @bzr/bazaar" tone="on-bronze" />
       </div>
     </section>
 
     <section class="col roadmap">
-      <h2 class="h2 narrow">What we're building next.</h2>
-      <div class="rm-cols">
+      <h2 class="h2 narrow" data-t="rmH">What we're building next.</h2>
+      <div class="rm-cols" data-t="rm">
         {
           roadmap.map((c) => (
             <div class={`rm-col ${c.tone}`}>
@@ -546,9 +597,238 @@ const roadmap = [
       </div>
     </section>
   </div>
+
+  <section class="tomb" hidden>
+    <div class="wrap">
+      <div class="stone">
+        <LogoTextSVG width="156px" />
+        <span class="stone-years"
+          ><span data-yo="0"></span>–<span data-yo="5"></span></span
+        >
+        <span class="stone-ep">It said "forever"<br />on the pricing page.</span
+        >
+      </div>
+      <div class="ground" aria-hidden="true"></div>
+      <div class="explain">
+        <div class="explain-text">
+          <h2 class="h2">Enshittification.</h2>
+          <p>
+            Cory Doctorow named it, and laid it out in <a
+              href="https://pluralistic.net/2023/01/21/potemkin-ai/"
+              >a 2023 essay</a
+            >. His point isn't that the people running platforms turn evil. It's
+            that nothing stops them: not competitors, not regulators, not their
+            own workers, and not users, who can't leave without losing what they
+            put in.
+          </p>
+          <p>
+            Software makes the squeeze cheap. Whoever holds the data can change
+            the deal for every user overnight, and leaving means starting from
+            zero. That's why this site locked the doors in <span data-yo="2"
+            ></span>, before it went after the builders.
+          </p>
+          <p>
+            The whole argument, and what to do about it, is his book: <a
+              href="https://craphound.com/enshittification/"
+              ><em>Enshittification</em></a
+            >.
+          </p>
+        </div>
+        <ol class="recap">
+          <li>
+            <span class="ry" data-yo="0"></span><span class="rs"
+              >Good to users</span
+            ><span class="rd"
+              >Each user's data in their own account. Free can stay free.</span
+            >
+          </li>
+          <li>
+            <span class="ry" data-yo="1"></span><span class="rs"
+              >Squeeze the users</span
+            ><span class="rd">Consent by default. 1,412 partners.</span>
+          </li>
+          <li>
+            <span class="ry" data-yo="2"></span><span class="rs"
+              >Lock the doors</span
+            ><span class="rd"
+              >Export moves to Enterprise. Bring your own backend and data
+              across apps leave the roadmap.</span
+            >
+          </li>
+          <li>
+            <span class="ry" data-yo="3"></span><span class="rs"
+              >Squeeze the builders</span
+            ><span class="rd">A bill per user. Users' data trains the AI.</span>
+          </li>
+          <li>
+            <span class="ry" data-yo="4"></span><span class="rs"
+              >Squeeze for shareholders</span
+            ><span class="rd"
+              >"The data is ours." Joins a family of brands.</span
+            >
+          </li>
+          <li>
+            <span class="ry" data-yo="5"></span><span class="rs">Die</span><span
+              class="rd">Everyone still inside goes down with it.</span
+            >
+          </li>
+        </ol>
+      </div>
+      <div class="answer">
+        <div class="answer-text">
+          <h2 class="h2">
+            What stops this isn't a promise. <span class="liberating"
+              >It's that you can leave.</span
+            >
+          </h2>
+          <p class="mut">
+            Bazaar is one company, and companies change. So the exits matter
+            more than our word, including the exit from Bazaar. What you can
+            check today, and what isn't built yet:
+          </p>
+          <div class="row">
+            <button type="button" class="btn" data-back>
+              Back to <span data-yo="0"></span>
+            </button>
+            <a href="/docs/start-here/self-hosting" class="btn2">Self-host it</a
+            >
+          </div>
+        </div>
+        <div class="exits">
+          <div class="exit">
+            <span class="st8 today">TODAY</span><span
+              ><strong>The app maker never holds the data.</strong>
+              <span class="mut">No user table to squeeze, sell or steal.</span
+              ></span
+            >
+          </div>
+          <div class="exit">
+            <span class="st8 today">TODAY</span><span
+              ><strong>Export anytime.</strong>
+              <span class="mut">Users can export everything as a file.</span
+              ></span
+            >
+          </div>
+          <div class="exit">
+            <span class="st8 today">TODAY</span><span
+              ><strong>Run the server yourself.</strong>
+              <span class="mut"
+                >Fair Source: FSL, Apache 2.0 after two years.</span
+              ></span
+            >
+          </div>
+          <div class="exit">
+            <span class="st8 dev">DEVELOPING</span><span
+              ><strong>Bring your own backend.</strong>
+              <span class="mut">On the roadmap, not shipped yet.</span></span
+            >
+          </div>
+          <div class="exit">
+            <span class="st8 mut">EXPLORING</span><span
+              ><strong>Moving data from one app to another.</strong>
+              <span class="mut">Not built yet.</span></span
+            >
+          </div>
+        </div>
+      </div>
+      <span class="dead-yr">© <span data-yo="5"></span></span>
+    </div>
+  </section>
+
+  <div class="egg-flash" role="status" aria-live="polite"></div>
 </BaseLayout>
 
 <script>
+  import { DRAIN, NOW, SHOWN, STAGES, STEP, texts } from "../egg/years";
+
+  // Years easter egg: each click on the footer's "© <year>" is a year later
+  const yr = document.querySelector<HTMLButtonElement>("button[data-yr]");
+  if (yr) {
+    const y0 = new Date().getFullYear();
+    const all = <T extends Element = HTMLElement>(sel: string) => [
+      ...document.querySelectorAll<T>(sel),
+    ];
+    const one = (sel: string) => document.querySelector<HTMLElement>(sel)!;
+    const header = one("body > header");
+    const banner = one(".egg-banner");
+    const cycle = one(".egg-cycle");
+    const cookie = one(".cookie");
+    const flash = one(".egg-flash");
+    header.before(banner);
+    header.append(cycle);
+    for (const el of all("[data-yo]"))
+      el.textContent = String(y0 + Number(el.dataset.yo));
+
+    const nodes = new Map<string, HTMLElement[]>();
+    for (const el of all("[data-t]")) {
+      const k = el.dataset.t!;
+      nodes.set(k, [...(nodes.get(k) ?? []), el]);
+    }
+    const T = texts(y0, one("[data-t=code]").innerHTML);
+    for (const [k, vals] of Object.entries(T))
+      vals[0] ??= nodes.get(k)?.[0].innerHTML ?? "";
+    const valueAt = (vals: (string | null)[], i: number) => {
+      for (let j = Math.min(i, vals.length - 1); j >= 0; j--)
+        if (vals[j] != null) return vals[j]!;
+      return "";
+    };
+
+    // The warm colors fade to grey, a bit more each year
+    const BASE: Record<string, string> = {
+      "--bronze": "#db9a59",
+      "--gold": "#eabf7d",
+      "--bronze-dim": "#6b5236",
+      "--green": "#6cb68a",
+    };
+    const drain = (hex: string, t: number) => {
+      const n = parseInt(hex.slice(1), 16);
+      const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255];
+      const l = 0.299 * r + 0.587 * g + 0.114 * b;
+      const m = (v: number) => Math.round(v + (l - v) * t);
+      return `rgb(${m(r)}, ${m(g)}, ${m(b)})`;
+    };
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let year = 0;
+    let flashTimer: ReturnType<typeof setTimeout>;
+
+    const apply = (i: number) => {
+      year = i;
+      const body = document.body;
+      body.classList.remove(...[1, 2, 3, 4, 5].map((n) => `egg-${n}`));
+      body.classList.toggle("egg-rot", i > 0 && i < 5);
+      if (i > 0) body.classList.add(`egg-${i}`);
+      for (const [k, hex] of Object.entries(BASE))
+        if (i === 0) body.style.removeProperty(k);
+        else body.style.setProperty(k, drain(hex, DRAIN[Math.min(i, 4)]));
+      cycle.hidden = !(i > 0 && i < 5);
+      one(".cycle-now").textContent = NOW[i] ?? "";
+      all(".steps li").forEach((li, n) => {
+        li.className = n < STEP[i] ? "done" : n === STEP[i] ? "now" : "";
+      });
+      one(".tomb").hidden = i < 5;
+      if (i < 5) {
+        for (const [k, vals] of Object.entries(T))
+          for (const el of nodes.get(k) ?? []) el.innerHTML = valueAt(vals, i);
+        for (const [k, shown] of Object.entries(SHOWN))
+          for (const el of nodes.get(k) ?? []) el.hidden = !shown[i];
+        yr.textContent = `© ${y0 + i}`;
+        if (i > 0) cookie.hidden = false;
+      }
+      flash.innerHTML = `<b>${y0 + i}</b> · ${STAGES[i]}`;
+      flash.classList.add("on");
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => flash.classList.remove("on"), 2200);
+      scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+    };
+
+    yr.addEventListener("click", () => apply(Math.min(year + 1, 5)));
+    for (const el of all("[data-back]"))
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        apply(0);
+      });
+  }
+
   const lights = [...document.querySelectorAll<HTMLElement>("[data-light]")];
   for (const light of lights) {
     light.addEventListener("click", () => {
@@ -571,7 +851,7 @@ const roadmap = [
     font-size: clamp(34px, 4.4vw, 48px);
     line-height: 1.04;
   }
-  .bronze {
+  :global(.bronze) {
     color: var(--bronze);
   }
   .flat {
@@ -752,12 +1032,12 @@ const roadmap = [
     align-items: center;
     font-size: 12px;
   }
-  .legend > span {
+  .legend > :global(span) {
     display: inline-flex;
     align-items: center;
     gap: 6px;
   }
-  .save {
+  :global(.save) {
     width: 9px;
     height: 5px;
     border-radius: 3px;
@@ -1022,7 +1302,7 @@ const roadmap = [
     font-size: clamp(36px, 4.6vw, 52px);
     line-height: 1;
   }
-  .liberating {
+  :global(.liberating) {
     color: var(--gold);
     font-style: italic;
   }
@@ -1043,7 +1323,7 @@ const roadmap = [
     border-bottom: 0;
   }
   .relief-row strong {
-    color: #6cb68a;
+    color: var(--green);
     white-space: nowrap;
   }
   .struck {
@@ -1058,7 +1338,7 @@ const roadmap = [
     gap: 8px;
     font-size: 14px;
   }
-  .chip {
+  :global(.chip) {
     display: inline-flex;
     align-items: center;
     gap: 7px;
@@ -1213,7 +1493,7 @@ const roadmap = [
     grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
     gap: 14px;
   }
-  .rm-col {
+  .rm-cols :global(.rm-col) {
     background: var(--bg-2);
     border: 1px solid var(--line);
     border-radius: 10px;
@@ -1222,29 +1502,29 @@ const roadmap = [
     flex-direction: column;
     gap: 18px;
   }
-  .rm-col.explore {
+  .rm-cols :global(.rm-col.explore) {
     background: transparent;
     border-style: dashed;
   }
-  .rm-col.dev .eb {
+  .rm-cols :global(.rm-col.dev .eb) {
     color: var(--gold);
   }
-  .rm-col.test .eb {
-    color: #6cb68a;
+  .rm-cols :global(.rm-col.test .eb) {
+    color: var(--green);
   }
-  .rm-col.explore .eb {
+  .rm-cols :global(.rm-col.explore .eb) {
     color: var(--muted);
   }
-  .rm-item {
+  .rm-cols :global(.rm-item) {
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
-  .rm-item strong {
+  .rm-cols :global(.rm-item strong) {
     color: var(--fg-strong);
     font-size: 17px;
   }
-  .rm-item .mut {
+  .rm-cols :global(.rm-item .mut) {
     font-size: 15px;
     line-height: 1.5;
   }
