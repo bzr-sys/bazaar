@@ -44,6 +44,7 @@ export const collectionsCreate = createHandler<CollectionsCreatePayload>(
     permissionType: "insert",
     permissionTarget: metaDbTarget,
     checkReservedName: (v) => v.collectionName,
+    checkStorageQuota: true,
   },
   async ({ value, db, callback }) => {
     const { collectionName } = value;
