@@ -791,7 +791,11 @@ const roadmap = [
     let year = 0;
     let flashTimer: ReturnType<typeof setTimeout>;
 
+    // The cookie note as it was before the first click, restored on the way back
+    let cookieWas = cookie.hidden;
+
     const apply = (i: number) => {
+      if (year === 0 && i > 0) cookieWas = cookie.hidden;
       year = i;
       const body = document.body;
       body.classList.remove(...[1, 2, 3, 4, 5].map((n) => `egg-${n}`));
@@ -812,7 +816,7 @@ const roadmap = [
         for (const [k, shown] of Object.entries(SHOWN))
           for (const el of nodes.get(k) ?? []) el.hidden = !shown[i];
         yr.textContent = `© ${y0 + i}`;
-        if (i > 0) cookie.hidden = false;
+        cookie.hidden = i > 0 ? false : cookieWas;
       }
       flash.innerHTML = `<b>${y0 + i}</b> · ${STAGES[i]}`;
       flash.classList.add("on");
