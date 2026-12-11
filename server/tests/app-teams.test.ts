@@ -18,9 +18,9 @@ import {
 import { createContext } from "../api/common.ts";
 import { teamsList } from "../api/teams.ts";
 import { organizationsList } from "../api/organizations.ts";
-import { permissionsCreate } from "../api/permissions.ts";
-import { collectionInsertOne } from "../api/collection.ts";
-import { collectionsCreate } from "../api/collections.ts";
+import { permissionsCreate, permissionsList } from "../api/permissions.ts";
+import { collectionGetAll, collectionInsertOne } from "../api/collection.ts";
+import { collectionsCreate, collectionsList } from "../api/collections.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type { TeamRecord } from "../types/db-records.ts";
@@ -94,6 +94,15 @@ for (const t of getDbCases()) {
 
     async function openAppDb(userId: string) {
       return emit(createContext(config), { userId, appId }, { ownerId: appId });
+    }
+
+    /** The dev's first write to the app DB, which creates it */
+    async function writeAppDb() {
+      const reply = await emit(collectionsCreate(config), dev(), {
+        ownerId: appId,
+        collectionName: "levels",
+      });
+      expect(reply.error).toBeUndefined();
     }
 
     beforeEach(async () => {
@@ -292,6 +301,9 @@ for (const t of getDbCases()) {
             admins: [devId],
           });
           expect((await openAppDb(devId)).error).toBeUndefined();
+          // A context creates no DB: its first write does
+          expect((await list(devId)).body).toMatchObject({ exists: false });
+          await writeAppDb();
           const opened = await list(devId);
           expect(opened.body).toMatchObject({ exists: true });
           expect(
@@ -444,15 +456,55 @@ for (const t of getDbCases()) {
         const before = await openAppDb(playerId);
         expect(before.error).toBeDefined();
 
-        const created = await openAppDb(devId);
-        expect(created.error).toBeUndefined();
+        const opened = await openAppDb(devId);
+        expect(opened.error).toBeUndefined();
         const perms = unwrap(
           await ctx().dbs.stores.teams.getById(appId),
         ) as TeamRecord;
         expect(perms.kind).toBe("app");
+        expect((await openAppDb(playerId)).error).toBeDefined();
 
+        await writeAppDb();
         const after = await openAppDb(playerId);
         expect(after.error).toBeUndefined();
+      });
+
+      test("a context and reads create no DB; the first write does", async () => {
+        const appDb = getDbName(appId, appId);
+        const ownDb = getDbName(devId, appId);
+        const dbs = () => ctx().dbs.appData.list();
+
+        expect((await openAppDb(devId)).error).toBeUndefined();
+        const own = await emit(createContext(config), dev(), {
+          ownerId: devId,
+        });
+        expect(own.error).toBeUndefined();
+        // Reads find what a new DB holds: the default grants, no collections
+        const grants = await emit(permissionsList(config), dev(), {
+          ownerId: appId,
+        });
+        expect(grants.data).toHaveLength(7);
+        const listed = await emit(collectionsList(config), dev(), {
+          ownerId: appId,
+        });
+        expect(listed.data).toEqual([]);
+        const notes = await emit(collectionGetAll(config), dev(), {
+          collectionName: "notes",
+        });
+        expect(notes.error?.type).toBe(ErrorTypes.CollectionDoesNotExist);
+        expect(await dbs()).not.toContain(appDb);
+        expect(await dbs()).not.toContain(ownDb);
+
+        await writeAppDb();
+        const created = await emit(collectionsCreate(config), dev(), {
+          collectionName: "notes",
+        });
+        expect(created.error).toBeUndefined();
+        expect(await dbs()).toEqual(expect.arrayContaining([appDb, ownDb]));
+        const stored = await emit(permissionsList(config), dev(), {
+          ownerId: appId,
+        });
+        expect(stored.data).toHaveLength(7);
       });
 
       test("an app from before app teams gets its team on first open", async () => {
@@ -467,6 +519,7 @@ for (const t of getDbCases()) {
           admins: [devId],
         });
         expect((await openAppDb(devId)).error).toBeUndefined();
+        await writeAppDb();
         expect((await openAppDb(playerId)).error).toBeUndefined();
       });
 

@@ -51,7 +51,11 @@ export const blocks: Record<string, () => string> = {
       "Access to an app DB (`perm-spec`). Owner: as the caller sees it (`none`/`empty`: no `ownerId`); grants: those that apply (next table).",
       "",
       table(perm.accessDims, perm.accessRules, (t) =>
-        "ok" in t ? `${t.ok} access` : refusal(t),
+        "ok" in t
+          ? `${t.ok} access`
+          : "asNew" in t
+            ? "as a new DB"
+            : refusal(t),
       ),
     ].join("\n"),
   "perm-grants": () =>

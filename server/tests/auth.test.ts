@@ -4,7 +4,6 @@ import { authenticate, authenticateSocket } from "../middleware/auth.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { collectionNames } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
-import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import { jwtPrivateKey } from "./helpers/test-keys.ts";
 import { useTestContext } from "./helpers/context.ts";
@@ -293,9 +292,8 @@ describe("authenticateSocket", () => {
     }),
   });
 
-  // Mock stores and app data. Every user has a finished profile unless listed.
+  // Mock stores. Every user has a finished profile unless listed.
   const createMockDeps = (
-    shouldSucceed = true,
     users: Record<string, Record<string, unknown> | null> = {},
   ) => ({
     stores: {
@@ -313,24 +311,7 @@ describe("authenticateSocket", () => {
         })),
       },
     },
-    appData: {
-      acquire: vi.fn().mockImplementation(async () => {
-        if (!shouldSucceed) {
-          return {
-            success: false,
-            error: {
-              type: ErrorTypes.Unspecified,
-              message: "CollectionDB acquire failed",
-            },
-          };
-        }
-        return { success: true, value: {} }; // mock AppDb
-      }),
-    },
   });
-
-  // Mock getDbName
-  const mockGetDbName = (userId: string, appId: string) => `${userId}_${appId}`;
 
   // Mock socket object
   const createMockSocket = (token) => ({
@@ -356,8 +337,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
@@ -373,8 +352,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
@@ -390,8 +367,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
@@ -412,8 +387,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server as never,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0].data).toEqual({
@@ -432,8 +405,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       createMockOAuth2Server(true) as never,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0]).toMatchObject({
@@ -449,34 +420,9 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       createMockOAuth2Server(false),
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0].data).toBeUndefined();
-  });
-
-  it("calls appData.acquire for valid token", async () => {
-    const oauth2Server = createMockOAuth2Server(true, {
-      userId: "user-123",
-      appId: "app-456",
-    });
-    const mockDeps = createMockDeps();
-    const socket = createMockSocket("valid-token");
-    const next = vi.fn();
-
-    await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
-    )(socket, next);
-
-    expect(mockDeps.appData.acquire).toHaveBeenCalledWith(
-      "user-123_app-456",
-      "mock-socket-id",
-      { createFor: "user-123" },
-    );
   });
 
   it("sets socket.userId, appId, scope, accessTokenExpiresAt for valid token", async () => {
@@ -494,8 +440,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(socket.userId).toBe("user-123");
@@ -513,8 +457,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(socket.changefeeds).toEqual({});
@@ -529,8 +471,6 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith();
@@ -550,54 +490,14 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(socket, next);
 
     expect(socket.scope).toEqual(["read"]);
   });
 
-  it("returns error when appData.acquire fails", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
-    const mockDeps = createMockDeps(false);
-    const socket = createMockSocket("valid-token");
-    const next = vi.fn();
-
-    await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
-    )(socket, next);
-
-    expect(next).toHaveBeenCalledWith(expect.any(Error));
-    expect(next.mock.calls[0][0].message).toBe("CollectionDB acquire failed");
-  });
-
-  it("connects without an own DB this server doesn't keep", async () => {
-    const mockDeps = createMockDeps();
-    mockDeps.appData.acquire.mockResolvedValue({
-      success: false,
-      error: {
-        type: ErrorTypes.DatabaseDoesNotExist,
-        message: "Kept elsewhere",
-      },
-    });
-    const next = vi.fn();
-
-    await authenticateSocket(
-      createMockOAuth2Server(true) as never,
-      mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
-    )(createMockSocket("valid-token"), next);
-
-    expect(next).toHaveBeenCalledWith();
-  });
-
-  it("refuses an incomplete profile before acquiring a database", async () => {
+  it("refuses an incomplete profile", async () => {
     const oauth2Server = createMockOAuth2Server(true, { userId: "user-new" });
-    const mockDeps = createMockDeps(true, {
+    const mockDeps = createMockDeps({
       "user-new": { id: "user-new", name: "No Handle" },
     });
     const next = vi.fn();
@@ -605,29 +505,23 @@ describe("authenticateSocket", () => {
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(createMockSocket("valid-token"), next);
 
     expect(next.mock.calls[0][0].data).toEqual({
       type: ErrorTypes.ProfileIncomplete,
     });
-    expect(mockDeps.appData.acquire).not.toHaveBeenCalled();
   });
 
   it("refuses a token whose user no longer exists", async () => {
     const oauth2Server = createMockOAuth2Server(true, { userId: "user-gone" });
-    const mockDeps = createMockDeps(true, { "user-gone": null });
+    const mockDeps = createMockDeps({ "user-gone": null });
     const next = vi.fn();
 
     await authenticateSocket(
       oauth2Server,
       mockDeps.stores as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
     )(createMockSocket("valid-token"), next);
 
     expect(next.mock.calls[0][0].message).toBe("User does not exist");
-    expect(mockDeps.appData.acquire).not.toHaveBeenCalled();
   });
 });

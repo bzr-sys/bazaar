@@ -162,11 +162,12 @@ All data access requires an initialized database context via `v1:createContext`.
 | Event | Description |
 |---|---|
 | `v1:createContext` | Initialize a database context for an owner |
-| `v1:releaseContext` | Let go of an owner's DB this socket holds: it closes once no socket holds it, and opens again on the next call. The caller's own DB stays held. No permission: it only drops this socket's hold |
+| `v1:releaseContext` | Let go of an owner's DB this socket holds: it closes once no socket holds it, and opens again on the next call. The caller's own DB stays held once used. No permission: it only drops this socket's hold |
 
 #### Constraints
 
 - User CANNOT create a context if the target DB does not exist and they are not a team member
+- **A DB is created by its first insert or update, never by a context, a connection or a read.** Until then, its owner and its team's people read it as a new DB (`perm-spec` → `asNew`): the reserved collections, the default grants. The creating write passes the permission and storage checks first, so a refused write leaves no DB. A subscription to a reserved collection also creates it, so it sees the writes that follow
 - The app DB is `{appId}_{appId}`, owned by the app's team (ID = app ID, `kind: "app"`). `createContext` with `ownerId` = the app ID creates the app team on first use; only its admins (the app's user, or its org's admins) can create the DB
 - User CANNOT open another app's team as a context (`TeamDoesNotExist`)
 - `createContext` is not a security boundary — it only provides a URI handle. All actual data access is enforced by `appData.openFor` on every CRUD operation.
@@ -445,9 +446,10 @@ Access to an app DB (`perm-spec`). Owner: as the caller sees it (`none`/`empty`:
 
 | Rule | owner | db | target | grants | Outcome |
 | --- | --- | --- | --- | --- | --- |
-| Your own DB (no owner, or your ID): full access; created on first use | none, empty, self | any | any | any | full access |
+| Your own DB (no owner, or your ID): full access; created on the first insert or update | none, empty, self | any | any | any | full access |
+| A DB of a team you're in that doesn't exist answers as a new one: the reserved collections only, with the default grants (`getDefaultPermissions`). The first insert or update it lets through creates it | myTeam, myOrg, adminTeam, adminOrg | missing | any | any | as a new DB |
 | An owner that isn't a user, team or org is refused | unknown | any | any | any | `TeamDoesNotExist`: No user/team with this ID exists |
-| Another's DB that doesn't exist is refused; only its owner creates it | user, team, myTeam, org, myOrg, adminTeam, adminOrg, app | missing | any | any | `DatabaseDoesNotExist`: Database `{db}` does not exist |
+| Another's DB that doesn't exist is refused unless you're in its team | user, team, org, app | missing | any | any | `DatabaseDoesNotExist`: Database `{db}` does not exist |
 | A collection that doesn't exist is refused. Names starting `_` count as there; tables are checked where they're used | user, team, myTeam, org, myOrg, adminTeam, adminOrg, app | exists | missingCollection | any | `CollectionDoesNotExist`: Collection {name} does not exist |
 | In another's DB, being in its team grants nothing by itself: without a grant that applies, no access | user, team, myTeam, org, myOrg, adminTeam, adminOrg, app | exists | collection, meta, reserved, table | none | `NoPermission`: No ({type}) permissions set for this user and this {kind} ({name}) |
 | A grant whose filter isn't valid grants nothing; if no other applies, the refusal names it | user, team, myTeam, org, myOrg, adminTeam, adminOrg, app | exists | collection, meta, reserved, table | invalid | `NoPermission`: Permission {permission} has an invalid {why} |

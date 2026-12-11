@@ -64,6 +64,15 @@ export const ownerIds: Record<
   app: "app1",
   unknown: "nobody",
 };
+/** The grantee the default grants name for an owner: its team */
+const defaultGrantee: Partial<
+  Record<(typeof accessDims.owner)[number], Grant["grantee"]>
+> = {
+  myTeam: "teamMember",
+  adminTeam: "teamAdmin",
+  myOrg: "orgMember",
+  adminOrg: "orgAdmin",
+};
 /** DBs exist in app1 (`exists`), none of another's in app2 */
 export const appIds = { exists: "app1", missing: "app2" } as const;
 
@@ -219,6 +228,38 @@ export function expected(req: Request, grants: Grant[]): Expected {
           : "none",
   };
   const then: Access = decide(accessRules, c).then;
+  if ("asNew" in then) {
+    // Only the reserved collections, and only the default grants (filter
+    // `{}`): of these targets, they grant the owner's team reading
+    // `_meta_db`, and its admins everything there
+    const name = targets[req.target].collectionName;
+    if (name != null && collections.includes(name)) {
+      const { then } = accessRules.find((r) => r.id === "noCollection")!;
+      const { error, message } = then as { error: string; message: string };
+      return { error, messages: [message.replace("<name>", name)] };
+    }
+    const team = defaultGrantee[req.owner]!;
+    const defaults: Grant[] =
+      req.target === "meta"
+        ? [
+            {
+              id: "d1",
+              grantee: team,
+              target: "same",
+              types: ["read"],
+              filter: "all",
+            },
+            {
+              id: "d2",
+              grantee: "admins",
+              target: "same",
+              types: [...types],
+              filter: "all",
+            },
+          ]
+        : [];
+    return expected({ ...req, db: "exists" }, defaults);
+  }
   if ("ok" in then) {
     if (then.ok === "full") return { ok: "full" };
     const app = appIds[req.db];

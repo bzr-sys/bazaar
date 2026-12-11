@@ -2,7 +2,6 @@ import { ErrorTypes } from "../errors/api.ts";
 import { createPublicKey } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { Request, Response } from "@node-oauth/oauth2-server";
-import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type {
   ServerConfig,
@@ -133,8 +132,6 @@ function serverSocketError(message: string) {
 export const authenticateSocket = (
   oauth2Server: OAuth2Server,
   stores: BazaarStores,
-  appData: AppData,
-  getDbName: (userId: string, appId: string) => string,
 ) => {
   return async (socket: Socket, next: (err?: Error) => void) => {
     const token = (socket.handshake.auth as Record<string, string>).token;
@@ -167,19 +164,6 @@ export const authenticateSocket = (
     if (status instanceof Error) return next(serverSocketError(status.message));
     if (status === "missing") return next(new Error("User does not exist"));
     if (status === "incomplete") return next(profileIncompleteSocketError());
-
-    // Acquire user's own app CollectionDB (auto-creates if owner). One this
-    // server doesn't keep isn't needed to connect for others' DBs.
-    const dbName = getDbName(session.user.id, session.client.id);
-    const acqResult = await appData.acquire(dbName, socket.id, {
-      createFor: session.user.id,
-    });
-    if (
-      !acqResult.success &&
-      acqResult.error.type !== ErrorTypes.DatabaseDoesNotExist
-    ) {
-      return next(serverSocketError(acqResult.error.message));
-    }
 
     // Provide necessary info for API
     const s = socket as BazaarSocket;

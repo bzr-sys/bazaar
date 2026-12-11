@@ -115,6 +115,7 @@ async function checkAndOpenAppDb<
   socket: BazaarSocket,
   payload: unknown,
   callback: ApiCallback,
+  subscribes = false,
 ): Promise<OpenedAppDb<T> | null> {
   const { stores } = config;
 
@@ -157,7 +158,7 @@ async function checkAndOpenAppDb<
     callback({ error: result.error });
     return null;
   }
-  const appDb = result.value;
+  let appDb = result.value;
 
   // 4. Storage quota check, after the permission check: refused writes
   // must not fill the owner's count
@@ -188,6 +189,28 @@ async function checkAndOpenAppDb<
       callback({ error: blobResult.error });
       return null;
     }
+  }
+
+  // 5. A DB not created yet answers reads with a blank. Writes create it,
+  // past the quota check, so a refused write leaves no DB. So do
+  // subscriptions to a reserved collection: one on the blank would miss the
+  // writes that follow
+  if (
+    appDb.blank === true &&
+    (options.permissionType === "insert" ||
+      options.permissionType === "update" ||
+      (subscribes && reservedCollectionName(target.collectionName ?? "")))
+  ) {
+    const created = await config.appData.openFor({
+      ...request,
+      create: true,
+      caller: { type: "socket", socketId: socket.id },
+    });
+    if (!created.success) {
+      callback({ error: created.error });
+      return null;
+    }
+    appDb = created.value;
   }
 
   appDb.resolveTokens(value.filter);
@@ -393,6 +416,7 @@ export function createSubscriptionHandler<T extends { ownerId?: string }>(
         this,
         payload,
         callback,
+        true,
       );
       if (!opened) return;
 
@@ -427,6 +451,7 @@ export function createTableSubscriptionHandler<T extends { ownerId?: string }>(
         this,
         payload,
         callback,
+        true,
       );
       if (!opened) return;
 

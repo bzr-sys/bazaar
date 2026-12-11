@@ -172,13 +172,10 @@ export const createContext = function (config: ServerConfig) {
       return;
     }
 
+    // The team's own people may use its DB. Created on its first write, not
+    // here: an app that only reads leaves no empty DB behind
     const dbName = getDbName(ownerId, appId);
     if (team.admins.includes(userId) || team.members.includes(userId)) {
-      const created = await appData.open(dbName, { createFor: ownerId });
-      if (!created.success) {
-        callback({ error: created.error });
-        return;
-      }
       callback({ message: `Context initialized` });
       return;
     }
