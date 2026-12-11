@@ -43,8 +43,8 @@
   try {
     seen = localStorage.getItem(KEY) === "1";
   } catch {}
-  if (note && !seen) {
-    note.hidden = false;
+  if (note) {
+    note.hidden = seen;
     note.querySelector("button")?.addEventListener("click", () => {
       note.hidden = true;
       try {
