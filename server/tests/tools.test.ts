@@ -429,7 +429,29 @@ for (const { factory, name } of getDbCases()) {
           revocation_endpoint: `${issuer}/api/v1/tools/revoke`,
           code_challenge_methods_supported: ["S256"],
           scopes_supported: ["apps:read", "apps:write"],
+          authorization_response_iss_parameter_supported: true,
         });
+      });
+
+      it("names itself in each consent answer (RFC 9207 iss)", async () => {
+        // One host for both (each supertest request gets its own port)
+        const host = "bazaar.test";
+        const meta = await request(httpServer)
+          .get("/.well-known/oauth-authorization-server")
+          .set("Host", host);
+        expect(meta.body.issuer).toBe(`http://${host}`);
+        const jwt = await login("tooliss@example.com");
+        const answer = async (extra: Record<string, unknown>) => {
+          const res = await authorize(jwt, extra).set("Host", host);
+          return new URL(res.body.redirectURL as string).searchParams;
+        };
+        const { challenge } = pkce();
+        const allowed = await answer({ code_challenge: challenge });
+        expect(allowed.get("code")).not.toBeNull();
+        expect(allowed.get("iss")).toBe(meta.body.issuer);
+        const denied = await answer({ deny: true });
+        expect(denied.get("error")).toBe("access_denied");
+        expect(denied.get("iss")).toBe(meta.body.issuer);
       });
     });
   });

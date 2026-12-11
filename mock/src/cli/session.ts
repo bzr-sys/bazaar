@@ -1,7 +1,9 @@
 /**
  * The CLI's login to a Bazaar server: OAuth 2.1 with the dashboard's consent
  * page (loopback redirect + PKCE, RFC 8252), tokens kept per server URL in a
- * file only the user can read, refreshed when they run out.
+ * file only the user can read, refreshed when they run out. The server that
+ * answers the consent (RFC 9207 `iss`) may be another than the one asked,
+ * e.g. where the account lives: the CLI then talks to that one.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -31,6 +33,8 @@ export class CliError extends Error {
 }
 
 export interface Tokens {
+  /** The server that issued them, which the CLI calls */
+  issuer: string;
   accessToken: string;
   refreshToken: string;
   /** ms since epoch */
@@ -121,6 +125,7 @@ async function tokenRequest(
   meta: Metadata,
   form: Record<string, string>,
 ): Promise<Tokens> {
+  const issuer = meta.issuer.replace(/\/+$/, "");
   const res = await fetch(meta.token_endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -134,6 +139,7 @@ async function tokenRequest(
     );
   }
   return {
+    issuer,
     accessToken: body.access_token,
     refreshToken: body.refresh_token as string,
     expiresAt: Date.now() + Number(body.expires_in) * 1000,
@@ -157,13 +163,14 @@ function openBrowser(url: string): void {
 }
 
 /** Waits for the browser to come back to the loopback redirect with a code */
-function receiveCode(
-  state: string,
-): Promise<{ redirectUri: string; code: Promise<string> }> {
+function receiveCode(state: string): Promise<{
+  redirectUri: string;
+  code: Promise<{ code: string; iss: string | null }>;
+}> {
   return new Promise((ready, fail) => {
-    let answer!: (code: string) => void;
+    let answer!: (got: { code: string; iss: string | null }) => void;
     let refuse!: (e: Error) => void;
-    const code = new Promise<string>((a, r) => {
+    const code = new Promise<{ code: string; iss: string | null }>((a, r) => {
       answer = a;
       refuse = r;
     });
@@ -190,7 +197,7 @@ function receiveCode(
         refuse(new CliError(`Login refused (${error ?? "no code"})`, 4));
       } else {
         page("Connected. You can close this tab and go back to the terminal.");
-        answer(got);
+        answer({ code: got, iss: url.searchParams.get("iss") });
       }
       done();
     });
@@ -236,9 +243,18 @@ export async function login(
   }
   opts.print(`Open this page to connect the CLI to your account:\n${url.href}`);
   if (opts.browser) openBrowser(url.href);
-  const tokens = await tokenRequest(meta, {
+  const got = await code;
+  // Swap the code where it was issued (the state proves it's our login)
+  let issuer = meta;
+  if (got.iss != null && got.iss !== meta.issuer) {
+    issuer = await metadata(got.iss);
+    if (issuer.issuer !== got.iss) {
+      throw new CliError(`Login answered by an unknown server: ${got.iss}`, 4);
+    }
+  }
+  const tokens = await tokenRequest(issuer, {
     grant_type: "authorization_code",
-    code: await code,
+    code: got.code,
     redirect_uri: redirectUri,
     code_verifier: verifier,
   });
@@ -250,7 +266,7 @@ export async function logout(server: string): Promise<boolean> {
   const tokens = (await readAll())[server];
   if (tokens == null) return false;
   try {
-    const meta = await metadata(server);
+    const meta = await metadata(tokens.issuer);
     await fetch(meta.revocation_endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -273,7 +289,7 @@ const notLoggedIn = (server: string) =>
 
 async function refresh(server: string, tokens: Tokens): Promise<Tokens> {
   try {
-    const next = await tokenRequest(await metadata(server), {
+    const next = await tokenRequest(await metadata(tokens.issuer), {
       grant_type: "refresh_token",
       refresh_token: tokens.refreshToken,
     });
@@ -301,7 +317,7 @@ export async function api<T>(
     tokens = await refresh(server, tokens);
   }
   const call = (t: Tokens) =>
-    fetch(`${server}/api/v1${path}`, {
+    fetch(`${t.issuer}/api/v1${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${t.accessToken}`,

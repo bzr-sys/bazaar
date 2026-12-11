@@ -107,7 +107,7 @@ REST API only. No Socket.IO endpoints.
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-authorization-server` (root, not `/api/v1`) | None | RFC 8414 metadata: the dashboard's `/connect` page is the authorization endpoint |
 | `GET` | `/tools/clients/:clientId?redirect_uri=` | None | The client's name, if it may receive codes at `redirect_uri` (the consent page asks) |
-| `POST` | `/tools/authorize` | JWT | The consent page's answer: a pending grant and `{ redirectURL }` with `code` and `state`, or `error=access_denied` with `deny: true` |
+| `POST` | `/tools/authorize` | JWT | The consent page's answer: a pending grant and `{ redirectURL }` with `code`, `state` and `iss` (this server, RFC 9207), or `error=access_denied` with `deny: true` |
 | `POST` | `/tools/token` | None (code + PKCE verifier, or refresh token) | `authorization_code` and `refresh_token` grants; RFC 6749 answers and errors |
 | `POST` | `/tools/revoke` | None (the token) | RFC 7009: ends the grant of an access or refresh token; always 200 |
 | `GET` | `/tools/grants` | JWT | The user's grants in use (no hashes) |

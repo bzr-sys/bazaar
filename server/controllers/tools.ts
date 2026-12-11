@@ -65,6 +65,9 @@ export const authorizeTool = createRestHandler(
     const redirect = new URL(body.redirect_uri as string);
     const state = str(body.state);
     if (state != null) redirect.searchParams.set("state", state);
+    // Who answered (RFC 9207): the client swaps the code and calls there
+    const url = serverUrl(config, req);
+    redirect.searchParams.set("iss", url);
     const back = (params: Record<string, string>) => {
       for (const [k, v] of Object.entries(params)) {
         redirect.searchParams.set(k, v);
@@ -100,7 +103,6 @@ export const authorizeTool = createRestHandler(
       });
       return;
     }
-    const url = serverUrl(config, req);
     const resource = str(body.resource);
     if (resource != null && resource.replace(/\/+$/, "") !== url) {
       back({ error: "invalid_target", error_description: `Not ${url}` });
@@ -366,6 +368,7 @@ export const toolAuthServerMetadata =
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
       revocation_endpoint_auth_methods_supported: ["none"],
+      authorization_response_iss_parameter_supported: true,
       scopes_supported: toolScopes,
     });
   };
