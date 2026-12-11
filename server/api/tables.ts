@@ -99,6 +99,7 @@ export const tablesCreate = createTableHandler<TablesCreatePayload>(
     permissionType: "insert",
     permissionTarget: metaDbTarget,
     checkReservedName: (v) => v.tableName,
+    checkStorageQuota: true,
   },
   async ({ value, tableDb, callback }) => {
     const columns = value.columns as ColumnDef[];
