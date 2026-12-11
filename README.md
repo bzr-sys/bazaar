@@ -20,7 +20,7 @@ pnpm workspaces + Turbo.
 | `types/`          | `@bzr/bazaar-types`          | Types shared by SDK and server. Published, Apache 2.0                            |
 | `brand/`          | `@bzr/brand`                 | Logos, icons, design files, shared Tailwind/DaisyUI styling                      |
 | `website/`        | `@bzr/website`               | Marketing site and docs (Astro + Starlight, docs in `website/src/content/docs/`) |
-| `mock/`           | `@bzr/bazaar-mock`           | Mock server for developing apps locally (`npx bzr`). Published                   |
+| `mock/`           | `@bzr/bazaar-mock`           | `bzr`: mock server for developing apps locally (`npx bzr`), and the CLI for a real Bazaar (`bzr login`, `bzr apps`). Published                   |
 
 `docs/adr/` holds architecture decision records.
 

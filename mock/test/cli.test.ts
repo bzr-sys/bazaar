@@ -1,0 +1,201 @@
+/**
+ * `bzr` against a running Bazaar (the mock): login through the consent page
+ * (the test answers it, as the dashboard would), then apps, then logout.
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const server = "http://localhost:3405";
+/** Another server, where the account lives and that answers the login */
+const home = "http://localhost:3406";
+const cwd = fileURLToPath(new URL("..", import.meta.url));
+const configHome = mkdtempSync(join(tmpdir(), "bzr-cli-"));
+const mocks: ChildProcess[] = [];
+const jwts: Record<string, string> = {};
+
+/** Starts a mock at `url` and logs the test user in there */
+async function start(url: string) {
+  const port = new URL(url).port;
+  mocks.push(
+    spawn(process.execPath, ["src/mock.ts", "mock", "-p", port], {
+      cwd,
+      stdio: "ignore",
+    }),
+  );
+  for (let i = 0; i < 100; i++) {
+    const up = await fetch(`${url}/health`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (up) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const dev = await fetch(`${url}/api/v1/auth/dev-login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      email: "cli@example.com",
+      handle: "clitester",
+      name: "Cli Tester",
+    }),
+  });
+  jwts[url] = ((await dev.json()) as { token: string }).token;
+}
+
+beforeAll(() => Promise.all([start(server), start(home)]), 15_000);
+
+afterAll(() => {
+  for (const m of mocks) m.kill();
+  rmSync(configHome, { recursive: true, force: true });
+});
+
+/** Runs `bzr args`; `onStderr` sees each chunk while it runs */
+function bzr(
+  args: string[],
+  onStderr?: (text: string) => void,
+): Promise<{ code: number; out: string; err: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, ["src/mock.ts", ...args], {
+      cwd,
+      env: { ...process.env, XDG_CONFIG_HOME: configHome, BAZAAR_URL: "" },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    child.stderr.on("data", (d: Buffer) => {
+      err += d.toString();
+      onStderr?.(err);
+    });
+    child.on("close", (code) => resolve({ code: code ?? -1, out, err }));
+  });
+}
+
+/**
+ * `bzr login`, answering its consent page as the dashboard would; at
+ * another server (`at`) as the dashboard of an account living there would
+ */
+function login(allow: boolean, at = server) {
+  let answered = false;
+  return bzr(["login", "--server", server, "--no-browser"], (err) => {
+    const page = /http:\/\/\S+\/connect\?\S+/.exec(err)?.[0];
+    if (page == null || answered) return;
+    answered = true;
+    const query = Object.fromEntries(new URL(page).searchParams);
+    // The token is for the server that grants it
+    query.resource = at;
+    void (async () => {
+      const res = await fetch(`${at}/api/v1/tools/authorize`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${jwts[at]}`,
+        },
+        body: JSON.stringify({ ...query, ...(allow ? {} : { deny: true }) }),
+      });
+      const { redirectURL } = (await res.json()) as { redirectURL: string };
+      // The browser following the redirect to the CLI
+      await fetch(redirectURL);
+    })();
+  });
+}
+
+test("refused consent logs nothing in", async () => {
+  const res = await login(false);
+  expect(res.code).toBe(4);
+  expect(res.err).toContain("bzr: Login refused (access_denied)");
+});
+
+test("login, apps, logout", async () => {
+  const logged = await login(true);
+  expect(logged.err).not.toContain("bzr:");
+  expect(logged.code).toBe(0);
+  expect(logged.out).toContain(`Logged in to ${server} as Cli Tester`);
+  const file = join(configHome, "bazaar", "credentials.json");
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+
+  // The only server logged in to: no --server needed
+  const me = await bzr(["whoami", "--json"]);
+  expect(JSON.parse(me.out)).toMatchObject({ server, handle: "clitester" });
+
+  const created = await bzr([
+    "apps",
+    "create",
+    "--name",
+    "Cli App",
+    "--url",
+    "http://localhost:5173",
+  ]);
+  expect(created.code).toBe(0);
+  const app = JSON.parse(created.out) as { id: string; redirectUris: string[] };
+  expect(app.redirectUris).toEqual(["http://localhost:5173"]);
+
+  const updated = await bzr([
+    "apps",
+    "update",
+    app.id,
+    "--add-redirect-uri",
+    "https://cli-app.example/",
+  ]);
+  expect(JSON.parse(updated.out).redirectUris).toEqual([
+    "http://localhost:5173",
+    "https://cli-app.example/",
+  ]);
+
+  const list = await bzr(["apps", "list"]);
+  expect((JSON.parse(list.out) as { id: string }[]).map((a) => a.id)).toContain(
+    app.id,
+  );
+
+  const unsure = await bzr(["apps", "delete", app.id]);
+  expect(unsure.code).toBe(2);
+  expect(unsure.err).toContain(
+    "bzr: Deleting Cli App can't be undone. Add --yes to delete it.",
+  );
+  expect((await bzr(["apps", "delete", app.id, "--yes"])).code).toBe(0);
+
+  const out = await bzr(["logout"]);
+  expect(out.out).toContain(`Logged out of ${server}`);
+  // The grant ended on the server, not only here
+  const grants = await fetch(`${server}/api/v1/tools/grants`, {
+    headers: { authorization: `Bearer ${jwts[server]}` },
+  });
+  expect(await grants.json()).toEqual([]);
+  const after = await bzr(["whoami", "--server", server]);
+  expect(after.code).toBe(4);
+  expect(after.err).toContain(`bzr: Not logged in to ${server}.`);
+}, 30_000);
+
+test("consent answered by another server: the CLI swaps and calls there", async () => {
+  const logged = await login(true, home);
+  expect(logged.err).not.toContain("bzr:");
+  expect(logged.code).toBe(0);
+
+  // Still addressed by the server asked; the account's server answers
+  const created = await bzr([
+    "apps",
+    "create",
+    "--server",
+    server,
+    "--name",
+    "Home App",
+    "--url",
+    "http://localhost:5173",
+  ]);
+  expect(created.code).toBe(0);
+  const { id } = JSON.parse(created.out) as { id: string };
+  const at = (url: string) =>
+    fetch(`${url}/api/v1/apps`, {
+      headers: { authorization: `Bearer ${jwts[url]}` },
+    }).then((r) => r.json() as Promise<{ id: string }[]>);
+  expect((await at(home)).map((a) => a.id)).toContain(id);
+  expect((await at(server)).map((a) => a.id)).not.toContain(id);
+
+  expect((await bzr(["logout", "--server", server])).code).toBe(0);
+  const grants = await fetch(`${home}/api/v1/tools/grants`, {
+    headers: { authorization: `Bearer ${jwts[home]}` },
+  });
+  expect(await grants.json()).toEqual([]);
+}, 30_000);
