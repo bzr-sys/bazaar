@@ -93,6 +93,58 @@ const questions = [
     "A bit, honestly. Users can export everything as a file, the server is Fair Source (FSL, Apache 2.0 after two years), and bring your own backend is coming soon. Moving data from one app to another is planned.",
   ],
 ];
+const roadmap = [
+  {
+    label: "Developing",
+    tone: "dev",
+    items: [
+      [
+        "Static hosting",
+        "Upload your app's build and get an address. Frontend and data in one place.",
+      ],
+      [
+        "Bring your own backend",
+        "Keep your data on your own server or a host you pick. Apps work the same.",
+      ],
+      [
+        "Command line",
+        "Manage your apps, data and permissions from the terminal and in scripts.",
+      ],
+    ],
+  },
+  {
+    label: "Testing",
+    tone: "test",
+    items: [
+      [
+        "Email your users",
+        "Send email to people in your app by user ID. Bazaar delivers it; your app never sees an address.",
+      ],
+      [
+        "Notify your users",
+        "Tell someone that something happened. It shows up in their Bazaar notifications.",
+      ],
+    ],
+  },
+  {
+    label: "Exploring",
+    tone: "explore",
+    items: [
+      [
+        "End-to-end encryption",
+        "Data only you and the people you share with can read. Not even us.",
+      ],
+      [
+        "Data across apps",
+        "Move your data from one app into another, or let two apps share it.",
+      ],
+      [
+        "Tables and transactions",
+        "Tables with typed columns, and several writes that succeed or fail together.",
+      ],
+    ],
+  },
+];
 ---
 
 <BaseLayout
@@ -472,6 +524,25 @@ const questions = [
       <div class="cta-actions">
         <a href={start} class="cta-btn">Start building</a>
         <CopyCommand command="npm i @bzr/bazaar" tone="on-bronze" />
+      </div>
+    </section>
+
+    <section class="col roadmap">
+      <h2 class="h2 narrow">What we're building next.</h2>
+      <div class="rm-cols">
+        {
+          roadmap.map((c) => (
+            <div class={`rm-col ${c.tone}`}>
+              <span class="eb">{c.label.toUpperCase()}</span>
+              {c.items.map(([name, text]) => (
+                <div class="rm-item">
+                  <strong>{name}</strong>
+                  <span class="mut">{text}</span>
+                </div>
+              ))}
+            </div>
+          ))
+        }
       </div>
     </section>
   </div>
@@ -1100,7 +1171,6 @@ const questions = [
     gap: 32px;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 96px;
   }
   .cta-text {
     flex: 1 1 460px;
@@ -1132,6 +1202,51 @@ const questions = [
   }
   .cta-btn:hover {
     color: var(--gold);
+  }
+
+  /* Roadmap */
+  .roadmap {
+    margin-bottom: 96px;
+  }
+  .rm-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+    gap: 14px;
+  }
+  .rm-col {
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+  .rm-col.explore {
+    background: transparent;
+    border-style: dashed;
+  }
+  .rm-col.dev .eb {
+    color: var(--gold);
+  }
+  .rm-col.test .eb {
+    color: #6cb68a;
+  }
+  .rm-col.explore .eb {
+    color: var(--muted);
+  }
+  .rm-item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .rm-item strong {
+    color: var(--fg-strong);
+    font-size: 17px;
+  }
+  .rm-item .mut {
+    font-size: 15px;
+    line-height: 1.5;
   }
 
   @media (max-width: 600px) {

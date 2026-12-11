@@ -21,7 +21,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         <a href="#catch">The catch</a>
         <a href="#privacy">Data and privacy</a>
         <a href="#license">License and longevity</a>
-        <a href="#roadmap">Roadmap</a>
       </aside>
       <div class="groups">
         <div id="catch" class="grp">
@@ -138,35 +137,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
             >
           </div>
         </div>
-        <div id="roadmap" class="grp">
-          <h2>Roadmap</h2>
-          <div class="cols">
-            <div class="col">
-              <span class="eb now">NOW</span><span
-                >Login, realtime data, files</span
-              ><span>Sharing, share links, contacts</span><span
-                >Organizations, audit log</span
-              ><span>Selling (Beta), with payouts in the US and EU</span>
-            </div>
-            <div class="col">
-              <span class="eb next">NEXT</span><span
-                >Agent docs, templates, MCP server</span
-              ><span>End-to-end encryption</span><span
-                >Bring your own backend</span
-              ><span>Account deletion button</span>
-            </div>
-            <div class="col">
-              <span class="eb later">LATER</span><span
-                >Moving data between apps</span
-              ><span>App directory</span>
-            </div>
-            <div class="col not">
-              <span class="eb later">NOT PLANNED FOR NOW</span><span class="mut"
-                >Server code: cron, push, webhooks</span
-              ><span class="mut">Anonymous reads</span>
-            </div>
-          </div>
-        </div>
       </div>
     </section>
 
@@ -280,34 +250,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     font-size: 18px;
   }
   .qa span {
-    color: var(--muted);
-  }
-  .cols {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
-    gap: 12px;
-    padding-top: 12px;
-  }
-  .col {
-    background: var(--bg-2);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 22px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-  .col.not {
-    background: transparent;
-    border-style: dashed;
-  }
-  .now {
-    color: #6cb68a;
-  }
-  .next {
-    color: var(--gold);
-  }
-  .later {
     color: var(--muted);
   }
   .ask {
