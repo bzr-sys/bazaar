@@ -40,7 +40,7 @@
   color: var(--muted);
   text-decoration: line-through;
 }
-:is(.egg-3, .egg-4) :is([data-t="navcta"], [data-t="btn1"], [data-t="ctaB"]) {
+:is(.egg-3, .egg-4) :is([data-t="navcta"], [data-t="btn1"]) {
   background: var(--rot);
   color: var(--on-bronze);
 }
