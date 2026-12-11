@@ -135,10 +135,12 @@ export async function migrateAppDB(
   if (permsColResult.value) {
     const perms = getDefaultPermissions(ownerId);
     for (const perm of perms) {
-      const insertResult = await db.insertOne(
-        collectionNames.permissions,
-        perm,
-      );
+      // Fixed IDs: a blank (`AppData`) lists the ones its DB will have
+      const id = `default${perm.collectionName as string}-${perm.granteeType as string}`;
+      const insertResult = await db.insertOne(collectionNames.permissions, {
+        id,
+        ...perm,
+      });
       if (!insertResult.success) return err(insertResult.error);
     }
   }

@@ -197,8 +197,7 @@ async function checkAndOpenAppDb<
   // writes that follow
   if (
     appDb.blank === true &&
-    (options.permissionType === "insert" ||
-      options.permissionType === "update" ||
+    (options.permissionType !== "read" ||
       (subscribes && reservedCollectionName(target.collectionName ?? "")))
   ) {
     const created = await config.appData.openFor({

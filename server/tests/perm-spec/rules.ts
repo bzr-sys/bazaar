@@ -61,13 +61,13 @@ export type Access =
 export const accessRules: Rule<typeof accessDims, Access>[] = [
   {
     id: "own",
-    text: "Your own DB (no owner, or your ID): full access; created on the first insert or update",
+    text: "Your own DB (no owner, or your ID): full access; created on its first write",
     when: { owner: ["none", "empty", "self"] },
     then: { ok: "full" },
   },
   {
     id: "asNew",
-    text: "A DB of a team you're in that doesn't exist answers as a new one: the reserved collections only, with the default grants (`getDefaultPermissions`). The first insert or update it lets through creates it",
+    text: "A DB of a team you're in that doesn't exist answers as a new one: the reserved collections only, with the default grants (`getDefaultPermissions`). The first write it lets through creates it",
     when: { owner: [...mine], db: ["missing"] },
     then: { asNew: true },
   },
