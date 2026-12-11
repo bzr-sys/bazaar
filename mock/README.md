@@ -1,6 +1,8 @@
-# Bazaar mock server
+# bzr: Bazaar mock server and CLI
 
-Use this server to test your Bazaar app locally. Everything the SDK does works here, payments too: anyone can sell, and buying takes no payment.
+`bzr` starts a mock Bazaar for local tests, and talks to a real Bazaar from the terminal (see [CLI](#cli)).
+
+Use the mock to test your Bazaar app locally. Everything the SDK does works here, payments too: anyone can sell, and buying takes no payment.
 
 ```bash
 npm install --save-dev @bzr/bazaar-mock
@@ -10,7 +12,7 @@ npx bzr
 This launches a mock Bazaar server on port 3377, with an app with ID "test" that is expected to run on `http://localhost:8080`. Data is in memory, gone on restart. Log in with any email, no code.
 
 ```bash
-npx bzr [options]
+npx bzr [mock] [options]
   -i app ID. Default 'test'.
   -u app URL. Default 'http://localhost:8080'.
   -r redirect URI. Can be given several times. Default: the app URL.
@@ -83,3 +85,21 @@ Test limits, orgs and purchases without clicking through anything: `npx bzr -c b
 ## License
 
 See `LICENSE`.
+
+## CLI
+
+Manage your apps on a real Bazaar server: log in once in the browser, then create an app and add the address you publish it at as a redirect URI.
+
+```bash
+npx bzr login --server https://your-bazaar.example   # opens the browser to connect
+npx bzr whoami
+npx bzr apps create --name "Retreat RSVP" --url https://rsvp.example
+npx bzr apps update <id> --add-redirect-uri https://rsvp.example/
+npx bzr apps list
+npx bzr logout
+npx bzr help                                          # every command
+```
+
+- `login` opens the dashboard's consent page; allow it, and the CLI gets its own access, limited to reading and managing your apps. It can't see your apps' data or change your account. End it under Account → Connected tools, or with `bzr logout`.
+- The server comes from `--server`, else `BAZAAR_URL`, else the one you're logged in to. Tokens are kept per server in `~/.config/bazaar/credentials.json` (only you can read it) and refreshed on their own; after 90 days, log in again.
+- Output is JSON when it isn't a terminal, or with `--json`. Exit codes: 0 done, 1 failed, 2 wrong usage, 4 not logged in.

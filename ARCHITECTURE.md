@@ -188,6 +188,7 @@ All tables below live in the **bazaar system database**, not in per-app database
 | `apps` | Directory. Developer apps (OAuth2 clients) |
 | `app_authorizations` | Saved app authorizations (also temporarily holds authorization codes) |
 | `sessions` | Active OAuth2 tokens and sessions |
+| `tool_grants` | What a user let a tool (the CLI) do: scopes, expiry, hashes of its code and tokens (`server/tools/index.ts`) |
 
 Authorization for `granted_permissions` and `links` checks `_permissions` access in the relevant app DB (using `ownerId`), not in the bazaar DB itself.
 
@@ -240,6 +241,7 @@ Each seam has a spec in `server/tests/<seam>-spec/`. `rules.ts` is what a human 
 - A login path that sends a new user to `/onboarding` stores `authReturnTo` first, or an OAuth popup sign-up ends on the dashboard without a token. Never store a `/login` URL there (loops). `sessionStorage` doesn't survive a hop between the API and dashboard hosts.
 - Incomplete profiles are gated per surface (`server/middleware/profile-gate.ts`): a new JWT route is gated unless mounted with `allowIncompleteProfile: true`. The dashboard sends a 403 `type: 31` to onboarding, a 401 to logout.
 - `/oauth2/token` errors are `{ error: { message } }`, not OAuth2's `error` string (`@badgateway/oauth2-client` prints "OAuth2 error [object Object]"; the SDK reads `parsedBody.error.message`). It reads only `application/x-www-form-urlencoded`.
+- Tools (the CLI) get their own grant, not an app login: OAuth 2.1 with the dashboard's `/connect` page as consent, separate endpoints (`/api/v1/tools/*`) and table (`tool_grants`), so app OAuth stays as it is. Built so MCP clients can use it later: RFC 8414 metadata, `resource` stored per grant, deny-by-default routes (`authenticate(config, { tool })`). Not yet: client registration (CIMD/DCR), RFC 9728 metadata, tool tokens on the socket.
 - One `app_authorizations` row per user and app is reused for every login: `saveAuthorizationCode` must overwrite every field of the new code (a stale `redirectUri` once skipped the `redirect_uri` check).
 
 ## Sockets
