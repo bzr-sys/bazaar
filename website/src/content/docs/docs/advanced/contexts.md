@@ -19,6 +19,8 @@ A context has the same `collection()`, `collections`, `permissions`, and `files`
 
 `createContext` fails with `TeamDoesNotExist` if there's no such owner, and with `DatabaseDoesNotExist` if the owner has no database in this app yet and you can't create it (see below).
 
+A database is created by its first write (a collection, a document, a permission), not by `createContext` or by reading. Until then, its owner and their team read it as an empty database with the default permissions, and everyone else gets `DatabaseDoesNotExist`.
+
 Contexts are cheap: they share one connection per server. When you're done with one that doesn't last as long as the page, e.g. after reading a profile the user visited, close it. This ends its subscriptions and lets the server close the owner's database:
 
 ```js

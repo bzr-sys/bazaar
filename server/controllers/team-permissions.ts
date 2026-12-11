@@ -247,7 +247,7 @@ export const deleteTeamPermission = createRestHandler(
     const dbName = getDbName(teamId, value.appId);
     const appDb = sendResult(
       res,
-      await appData.open(dbName, { createFor: teamId }),
+      await appData.open(dbName, { blankFor: teamId }),
     );
     if (appDb === null) return;
     const appStores = appDb.stores;

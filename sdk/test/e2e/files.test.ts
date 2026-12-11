@@ -650,6 +650,8 @@ describe("Files API", () => {
     it("a refused upload says so", async () => {
       localStorage.setItem("bazaar_token", client.auth.accessToken);
       const other = await createTestClient();
+      // Their DB exists once they've written to it
+      await other.bzr.collections.create("notes");
       localStorage.setItem("bazaar_token", client.auth.accessToken);
       const ctx = await client.bzr.createContext({ ownerId: other.userId });
 

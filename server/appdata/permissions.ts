@@ -3,6 +3,7 @@ import type { Result } from "../types/result.ts";
 import { ok, err } from "../types/result.ts";
 import {
   getDbName,
+  isAppDb,
   metaCollectionName,
   reservedCollectionName,
 } from "../db/names.ts";
@@ -30,6 +31,13 @@ export interface PermissionRequest {
   ownerId?: string;
   target: PermissionTarget;
   type: string;
+  /** Create the DB if it doesn't exist; otherwise a blank stands in */
+  create?: boolean;
+}
+
+/** Open options for a DB of `ownerId`: created, or a blank until a write */
+function creating(req: PermissionRequest, ownerId: string): OpenOptions {
+  return req.create === true ? { createFor: ownerId } : { blankFor: ownerId };
 }
 
 /** Purchase statuses that grant access through `$purchases`. */
@@ -74,7 +82,7 @@ export async function resolvePermissions(
 
   // Own CollectionDB — implicit full access
   if (ownerId == null || ownerId === "" || ownerId === userId) {
-    const result = await open(getDbName(userId, appId), { createFor: userId });
+    const result = await open(getDbName(userId, appId), creating(req, userId));
     if (!result.success) return err(result.error);
     return ok({ appDb: result.value });
   }
@@ -92,8 +100,13 @@ export async function resolvePermissions(
     });
   }
 
-  // Open the app CollectionDB (must exist — non-owner can't create)
-  const dbResult = await open(dbName, {});
+  // Open the app CollectionDB. Only the team's own people may create it, and
+  // an app team's DB only exists inside that app
+  const team = teamResult.value;
+  const mayCreate =
+    (team.admins.includes(userId) || team.members.includes(userId)) &&
+    (team.kind !== "app" || isAppDb(ownerId, appId));
+  const dbResult = await open(dbName, mayCreate ? creating(req, ownerId) : {});
   if (!dbResult.success) return err(dbResult.error);
   const appDb = dbResult.value;
   const db = appDb.db;

@@ -13,6 +13,12 @@ export const mutants: Mutant[] = [
   ],
   ["unknown owner let through", P, "if (!teamResult.value) {", "if (false) {"],
   [
+    "a DB not created yet answers anyone",
+    P,
+    "(team.admins.includes(userId) || team.members.includes(userId)) &&",
+    "true &&",
+  ],
+  [
     "missing collection let through",
     P,
     "      !listResult.value.includes(target.collectionName)",

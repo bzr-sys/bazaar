@@ -38,9 +38,12 @@ const others = [
   "app",
 ] as const;
 const there = ["collection", "meta", "reserved", "table"] as const;
+/** The others whose team the caller is in */
+const mine = ["myTeam", "myOrg", "adminTeam", "adminOrg"] as const;
 
 export type Access =
   | { ok: "full" | "filtered" }
+  | { asNew: true }
   | {
       error:
         | "TeamDoesNotExist"
@@ -58,9 +61,15 @@ export type Access =
 export const accessRules: Rule<typeof accessDims, Access>[] = [
   {
     id: "own",
-    text: "Your own DB (no owner, or your ID): full access; created on first use",
+    text: "Your own DB (no owner, or your ID): full access; created on its first write",
     when: { owner: ["none", "empty", "self"] },
     then: { ok: "full" },
+  },
+  {
+    id: "asNew",
+    text: "A DB of a team you're in that doesn't exist answers as a new one: the reserved collections only, with the default grants (`getDefaultPermissions`). The first write it lets through creates it",
+    when: { owner: [...mine], db: ["missing"] },
+    then: { asNew: true },
   },
   {
     id: "noOwner",
@@ -73,8 +82,8 @@ export const accessRules: Rule<typeof accessDims, Access>[] = [
   },
   {
     id: "noDb",
-    text: "Another's DB that doesn't exist is refused; only its owner creates it",
-    when: { owner: others, db: ["missing"] },
+    text: "Another's DB that doesn't exist is refused unless you're in its team",
+    when: { owner: ["user", "team", "org", "app"], db: ["missing"] },
     then: {
       error: "DatabaseDoesNotExist",
       message: "Database `<db>` does not exist",

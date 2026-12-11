@@ -8,6 +8,11 @@ export type CallerContext =
 export interface OpenOptions {
   /** Create the DB for this owner (team ID) if it doesn't exist. */
   createFor?: string;
+  /**
+   * If it doesn't exist, answer with a blank for this owner (team ID): empty,
+   * with the default permissions, not stored. Writes create the DB first.
+   */
+  blankFor?: string;
 }
 
 /** An open app DB. Unscoped unless it came from `AppData.openFor`. */
@@ -17,6 +22,8 @@ export interface AppDb {
   stores: AppDbStores;
   /** The DB's tables, opened on first use. */
   tableDb: () => Promise<TableDB>;
+  /** Not created yet: a blank stand-in (`OpenOptions.blankFor`) */
+  blank?: boolean;
 }
 
 /** An app DB as a caller may see it: permission filter applied. */

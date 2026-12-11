@@ -1,6 +1,7 @@
 /**
  * App DBs: opens them, keeps one instance of each while in use, creates
- * them for their owner, and checks a caller's
+ * them for their owner on the first write (a blank answers reads before
+ * that), and checks a caller's
  * permissions. Callers acting for a user use `openFor`, which returns the
  * DB, stores and tables already scoped; permission filters stay inside.
  */
@@ -13,6 +14,7 @@ import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import { matchFilter, setIds } from "../db/filter/filter.ts";
 import { createAppDbStores } from "../appdb/stores.ts";
 import { migrateAppDB } from "../db/lifecycle/migrate.ts";
+import { getMockDbFactory } from "../db/factory/mock.ts";
 import { resolvePermissions, type PermissionTarget } from "./permissions.ts";
 import { scopeCollectionDB, scopeTableDB } from "./scoped-db.ts";
 import { scopeAppDbStores } from "./scoped-stores.ts";
@@ -40,6 +42,8 @@ export interface PermissionRef {
 
 export interface AppDataRequest {
   caller: CallerContext;
+  /** Create the DB if it doesn't exist; otherwise a blank stands in */
+  create?: boolean;
   userId: string;
   appId: string;
   ownerId?: string;
@@ -81,6 +85,7 @@ export class AppData {
 
     return ok({
       name: appDb.name,
+      blank: appDb.blank,
       db: scopeCollectionDB(appDb.db, permissionFilter, userId),
       stores: scopeAppDbStores(appDb.stores, permissionFilter, userId),
       tableDb: async () =>
@@ -94,6 +99,8 @@ export class AppData {
 
   /** Open a DB unscoped, for code that checked access itself. */
   async open(dbName: string, opts: OpenOptions = {}): Promise<Result<AppDb>> {
+    const blank = await this.blankIfMissing(dbName, opts);
+    if (blank != null) return blank;
     const entry = await this.entry(dbName, opts);
     return entry.success ? ok(entry.value.appDb) : entry;
   }
@@ -116,6 +123,9 @@ export class AppData {
     socketId: string,
     opts: OpenOptions = {},
   ): Promise<Result<AppDb>> {
+    // A blank isn't held: it's made anew each time
+    const blank = await this.blankIfMissing(dbName, opts);
+    if (blank != null) return blank;
     const entry = await this.entry(dbName, opts);
     if (!entry.success) return entry;
     entry.value.sockets.add(socketId);
@@ -205,6 +215,35 @@ export class AppData {
         // Ignore errors (e.g. system databases that can't be dropped)
       }
     }
+  }
+
+  /**
+   * A blank for `opts.blankFor` when the DB doesn't exist (and may be created
+   * here); null to open it as usual. Empty, with the default permissions, kept
+   * in memory: reads find what a new DB would hold, nothing is stored.
+   */
+  private async blankIfMissing(
+    dbName: string,
+    { blankFor }: OpenOptions,
+  ): Promise<Result<AppDb> | null> {
+    if (blankFor == null || this.locked.has(dbName)) return null;
+    if (this.entries.has(dbName) || this.loading.has(dbName)) return null;
+    if (await this.factory.exists(dbName)) return null;
+    const refused = await this.createRefusal(dbName, blankFor);
+    if (refused != null) {
+      return err({ type: ErrorTypes.DatabaseDoesNotExist, message: refused });
+    }
+    const memory = getMockDbFactory();
+    const db = await memory.openCollection(dbName);
+    const migrated = await migrateAppDB(db, blankFor);
+    if (!migrated.success) return err(dbErrorToApiError(migrated.error));
+    return ok({
+      name: dbName,
+      db,
+      stores: createAppDbStores(db),
+      tableDb: () => memory.openTable(dbName),
+      blank: true,
+    });
   }
 
   private entry(

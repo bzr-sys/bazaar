@@ -7,7 +7,6 @@ import http from "http";
 import { Server } from "socket.io";
 
 import { model } from "./oauth2/model.ts";
-import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
 import { userRouter } from "./routes/users.ts";
 import { contactRouter } from "./routes/contacts.ts";
@@ -219,12 +218,7 @@ export const server = function (config: ServerConfig): http.Server {
     },
   });
   io.use((socket, next) => {
-    void authenticateSocket(
-      oauth2Server,
-      config.stores,
-      config.appData,
-      getDbName,
-    )(socket, next);
+    void authenticateSocket(oauth2Server, config.stores)(socket, next);
   });
   config.extensions?.socket?.(io);
   io.on("connection", (socket) => {

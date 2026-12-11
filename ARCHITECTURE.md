@@ -57,7 +57,7 @@ Factory implementations live in `server/db/factory/` (mock, sqlite, postgres). E
 - `bazaarFactory`: opens the bazaar system DB and the audit DB, once each at startup
 - `appFactory`: given to `AppData` for all app DB operations (open, exists, list, drop)
 
-Factories don't cache: each open returns a new instance. `AppData` (`server/appdata/index.ts`) keeps one entry per open app DB (its CollectionDB, AppDbStores, TableDB opened on first use, and the sockets holding it), shares one open among concurrent callers, and closes the DB when its last socket releases it. A DB is created only when the opener names its owner (`createFor`), and not when `createRefusal` gives a reason.
+Factories don't cache: each open returns a new instance. `AppData` (`server/appdata/index.ts`) keeps one entry per open app DB (its CollectionDB, AppDbStores, TableDB opened on first use, and the sockets holding it), shares one open among concurrent callers, and closes the DB when its last socket releases it. A DB is created only when the opener names its owner (`createFor`), and not when `createRefusal` gives a reason. Openers that may create it but only read name the owner as `blankFor` instead: a DB that doesn't exist then answers as a blank (in memory, the default grants, not stored, not held). The socket handler factory creates the DB for a write (any but a read) after its permission and storage checks (`api/handler-factory.ts`), so connections, contexts and reads leave no empty DBs.
 
 Each DB has one storage form: the bazaar and audit DBs are SQL tables (TableDB), app DBs keep their reserved collections (`_permissions`, `_groups`, `_files`) as collections and hold users' collections and tables.
 
