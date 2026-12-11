@@ -190,37 +190,44 @@ const back = "Leave the forest ↩";
               <span><span class="tree"></span>a new pine, freshly planted</span>
             </div>
           </div>
-          <svg
-            class="pines"
-            viewBox="0 0 1120 90"
-            preserveAspectRatio="xMidYMax slice"
-            aria-hidden="true"
+          <button
+            type="button"
+            class="pines-btn"
+            aria-label="Walk deeper into the forest"
           >
-            <g>
-              <path
-                class="back"
-                d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
-              ></path>
-              <path
-                class="front"
-                d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
-              ></path>
-            </g>
-            <g transform="translate(560 0)">
-              <path
-                class="back"
-                d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
-              ></path>
-              <path
-                class="front"
-                d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
-              ></path>
-            </g>
-            <path class="sapling s1" d="M192,90 L200,66 L208,90 Z"></path>
-            <path class="sapling s2" d="M362,90 L368,72 L374,90 Z"></path>
-            <path class="sapling s1" d="M742,90 L749,70 L756,90 Z"></path>
-            <path class="sapling s2" d="M926,90 L934,64 L942,90 Z"></path>
-          </svg>
+            <svg
+              class="pines"
+              viewBox="0 0 1120 90"
+              preserveAspectRatio="xMidYMax slice"
+              aria-hidden="true"
+            >
+              <g>
+                <path
+                  class="back"
+                  d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
+                ></path>
+                <path
+                  class="front"
+                  d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
+                ></path>
+              </g>
+              <g transform="translate(560 0)">
+                <path
+                  class="back"
+                  d="M-6,90 L10,38 L26,90 Z M32,90 L48,24 L64,90 Z M64,90 L80,46 L96,90 Z M104,90 L120,20 L136,90 Z M144,90 L160,32 L176,90 Z M189,90 L205,42 L221,90 Z M224,90 L240,18 L256,90 Z M266,90 L282,36 L298,90 Z M304,90 L320,26 L336,90 Z M344,90 L360,44 L376,90 Z M384,90 L400,22 L416,90 Z M429,90 L445,34 L461,90 Z M464,90 L480,28 L496,90 Z M504,90 L520,40 L536,90 Z M539,90 L555,32 L571,90 Z"
+                ></path>
+                <path
+                  class="front"
+                  d="M8,90 L28,30 L48,90 Z M80,90 L100,16 L120,90 Z M155,90 L175,34 L195,90 Z M230,90 L250,10 L270,90 Z M310,90 L330,28 L350,90 Z M390,90 L410,14 L430,90 Z M470,90 L490,32 L510,90 Z M525,90 L545,20 L565,90 Z"
+                ></path>
+              </g>
+              <path class="sapling s1" d="M192,90 L200,66 L208,90 Z"></path>
+              <path class="sapling s2" d="M362,90 L368,72 L374,90 Z"></path>
+              <path class="sapling s1" d="M742,90 L749,70 L756,90 Z"></path>
+              <path class="sapling s2" d="M926,90 L934,64 L942,90 Z"></path>
+            </svg>
+            <canvas aria-hidden="true"></canvas>
+          </button>
         </section>
 
         <section id="rules" class="panel">
@@ -315,6 +322,13 @@ const back = "Leave the forest ↩";
     </div>
   </div>
 </BaseLayout>
+
+<script>
+  import { walkIn } from "../egg/forest-walk";
+
+  const pines = document.querySelector<HTMLButtonElement>(".pines-btn");
+  if (pines) walkIn(pines, "sascha@bzr.dev");
+</script>
 
 <style>
   :global(body) {
@@ -613,16 +627,63 @@ const back = "Leave the forest ↩";
     outline: 1px solid var(--ember);
     outline-offset: 2px;
   }
-  .pines {
+  /* Easter egg: each click on the pines walks deeper (../egg/forest-walk.ts) */
+  .pines-btn {
+    position: relative;
     flex: 1 0 100%;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    line-height: 0;
+    cursor: pointer;
+  }
+  .pines-btn.at-end {
+    cursor: default;
+  }
+  .pines-btn.at-end.knock {
+    cursor: pointer;
+  }
+  .pines-btn:focus-visible {
+    outline: 1px dashed var(--leaf-dim);
+    outline-offset: 4px;
+  }
+  .pines-btn canvas {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    height: 160px;
+    pointer-events: none;
+    visibility: hidden;
+    mask-image: linear-gradient(to bottom, transparent, #000 40%);
+  }
+  .pines-btn.walking .pines {
+    visibility: hidden;
+  }
+  .pines-btn.walking canvas {
+    visibility: visible;
+  }
+  .pines {
+    display: block;
     width: 100%;
     height: 96px;
   }
   .pines .back {
     fill: #0b140d;
+    transition: fill 0.5s ease;
   }
   .pines .front {
     fill: #060a07;
+    transition: fill 0.5s ease;
+  }
+  .pines-btn:hover .back,
+  .pines-btn:focus-visible .back {
+    fill: #0c160e;
+  }
+  .pines-btn:hover .front,
+  .pines-btn:focus-visible .front {
+    fill: #070c08;
   }
   .sapling {
     fill: var(--leaf-dim);
