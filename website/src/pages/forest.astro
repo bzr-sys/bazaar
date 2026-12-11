@@ -138,7 +138,10 @@ const back = "Leave the forest ↩";
               <div class="scene">
                 <div class="app">
                   <span class="mono lbl">YOUR APP</span>
-                  <strong>The dark forest</strong>
+                  <strong
+                    >The dark forest<a href="#dark-forest" class="star">*</a
+                    ></strong
+                  >
                   <span class="sub">you tend paths, not homes</span>
                 </div>
                 <div class="trails">
@@ -284,6 +287,20 @@ const back = "Leave the forest ↩";
             }
           </div>
         </section>
+
+        <p id="dark-forest" class="note">
+          <span class="leaf">*</span> The dark forest theory of the internet comes
+          from
+          <a
+            href="https://www.ystrickler.com/the-dark-forest-theory-of-the-internet/"
+            >Yancey Strickler's 2019 essay</a
+          >, borrowing from Liu Cixin's novel The Dark Forest: the universe
+          seems empty because anything that makes noise gets found. Online, the
+          open web got loud with ads, trackers and trolls, so people went quiet
+          in public and moved to group chats and newsletters. Bazaar is built
+          for the quiet: each person's data stays in their own account, private
+          until they share it, and no app gets a map of who knows whom.
+        </p>
       </main>
 
       <footer class="bottom">
@@ -767,6 +784,19 @@ const back = "Leave the forest ↩";
   }
   .bill.leaf {
     color: var(--leaf);
+  }
+
+  .forest .star,
+  .forest .star:hover {
+    color: inherit;
+    text-decoration: none;
+  }
+  .forest .note {
+    max-width: 44em;
+    margin: 0 0 40px;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--muted);
   }
 
   .bottom {
