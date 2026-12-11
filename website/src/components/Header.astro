@@ -18,7 +18,7 @@ const path = Astro.url.pathname.replace(/\/$/, "");
     <a href="/" class="logo" aria-label="Bazaar home"
       ><LogoTextSVG width="118px" /></a
     >
-    <nav class="links" aria-label="Main">
+    <nav class="links" aria-label="Main" data-t="nav">
       {
         links.map((l) => (
           <a
@@ -37,8 +37,10 @@ const path = Astro.url.pathname.replace(/\/$/, "");
     </nav>
     <div class="end">
       <a href={`${CLOUD_URL}/login`} class="nl signin">Sign in</a>
-      <a href="/docs/start-here/getting-started" class="btn start"
-        >Start building</a
+      <a
+        href="/docs/start-here/getting-started"
+        class="btn start"
+        data-t="navcta">Start building</a
       >
     </div>
   </div>
