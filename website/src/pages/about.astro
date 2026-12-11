@@ -159,18 +159,21 @@ const squeeze = [
 
     <section class="talk">
       <div class="talk-text">
-        <h2 class="h2">Talk to us.</h2>
+        <h2 class="h2">Talk to a person.</h2>
         <span class="mut"
-          >Questions, feedback, an app you'd like to show us. Business: <a
-            href="mailto:sales@bzr.dev"
-            class="plain">sales@bzr.dev</a
-          >.</span
+          >Hi, I'm Sascha, responsible for building Bazaar. Questions, feedback,
+          an app you'd like to show me: write to me at <a
+            href="mailto:sascha@bzr.dev"
+            class="plain">sascha@bzr.dev</a
+          >. I read every email.</span
         >
       </div>
       <div class="actions">
-        <a href="https://x.com/bzr_dev" class="btn">Follow @bzr_dev on X</a><a
-          href="/how-it-works"
-          class="btn2">How it works</a
+        <a href="mailto:sascha@bzr.dev" class="btn">Email Sascha</a><span
+          class="btn2 off"
+          aria-disabled="true"
+          title="We got suspended for tweeting two posts and Grok won't let us back in..."
+          >Follow @bzr_dev on X</span
         >
       </div>
     </section>
@@ -388,6 +391,12 @@ const squeeze = [
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
+  }
+  .off,
+  .off:hover {
+    opacity: 0.45;
+    cursor: not-allowed;
+    border-color: var(--line-2);
   }
 
   @media (max-width: 480px) {
