@@ -267,14 +267,15 @@ export function createSdkHandler<T = void>(
         return;
       }
 
-      const appData = await config.appData.openFor({
-        caller: { type: "rest" },
+      const request = {
+        caller: { type: "rest" } as const,
         userId,
         appId,
         ownerId,
         target,
         type: options.permissionType,
-      });
+      };
+      let appData = await config.appData.openFor(request);
       config.apiUsage?.record(
         userId,
         appId,
@@ -313,6 +314,16 @@ export function createSdkHandler<T = void>(
         });
         if (!spaceResult.success) {
           res.status(413).json(spaceResult.error);
+          return;
+        }
+      }
+
+      // 5. A DB not created yet answers reads with a blank; a write creates
+      // it, past the quota checks
+      if (appData.value.blank === true && options.permissionType !== "read") {
+        appData = await config.appData.openFor({ ...request, create: true });
+        if (!appData.success) {
+          res.status(403).json(appData.error);
           return;
         }
       }
