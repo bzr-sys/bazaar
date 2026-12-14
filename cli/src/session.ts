@@ -117,10 +117,16 @@ async function metadata(server: string): Promise<Metadata> {
   } catch (e) {
     throw new CliError(`Can't reach ${server}: ${(e as Error).message}`);
   }
-  if (!res.ok) {
-    throw new CliError(`${server} doesn't look like Bazaar (${res.status})`);
+  const meta = res.ok
+    ? ((await res.json().catch(() => undefined)) as Metadata | undefined)
+    : undefined;
+  // E.g. a web page there, or a Bazaar without tool login
+  if (typeof meta?.issuer !== "string") {
+    throw new CliError(
+      `${server} doesn't look like a Bazaar the CLI can log in to (${res.status})`,
+    );
   }
-  return (await res.json()) as Metadata;
+  return meta;
 }
 
 async function tokenRequest(

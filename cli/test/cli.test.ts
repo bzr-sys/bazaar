@@ -133,6 +133,19 @@ test("login needs a server; --server only on login", async () => {
     BZR_DEFAULT_SERVER: "localhost:1",
   });
   expect(byDefault.err).toContain("bzr: Can't reach https://localhost:1");
+  // A web page where the server's metadata should be
+  const page = createServer((_, res) => {
+    res.writeHead(200, { "content-type": "text/html" });
+    res.end("<!doctype html><title>Not Bazaar</title>");
+  });
+  await new Promise<void>((r) => page.listen(0, "127.0.0.1", r));
+  const pageUrl = `http://127.0.0.1:${(page.address() as { port: number }).port}`;
+  const notBazaar = await bzr(["login", "--server", pageUrl, "--no-browser"]);
+  page.close();
+  expect(notBazaar.code).toBe(1);
+  expect(notBazaar.err).toContain(
+    `bzr: ${pageUrl} doesn't look like a Bazaar the CLI can log in to (200)`,
+  );
   // A host alone is https
   const bare = await bzr(["login", "--server", "localhost:1", "--no-browser"]);
   expect(bare.code).toBe(1);
