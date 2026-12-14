@@ -7,6 +7,7 @@ import type { App } from "@bzr/bazaar-server/types/db-records.ts";
 import {
   CliError,
   api,
+  defaultServer,
   loggedIn,
   login,
   logout,
@@ -15,7 +16,7 @@ import {
 
 export const usage = `bzr: Bazaar from the terminal
 
-  bzr login --server <url> [--no-browser]     connect to your account in the browser
+  bzr login [--server <url>] [--no-browser]   connect to your account in the browser
   bzr logout                                  end the CLI's access
   bzr whoami                                  who you are, and your orgs
   bzr apps list
@@ -27,8 +28,8 @@ export const usage = `bzr: Bazaar from the terminal
   bzr mock [options]                          start the mock server (bzr mock -h)
 
   --server <url>  the Bazaar server to log in to (https if no scheme); default
-                  BAZAAR_URL. It may hand you to your account's server, which login
-                  prints. One login at a time: the next replaces it.
+                  BAZAAR_URL, else ${defaultServer ?? "none"}. It may hand you to your
+                  account's server, which login prints. One login at a time.
   --redirect-uri  where Bazaar may send users back after login; default the app url.
                   ... after an option: give it once per value
   --org <id>      the org that owns the app, instead of you; you must be its admin.

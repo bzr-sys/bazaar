@@ -42,8 +42,16 @@ jobs:
       - name: Build frontend (the mock serves the dashboard)
         run: pnpm --filter @bzr/bazaar-frontend run build
 
+      # The server `bzr login` uses when given none: the repository variable
       - name: Build CLI
-        run: pnpm --dir cli run build
+        env:
+          BZR_DEFAULT_SERVER: ${{ vars.BZR_DEFAULT_SERVER }}
+        run: |
+          if [ -z "$BZR_DEFAULT_SERVER" ]; then
+            echo "Set the repository variable BZR_DEFAULT_SERVER" >&2
+            exit 1
+          fi
+          pnpm --dir cli run build
 
       - name: Copy frontend dist to the CLI
         run: |

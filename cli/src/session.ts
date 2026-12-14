@@ -79,9 +79,17 @@ async function save(tokens: Tokens | undefined): Promise<void> {
   await rename(tmp, credentialsFile());
 }
 
-/** The server to log in to: `--server`, else BAZAAR_URL; https if no scheme */
+/**
+ * The server `login` uses when given none. Set when the package is built
+ * (`BZR_DEFAULT_SERVER`, publish-cli.yml); the source names none.
+ */
+const built = process.env.BZR_DEFAULT_SERVER;
+export const defaultServer = built != null && built !== "" ? built : undefined;
+
+/** The server to log in to: `--server`, else BAZAAR_URL, else the default; https if no scheme */
 export function serverUrl(flag: string | undefined): string {
-  const given = flag ?? process.env.BAZAAR_URL;
+  const env = process.env.BAZAAR_URL;
+  const given = flag ?? (env != null && env !== "" ? env : defaultServer);
   if (given == null || given === "") {
     throw new CliError(
       "Which Bazaar? Pass --server <url> or set BAZAAR_URL.",

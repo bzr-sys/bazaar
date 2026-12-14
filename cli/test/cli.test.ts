@@ -64,11 +64,18 @@ afterAll(() => {
 function bzr(
   args: string[],
   onStderr?: (text: string) => void,
+  env: Record<string, string> = {},
 ): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["src/bzr.ts", ...args], {
       cwd,
-      env: { ...process.env, XDG_CONFIG_HOME: configHome, BAZAAR_URL: "" },
+      env: {
+        ...process.env,
+        XDG_CONFIG_HOME: configHome,
+        BAZAAR_URL: "",
+        BZR_DEFAULT_SERVER: "",
+        ...env,
+      },
     });
     let out = "";
     let err = "";
@@ -121,6 +128,11 @@ test("login needs a server; --server only on login", async () => {
   expect(none.err).toContain(
     "bzr: Which Bazaar? Pass --server <url> or set BAZAAR_URL.",
   );
+  // The default the package was built with (here: the env, as in source)
+  const byDefault = await bzr(["login", "--no-browser"], undefined, {
+    BZR_DEFAULT_SERVER: "localhost:1",
+  });
+  expect(byDefault.err).toContain("bzr: Can't reach https://localhost:1");
   // A host alone is https
   const bare = await bzr(["login", "--server", "localhost:1", "--no-browser"]);
   expect(bare.code).toBe(1);

@@ -21,6 +21,14 @@ export default {
   plugins: [
     resolve({ resolveOnly: [/^@bzr\//] }),
     json(),
-    esbuild({ target: "es2022" }),
+    esbuild({
+      target: "es2022",
+      // The server `bzr login` uses when given none (publish-cli.yml)
+      define: {
+        "process.env.BZR_DEFAULT_SERVER": JSON.stringify(
+          process.env.BZR_DEFAULT_SERVER ?? "",
+        ),
+      },
+    }),
   ],
 };
