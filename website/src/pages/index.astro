@@ -683,8 +683,7 @@ const roadmap = [
           </h2>
           <p class="mut">
             Bazaar is one company, and companies change. So the exits matter
-            more than our word, including the exit from Bazaar. What you can
-            check today, and what isn't built yet:
+            more than our word, including the exit from Bazaar.
           </p>
           <div class="row">
             <button type="button" class="btn" data-back>
@@ -697,41 +696,35 @@ const roadmap = [
         <div class="exits">
           <div class="exit">
             <span class="st8 today">TODAY</span><span
-              ><strong>The app maker never holds the data.</strong>
-              <span class="mut">No user table to squeeze, sell or steal.</span
-              ></span
+              ><strong>App makers never hold the data to squeeze.</strong></span
             >
           </div>
           <div class="exit">
             <span class="st8 today">TODAY</span><span
-              ><strong>Export anytime.</strong>
-              <span class="mut">Users can export everything as a file.</span
-              ></span
+              ><strong>Users can export everything, anytime.</strong></span
             >
           </div>
           <div class="exit">
             <span class="st8 today">TODAY</span><span
-              ><strong>Run the server yourself.</strong>
-              <span class="mut"
-                >Fair Source: FSL, Apache 2.0 after two years.</span
+              ><strong
+                >Anyone can run the server, and each release turns Apache 2.0
+                after two years.</strong
               ></span
             >
           </div>
           <div class="exit">
             <span class="st8 dev">DEVELOPING</span><span
-              ><strong>Bring your own backend.</strong>
-              <span class="mut">On the roadmap, not shipped yet.</span></span
+              ><strong>Bring your own backend.</strong></span
             >
           </div>
           <div class="exit">
             <span class="st8 mut">EXPLORING</span><span
-              ><strong>Moving data from one app to another.</strong>
-              <span class="mut">Not built yet.</span></span
+              ><strong>Move data from one app to another.</strong></span
             >
           </div>
         </div>
       </div>
-      <span class="dead-yr">© <span data-yo="5"></span></span>
+      <button type="button" class="dead-yr">© <span data-yo="5"></span></button>
     </div>
   </section>
 
@@ -791,7 +784,11 @@ const roadmap = [
     let year = 0;
     let flashTimer: ReturnType<typeof setTimeout>;
 
+    // The cookie note as it was before the first click, restored on the way back
+    let cookieWas = cookie.hidden;
+
     const apply = (i: number) => {
+      if (year === 0 && i > 0) cookieWas = cookie.hidden;
       year = i;
       const body = document.body;
       body.classList.remove(...[1, 2, 3, 4, 5].map((n) => `egg-${n}`));
@@ -812,7 +809,7 @@ const roadmap = [
         for (const [k, shown] of Object.entries(SHOWN))
           for (const el of nodes.get(k) ?? []) el.hidden = !shown[i];
         yr.textContent = `© ${y0 + i}`;
-        if (i > 0) cookie.hidden = false;
+        cookie.hidden = i > 0 ? false : cookieWas;
       }
       flash.innerHTML = `<b>${y0 + i}</b> · ${STAGES[i]}`;
       flash.classList.add("on");
@@ -827,6 +824,10 @@ const roadmap = [
         e.preventDefault();
         apply(0);
       });
+    // Egg in the egg: a button, not a link, so no URL shows on hover
+    one(".dead-yr").addEventListener("click", () =>
+      location.assign("mailto:sascha@bzr.dev?subject=Still%20alive%3F"),
+    );
   }
 
   const lights = [...document.querySelectorAll<HTMLElement>("[data-light]")];
@@ -1052,9 +1053,6 @@ const roadmap = [
     box-shadow: 0 0 16px rgba(234, 191, 125, 0.18);
   }
   /* Easter egg: put out every lit window to enter the forest */
-  .w[data-light] {
-    cursor: pointer;
-  }
   .w.out {
     animation: none !important;
     background: transparent;
