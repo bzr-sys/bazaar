@@ -1,0 +1,54 @@
+name: Publish CLI to NPM
+
+# Trusted publishing: id-token: write. NPM_TOKEN is the fallback (NODE_AUTH_TOKEN).
+# Same upload steps as publish-mock.yml (see there). pnpm pack turns the
+# `workspace:^` mock dependency into the mock's version: publish that first.
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+
+jobs:
+  publish:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v3
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build CLI
+        run: pnpm --dir cli run build
+
+      - name: Publish CLI
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            unset NODE_AUTH_TOKEN
+            if [ -n "${NPM_CONFIG_USERCONFIG:-}" ] && [ -f "$NPM_CONFIG_USERCONFIG" ]; then
+              sed -i '/_authToken/d' "$NPM_CONFIG_USERCONFIG"
+            fi
+          else
+            npm config set --location=user "//registry.npmjs.org/:_authToken" "${NODE_AUTH_TOKEN}"
+          fi
+          dest="${RUNNER_TEMP}/pack-cli"
+          rm -rf "$dest"
+          mkdir -p "$dest"
+          pnpm --dir cli pack --pack-destination "$dest"
+          tarball="$(find "$dest" -name '*.tgz' -print -quit)"
+          test -n "$tarball"
+          npm publish "$tarball" --access public

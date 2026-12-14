@@ -1,17 +1,9 @@
 /**
  * `bzr` commands for a real Bazaar server: log in, see who you are, manage
- * your apps. Without a command, `bzr` starts the mock (mock.ts).
+ * your apps (`bzr mock` is bzr.ts).
  */
 import { parseArgs } from "node:util";
 import { CliError, api, login, logout, serverUrl } from "./session.ts";
-
-export const cliCommands = new Set([
-  "login",
-  "logout",
-  "whoami",
-  "apps",
-  "help",
-]);
 
 export const usage = `bzr: Bazaar from the terminal
 

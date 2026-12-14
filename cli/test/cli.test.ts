@@ -20,7 +20,7 @@ const jwts: Record<string, string> = {};
 async function start(url: string) {
   const port = new URL(url).port;
   mocks.push(
-    spawn(process.execPath, ["src/mock.ts", "mock", "-p", port], {
+    spawn(process.execPath, ["src/bzr.ts", "mock", "-p", port], {
       cwd,
       stdio: "ignore",
     }),
@@ -58,7 +58,7 @@ function bzr(
   onStderr?: (text: string) => void,
 ): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["src/mock.ts", ...args], {
+    const child = spawn(process.execPath, ["src/bzr.ts", ...args], {
       cwd,
       env: { ...process.env, XDG_CONFIG_HOME: configHome, BAZAAR_URL: "" },
     });

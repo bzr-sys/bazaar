@@ -20,7 +20,8 @@ pnpm workspaces + Turbo.
 | `types/`          | `@bzr/bazaar-types`          | Types shared by SDK and server. Published, Apache 2.0                            |
 | `brand/`          | `@bzr/brand`                 | Logos, icons, design files, shared Tailwind/DaisyUI styling                      |
 | `website/`        | `@bzr/website`               | Marketing site and docs (Astro + Starlight, docs in `website/src/content/docs/`) |
-| `mock/`           | `@bzr/bazaar-mock`           | `bzr`: mock server for developing apps locally (`npx bzr`), and the CLI for a real Bazaar (`bzr login`, `bzr apps`). Published                   |
+| `mock/`           | `@bzr/bazaar-mock`           | Mock server for developing apps locally (`npx bazaar-mock`). Published           |
+| `cli/`            | `@bzr/bazaar-cli`            | `bzr`: Bazaar from the terminal (`bzr login`, `bzr apps`, `bzr mock`). Published, Apache 2.0 |
 
 `docs/adr/` holds architecture decision records.
 
@@ -84,6 +85,7 @@ Pushing a tag publishes to npm (`.github/workflows/publish-*.yml`). The workflow
 | `sdk-vX.Y.Z`   | `@bzr/bazaar-types` (if that version isn't on npm yet), then `@bzr/bazaar` |
 | `types-vX.Y.Z` | `@bzr/bazaar-types` only                                                   |
 | `mock-vX.Y.Z`  | `@bzr/bazaar-mock`, with the dashboard bundled                             |
+| `cli-vX.Y.Z`   | `@bzr/bazaar-cli`; publish the mock version it depends on first            |
 
 ```bash
 git tag sdk-v1.12.0 && git push origin sdk-v1.12.0

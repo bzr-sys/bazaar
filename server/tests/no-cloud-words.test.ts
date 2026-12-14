@@ -17,6 +17,8 @@ const roots = [
   "types/src",
   "mock/src",
   "mock/test",
+  "cli/src",
+  "cli/test",
 ];
 const code = /\.(ts|vue|js|mjs)$/;
 const skipped = new Set(["node_modules", "dist", ".db"]);
