@@ -18,7 +18,7 @@ This is core: one server, no account limits and no payments. Bazaar's cloud (a s
 - `AppData` (`server/appdata/index.ts`) is a class to extend: `createRefusal` (why a DB isn't created here) and `lockedMessage`.
 - `ServerConfig`: `extensions` (routes at the root, routes under `/api/v1` mounted before core's, Socket.IO middleware after its authentication, CSP sources, record fields clients see, `atOwner` asked before core handles a request about an org or team, after authentication, which may answer instead, `onRevoked` after this server closed a revoked app's or token's sockets), `publicUrl()` (the API URL answers and listing icons name, asked each time), `getDataLocation` (the API that keeps another owner's data, for `createContext`). The dashboard's counterpart is `startDashboard(extensions)` (`frontend/src/dashboard.ts`, `extensions.ts`): a deployment starts the dashboard with its routes, nav, account cards, form fields and what an app's login goes back with (`appReturn`; core: nothing); `main.ts` starts it with none. Its styles import `app.css` and add their own sources.
 
-The mock (`mock/`, `npx bazaar-mock`, or `bzr mock` from the CLI in `cli/`) uses the same seams: `mockMarket` (anyone sells, buying takes no payment, the SDK's purchase popups are plain pages in `market.ts`) and, with `-c`, `fileLimits` from a config file (`config.ts`). `run.ts` starts it; the cloud starts its own mock with it.
+The mock (`mock/`, run as `bzr mock` by the CLI in `cli/`) uses the same seams: `mockMarket` (anyone sells, buying takes no payment, the SDK's purchase popups are plain pages in `market.ts`) and, with `-c`, `fileLimits` from a config file (`config.ts`). `run.ts` starts it; the cloud starts its own mock with it.
 
 ## SQL Storage Prefixes
 

@@ -8,7 +8,7 @@ if (command === "--version") {
 } else if (command === "mock") {
   // The mock reads its options from argv and starts on import
   process.argv.splice(2, 1);
-  await import("@bzr/bazaar-mock");
+  await import("@bzr/bazaar-mock/src/mock.ts");
 } else {
   process.exitCode = await runCli(process.argv.slice(2));
 }

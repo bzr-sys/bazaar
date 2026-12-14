@@ -4,9 +4,8 @@ Bazaar is Fair Source. Read it, run it, change it, build products on it. The one
 
 | Part                                     | Licence                                                                 |
 | ---------------------------------------- | ----------------------------------------------------------------------- |
-| Server, dashboard, mock, website, docs   | [FSL-1.1-ALv2](LICENSE): any use except a competing service; Apache 2.0 two years after each release |
+| Server, dashboard, mock, CLI, website, docs | [FSL-1.1-ALv2](LICENSE): any use except a competing service; Apache 2.0 two years after each release |
 | SDK (`@bzr/bazaar`), types (`@bzr/bazaar-types`) | [Apache 2.0](sdk/LICENSE): ship them in your app                 |
-| CLI (`@bzr/bazaar-cli`)                  | [Apache 2.0](cli/LICENSE); `bzr mock` runs the mock, which stays FSL     |
 | Logos (`brand/`)                         | All rights reserved ([brand/LICENSE](brand/LICENSE)); name and logos: [TRADEMARKS.md](TRADEMARKS.md) |
 
 The licence text decides; this page explains it.

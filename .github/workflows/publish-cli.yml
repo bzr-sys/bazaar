@@ -1,8 +1,15 @@
 name: Publish CLI to NPM
 
 # Trusted publishing: id-token: write. NPM_TOKEN is the fallback (NODE_AUTH_TOKEN).
-# Same upload steps as publish-mock.yml (see there). pnpm pack turns the
-# `workspace:^` mock dependency into the mock's version: publish that first.
+# Do not add a 2FA-bypass automation token. An empty token is removed so it does
+# not override OIDC. The bundle includes the mock and the (unpublished) server;
+# prepack strips them from the published manifest. ignore-scripts is true in
+# .npmrc, so pack turns scripts back on.
+#
+# pnpm 10 prefers a static _authToken over OIDC. Pack with pnpm (so prepack runs)
+# and upload with npm publish. setup-node@v4 registry-url is omitted because it
+# exports a dummy NODE_AUTH_TOKEN. Do not pass --provenance: this repository is
+# private, and npm only accepts provenance from a public GitHub source.
 
 on:
   push:
@@ -29,8 +36,19 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build types
+        run: pnpm --filter @bzr/bazaar-types run build
+
+      - name: Build frontend (the mock serves the dashboard)
+        run: pnpm --filter @bzr/bazaar-frontend run build
+
       - name: Build CLI
         run: pnpm --dir cli run build
+
+      - name: Copy frontend dist to the CLI
+        run: |
+          mkdir -p cli/dist/frontend
+          cp -r frontend/dist/* cli/dist/frontend/
 
       - name: Publish CLI
         env:
@@ -48,7 +66,7 @@ jobs:
           dest="${RUNNER_TEMP}/pack-cli"
           rm -rf "$dest"
           mkdir -p "$dest"
-          pnpm --dir cli pack --pack-destination "$dest"
+          pnpm --dir cli pack --pack-destination "$dest" --config.ignore-scripts=false
           tarball="$(find "$dest" -name '*.tgz' -print -quit)"
           test -n "$tarball"
           npm publish "$tarball" --access public
