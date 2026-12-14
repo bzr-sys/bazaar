@@ -3,6 +3,7 @@
  * your apps (`bzr mock` is bzr.ts).
  */
 import { parseArgs } from "node:util";
+import type { App } from "@bzr/bazaar-server/types/db-records.ts";
 import {
   CliError,
   api,
@@ -27,16 +28,16 @@ export const usage = `bzr: Bazaar from the terminal
 
   --server <url>  the Bazaar server to log in to; default BAZAAR_URL. One login at a
                   time: the next replaces it. The other commands use that server.
-  --json          print JSON (the default when the output isn't a terminal)`;
+  --redirect-uri  where Bazaar may send users back after login; default the app url.
+                  ... after an option: give it once per value
+  --org <id>      the org that owns the app, instead of you; you must be its admin.
+                  Org IDs: bzr whoami
+  --json          print JSON (the default when the output isn't a terminal)
 
-interface App {
-  id: string;
-  name: string;
-  url: string;
-  redirectUris?: string[];
-  ownerId: string;
-  ownerType?: string;
-}
+Examples:
+  bzr apps create --name "Retreat RSVP" --url https://rsvp.example \\
+    --redirect-uri https://rsvp.example/ --redirect-uri http://localhost:5173/
+  bzr apps create --name "Team Board" --url https://board.example --org <org id>`;
 
 type Print = (line: string) => void;
 
@@ -54,7 +55,7 @@ function table(rows: string[][], print: Print): void {
 function showApp(app: App, print: Print): void {
   print(`${app.name}  (${app.id})`);
   print(`  url            ${app.url}`);
-  print(`  redirect URIs  ${(app.redirectUris ?? []).join(", ") || "none"}`);
+  print(`  redirect URIs  ${app.redirectUris.join(", ") || "none"}`);
   print(`  owner          ${app.ownerType ?? "user"} ${app.ownerId}`);
 }
 
@@ -203,7 +204,7 @@ async function apps(
       const remove = new Set(o["remove-redirect-uri"] ?? []);
       const redirectUris = [
         ...new Set([
-          ...(cur.redirectUris ?? []).filter((u) => !remove.has(u)),
+          ...cur.redirectUris.filter((u) => !remove.has(u)),
           ...(o["add-redirect-uri"] ?? []),
         ]),
       ];
