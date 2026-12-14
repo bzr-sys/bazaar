@@ -63,3 +63,15 @@ it("public code never speaks the cloud's words", () => {
   }
   expect(found).toEqual([]);
 });
+
+// Turbo would replay this test from its cache after a change it doesn't hash
+it("turbo reruns the server's tests when a scanned file changes", () => {
+  const turbo = JSON.parse(readFileSync(join(repo, "turbo.json"), "utf8")) as {
+    tasks: Record<string, { inputs?: string[] }>;
+  };
+  const inputs = turbo.tasks["@bzr/bazaar-server#test"]?.inputs ?? [];
+  const missing = roots
+    .filter((root) => root !== "server")
+    .filter((root) => !inputs.includes(`$TURBO_ROOT$/${root}/**`));
+  expect(missing).toEqual([]);
+});

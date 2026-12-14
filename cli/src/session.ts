@@ -230,7 +230,7 @@ function receiveCode(state: string): Promise<{
 /**
  * Log in through the browser; prints the URL in case it doesn't open.
  * Replaces the login there was, ending its grant. Returns the server that
- * granted, which the CLI calls from then on (the account's, e.g. its region)
+ * granted, which the CLI calls from then on (where the account lives)
  */
 export async function login(
   server: string,
