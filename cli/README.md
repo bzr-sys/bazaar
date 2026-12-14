@@ -89,7 +89,7 @@ Log in once in the browser, then create an app and add the address you publish i
 
 ```bash
 npm install -g @bzr/bazaar-cli
-bzr login --server https://your-bazaar.example   # opens the browser to connect
+bzr login --server your-bazaar.example           # opens the browser to connect
 bzr whoami
 bzr apps create --name "Retreat RSVP" --url https://rsvp.example
 bzr apps update <id> --add-redirect-uri https://rsvp.example/
@@ -99,7 +99,7 @@ bzr help                                         # every command
 ```
 
 - `login` opens the dashboard's consent page; allow it, and the CLI gets its own access, limited to reading and managing your apps. It can't see your apps' data or change your account. End it under Account → Connected tools, or with `bzr logout`.
-- `login` takes the server from `--server`, else `BAZAAR_URL`. One login at a time: logging in again replaces it (and ends the old access); every other command uses that server. Tokens are kept in `~/.config/bazaar/credentials.json` (only you can read it) and refreshed on their own; after 90 days, log in again. When another server answers the login (its `iss`, e.g. where your account lives), the CLI swaps the code and calls there.
+- `login` takes the server from `--server`, else `BAZAAR_URL` (a host alone means https). That server may hand you to the one your account lives on (its `iss`): the CLI then calls that one, and `login` and `whoami` print it. One login at a time: logging in again replaces it (and ends the old access); every other command uses that server. Tokens are kept in `~/.config/bazaar/credentials.json` (only you can read it) and refreshed on their own; after 90 days, log in again.
 - Output is JSON when it isn't a terminal, or with `--json`. Exit codes: 0 done, 1 failed, 2 wrong usage, 4 not logged in.
 
 ## License

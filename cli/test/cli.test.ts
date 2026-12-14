@@ -121,6 +121,10 @@ test("login needs a server; --server only on login", async () => {
   expect(none.err).toContain(
     "bzr: Which Bazaar? Pass --server <url> or set BAZAAR_URL.",
   );
+  // A host alone is https
+  const bare = await bzr(["login", "--server", "localhost:1", "--no-browser"]);
+  expect(bare.code).toBe(1);
+  expect(bare.err).toContain("bzr: Can't reach https://localhost:1");
   const other = await bzr(["whoami", "--server", server]);
   expect(other.code).toBe(2);
   expect(other.err).toContain("bzr: --server is for bzr login");
@@ -232,8 +236,10 @@ test("consent answered by another server: the CLI swaps and calls there", async 
   const logged = await login(true, home);
   expect(logged.err).not.toContain("bzr:");
   expect(logged.code).toBe(0);
+  // It says where it went
+  expect(logged.out).toContain(`Logged in to ${home} as Cli Tester`);
 
-  // Still addressed by the server asked; the account's server answers
+  // Calls go to the account's server, not the one asked
   const created = await bzr([
     "apps",
     "create",
@@ -252,7 +258,7 @@ test("consent answered by another server: the CLI swaps and calls there", async 
   expect((await at(server)).map((a) => a.id)).not.toContain(id);
 
   const me = await bzr(["whoami", "--json"]);
-  expect(JSON.parse(me.out)).toMatchObject({ server });
-  expect((await bzr(["logout"])).code).toBe(0);
+  expect(JSON.parse(me.out)).toMatchObject({ server: home });
+  expect((await bzr(["logout"])).out).toContain(`Logged out of ${home}`);
   expect(await grantsAt(home)).toEqual([]);
 }, 30_000);

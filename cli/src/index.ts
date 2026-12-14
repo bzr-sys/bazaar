@@ -26,8 +26,9 @@ export const usage = `bzr: Bazaar from the terminal
   bzr apps delete <id> --yes
   bzr mock [options]                          start the mock server (bzr mock -h)
 
-  --server <url>  the Bazaar server to log in to; default BAZAAR_URL. One login at a
-                  time: the next replaces it. The other commands use that server.
+  --server <url>  the Bazaar server to log in to (https if no scheme); default
+                  BAZAAR_URL. It may hand you to your account's server, which login
+                  prints. One login at a time: the next replaces it.
   --redirect-uri  where Bazaar may send users back after login; default the app url.
                   ... after an option: give it once per value
   --org <id>      the org that owns the app, instead of you; you must be its admin.
@@ -115,8 +116,7 @@ async function run(argv: string[], print: Print): Promise<number> {
 
   switch (command) {
     case "login": {
-      const server = serverUrl(o.server);
-      await login(server, {
+      const server = await login(serverUrl(o.server), {
         browser: o["no-browser"] !== true,
         print: (l) => console.error(l),
       });

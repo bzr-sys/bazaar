@@ -33,8 +33,6 @@ export class CliError extends Error {
 }
 
 export interface Tokens {
-  /** The server logged in to, as given */
-  server: string;
   /** The server that issued them, which the CLI calls */
   issuer: string;
   accessToken: string;
@@ -81,7 +79,7 @@ async function save(tokens: Tokens | undefined): Promise<void> {
   await rename(tmp, credentialsFile());
 }
 
-/** The server to log in to: `--server`, else BAZAAR_URL */
+/** The server to log in to: `--server`, else BAZAAR_URL; https if no scheme */
 export function serverUrl(flag: string | undefined): string {
   const given = flag ?? process.env.BAZAAR_URL;
   if (given == null || given === "") {
@@ -91,7 +89,9 @@ export function serverUrl(flag: string | undefined): string {
     );
   }
   try {
-    return new URL(given).origin;
+    return new URL(
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(given) ? given : `https://${given}`,
+    ).origin;
   } catch {
     throw new CliError(`Not a URL: ${given}`, 2);
   }
@@ -99,7 +99,7 @@ export function serverUrl(flag: string | undefined): string {
 
 /** The server logged in to, if any */
 export async function loggedIn(): Promise<string | undefined> {
-  return (await read())?.server;
+  return (await read())?.issuer;
 }
 
 async function metadata(server: string): Promise<Metadata> {
@@ -116,7 +116,6 @@ async function metadata(server: string): Promise<Metadata> {
 }
 
 async function tokenRequest(
-  server: string,
   meta: Metadata,
   form: Record<string, string>,
 ): Promise<Tokens> {
@@ -135,7 +134,6 @@ async function tokenRequest(
     );
   }
   return {
-    server,
     issuer,
     accessToken: body.access_token,
     refreshToken: body.refresh_token as string,
@@ -217,12 +215,13 @@ function receiveCode(state: string): Promise<{
 
 /**
  * Log in through the browser; prints the URL in case it doesn't open.
- * Replaces the login there was, ending its grant.
+ * Replaces the login there was, ending its grant. Returns the server that
+ * granted, which the CLI calls from then on (the account's, e.g. its region)
  */
 export async function login(
   server: string,
   opts: { browser: boolean; print: (line: string) => void },
-): Promise<void> {
+): Promise<string> {
   const meta = await metadata(server);
   const state = randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
@@ -252,7 +251,7 @@ export async function login(
       throw new CliError(`Login answered by an unknown server: ${got.iss}`, 4);
     }
   }
-  const tokens = await tokenRequest(server, issuer, {
+  const tokens = await tokenRequest(issuer, {
     grant_type: "authorization_code",
     code: got.code,
     redirect_uri: redirectUri,
@@ -261,6 +260,7 @@ export async function login(
   const before = await read();
   await save(tokens);
   if (before != null) await revoke(before).catch(() => {});
+  return tokens.issuer;
 }
 
 async function revoke(tokens: Tokens): Promise<void> {
@@ -284,7 +284,7 @@ export async function logout(): Promise<string | undefined> {
   } finally {
     await save(undefined);
   }
-  return tokens.server;
+  return tokens.issuer;
 }
 
 const notLoggedIn = () =>
@@ -299,11 +299,10 @@ const refreshOnce = (tokens: Tokens) => (refreshing ??= refresh(tokens));
 
 async function refresh(tokens: Tokens): Promise<Tokens> {
   try {
-    const next = await tokenRequest(
-      tokens.server,
-      await metadata(tokens.issuer),
-      { grant_type: "refresh_token", refresh_token: tokens.refreshToken },
-    );
+    const next = await tokenRequest(await metadata(tokens.issuer), {
+      grant_type: "refresh_token",
+      refresh_token: tokens.refreshToken,
+    });
     await save(next);
     return next;
   } catch (e) {
