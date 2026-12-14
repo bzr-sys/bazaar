@@ -128,9 +128,10 @@ async function tokenRequest(
   });
   const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   if (!res.ok || typeof body.access_token !== "string") {
+    // Only `invalid_grant` means the login is gone; else the server failed
     throw new CliError(
       `Login failed: ${String(body.error_description ?? body.error ?? res.status)}`,
-      4,
+      body.error === "invalid_grant" ? 4 : 1,
     );
   }
   return {
@@ -289,6 +290,13 @@ export async function logout(): Promise<string | undefined> {
 const notLoggedIn = () =>
   new CliError("Not logged in. Run: bzr login --server <url>", 4);
 
+/**
+ * One refresh per run: a refresh token works once, and using it again
+ * ends the grant (calls run in parallel, e.g. whoami)
+ */
+let refreshing: Promise<Tokens> | undefined;
+const refreshOnce = (tokens: Tokens) => (refreshing ??= refresh(tokens));
+
 async function refresh(tokens: Tokens): Promise<Tokens> {
   try {
     const next = await tokenRequest(
@@ -316,7 +324,7 @@ export async function api<T>(
   let tokens = await read();
   if (tokens == null) throw notLoggedIn();
   if (tokens.expiresAt - 30_000 < Date.now()) {
-    tokens = await refresh(tokens);
+    tokens = await refreshOnce(tokens);
   }
   const call = (t: Tokens) =>
     fetch(`${t.issuer}/api/v1${path}`, {
@@ -328,7 +336,7 @@ export async function api<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   let res = await call(tokens);
-  if (res.status === 401) res = await call(await refresh(tokens));
+  if (res.status === 401) res = await call(await refreshOnce(tokens));
   const text = await res.text();
   let parsed: unknown;
   try {

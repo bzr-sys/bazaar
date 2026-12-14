@@ -202,6 +202,15 @@ for (const { factory, name } of getDbCases()) {
         expect(refused.body).toEqual({
           message: "This tool token lacks the apps:write scope",
         });
+        // The orgs to create apps under go with reading apps
+        const writeOnly = await connect(jwt, "apps:write");
+        const orgs = await request(httpServer)
+          .get("/api/v1/organizations")
+          .set(as(writeOnly.access_token));
+        expect(orgs.status).toBe(403);
+        expect(orgs.body).toEqual({
+          message: "This tool token lacks the apps:read scope",
+        });
 
         const write = await connect(jwt);
         const fee = await request(httpServer)
@@ -415,6 +424,28 @@ for (const { factory, name } of getDbCases()) {
           refresh_token: c.refresh_token,
         });
         expect(refresh.body.error).toBe("invalid_grant");
+      });
+
+      it("lists no grant whose refresh token ran out", async () => {
+        const jwt = await login("idle@example.com");
+        const t = await connect(jwt);
+        const list = () =>
+          request(httpServer).get("/api/v1/tools/grants").set(as(jwt));
+        const [grant] = (await list()).body as { id: string }[];
+        expect(grant).toBeDefined();
+        await localStores(ctx().serverConfig.stores).toolGrants.update({
+          id: grant!.id,
+          refreshTokenExpiresAt: new Date(Date.now() - 1000),
+        });
+        expect((await list()).body).toEqual([]);
+        expect(
+          (
+            await token({
+              grant_type: "refresh_token",
+              refresh_token: t.refresh_token,
+            })
+          ).body.error,
+        ).toBe("invalid_grant");
       });
 
       it("publishes its endpoints (RFC 8414)", async () => {

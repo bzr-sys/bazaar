@@ -309,7 +309,7 @@ export const revokeToolToken =
     res.status(200).json({});
   };
 
-/** The user's grants in use (pending and run-out ones left out) */
+/** The user's grants in use (pending, run-out and idle-too-long ones left out) */
 export const listToolGrants = createRestHandler(
   {},
   async ({ userId, stores, res }) => {
@@ -318,7 +318,10 @@ export const listToolGrants = createRestHandler(
     res.json(
       mine
         .filter(
-          (g) => (g.refreshTokenHash ?? "") !== "" && !expired(g.expiresAt),
+          (g) =>
+            (g.refreshTokenHash ?? "") !== "" &&
+            !expired(g.expiresAt) &&
+            !expired(g.refreshTokenExpiresAt),
         )
         .map((g) => ({
           id: g.id,

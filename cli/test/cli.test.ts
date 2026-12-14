@@ -3,10 +3,18 @@
  * (the test answers it, as the dashboard would), then apps, then logout.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Tokens } from "../src/session.ts";
 
 const server = "http://localhost:3405";
 /** Another server, where the account lives and that answers the login */
@@ -138,6 +146,37 @@ test("login, apps, logout", async () => {
 
   const me = await bzr(["whoami", "--json"]);
   expect(JSON.parse(me.out)).toMatchObject({ server, handle: "clitester" });
+
+  // Access token run out: whoami's two calls refresh once, the grant lives
+  const saved = () => JSON.parse(readFileSync(file, "utf8")) as Tokens;
+  const edit = (change: Partial<Tokens>) =>
+    writeFileSync(file, JSON.stringify({ ...saved(), ...change }));
+  edit({ expiresAt: 0 });
+  const refreshed = await bzr(["whoami"]);
+  expect(refreshed.err).toBe("");
+  expect(refreshed.code).toBe(0);
+  expect(await grantsAt(server)).toHaveLength(1);
+
+  // A server failing the refresh doesn't log out
+  const failing = createServer((req, res) => {
+    const at = `http://127.0.0.1:${(failing.address() as { port: number }).port}`;
+    if (req.url === "/.well-known/oauth-authorization-server") {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ issuer: at, token_endpoint: `${at}/token` }));
+    } else res.writeHead(502).end();
+  });
+  await new Promise<void>((r) => failing.listen(0, "127.0.0.1", r));
+  const issuer = saved().issuer;
+  edit({
+    expiresAt: 0,
+    issuer: `http://127.0.0.1:${(failing.address() as { port: number }).port}`,
+  });
+  const down = await bzr(["whoami"]);
+  failing.close();
+  expect(down.code).toBe(1);
+  expect(down.err).toContain("bzr: Login failed: 502");
+  edit({ issuer });
+  expect((await bzr(["whoami"])).code).toBe(0);
 
   const created = await bzr([
     "apps",

@@ -292,7 +292,7 @@ export interface SessionRecord {
 export interface ToolGrantRecord {
   id: string;
   userId: string;
-  /** A built-in tool client (`server/tools/clients.ts`) */
+  /** A built-in tool client (`toolClients` in `server/tools/index.ts`) */
   clientId: string;
   scopes: string[];
   /** What the tokens are for (RFC 8707 `resource`); the server's URL */
