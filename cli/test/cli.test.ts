@@ -102,6 +102,22 @@ function login(allow: boolean, at = server) {
   });
 }
 
+const grantsAt = (url: string) =>
+  fetch(`${url}/api/v1/tools/grants`, {
+    headers: { authorization: `Bearer ${jwts[url]}` },
+  }).then((r) => r.json() as Promise<unknown[]>);
+
+test("login needs a server; --server only on login", async () => {
+  const none = await bzr(["login", "--no-browser"]);
+  expect(none.code).toBe(2);
+  expect(none.err).toContain(
+    "bzr: Which Bazaar? Pass --server <url> or set BAZAAR_URL.",
+  );
+  const other = await bzr(["whoami", "--server", server]);
+  expect(other.code).toBe(2);
+  expect(other.err).toContain("bzr: --server is for bzr login");
+});
+
 test("refused consent logs nothing in", async () => {
   const res = await login(false);
   expect(res.code).toBe(4);
@@ -116,7 +132,10 @@ test("login, apps, logout", async () => {
   const file = join(configHome, "bazaar", "credentials.json");
   expect(statSync(file).mode & 0o777).toBe(0o600);
 
-  // The only server logged in to: no --server needed
+  // Logging in again replaces the login and ends its grant
+  expect((await login(true)).code).toBe(0);
+  expect(await grantsAt(server)).toHaveLength(1);
+
   const me = await bzr(["whoami", "--json"]);
   expect(JSON.parse(me.out)).toMatchObject({ server, handle: "clitester" });
 
@@ -159,13 +178,15 @@ test("login, apps, logout", async () => {
   const out = await bzr(["logout"]);
   expect(out.out).toContain(`Logged out of ${server}`);
   // The grant ended on the server, not only here
-  const grants = await fetch(`${server}/api/v1/tools/grants`, {
-    headers: { authorization: `Bearer ${jwts[server]}` },
-  });
-  expect(await grants.json()).toEqual([]);
-  const after = await bzr(["whoami", "--server", server]);
+  expect(await grantsAt(server)).toEqual([]);
+  const after = await bzr(["whoami"]);
   expect(after.code).toBe(4);
-  expect(after.err).toContain(`bzr: Not logged in to ${server}.`);
+  expect(after.err).toContain(
+    "bzr: Not logged in. Run: bzr login --server <url>",
+  );
+  const again = await bzr(["logout"]);
+  expect(again.code).toBe(0);
+  expect(again.out).toContain("Not logged in");
 }, 30_000);
 
 test("consent answered by another server: the CLI swaps and calls there", async () => {
@@ -177,8 +198,6 @@ test("consent answered by another server: the CLI swaps and calls there", async 
   const created = await bzr([
     "apps",
     "create",
-    "--server",
-    server,
     "--name",
     "Home App",
     "--url",
@@ -193,9 +212,8 @@ test("consent answered by another server: the CLI swaps and calls there", async 
   expect((await at(home)).map((a) => a.id)).toContain(id);
   expect((await at(server)).map((a) => a.id)).not.toContain(id);
 
-  expect((await bzr(["logout", "--server", server])).code).toBe(0);
-  const grants = await fetch(`${home}/api/v1/tools/grants`, {
-    headers: { authorization: `Bearer ${jwts[home]}` },
-  });
-  expect(await grants.json()).toEqual([]);
+  const me = await bzr(["whoami", "--json"]);
+  expect(JSON.parse(me.out)).toMatchObject({ server });
+  expect((await bzr(["logout"])).code).toBe(0);
+  expect(await grantsAt(home)).toEqual([]);
 }, 30_000);

@@ -3,12 +3,19 @@
  * your apps (`bzr mock` is bzr.ts).
  */
 import { parseArgs } from "node:util";
-import { CliError, api, login, logout, serverUrl } from "./session.ts";
+import {
+  CliError,
+  api,
+  loggedIn,
+  login,
+  logout,
+  serverUrl,
+} from "./session.ts";
 
 export const usage = `bzr: Bazaar from the terminal
 
-  bzr login [--server <url>] [--no-browser]   connect to your account in the browser
-  bzr logout [--server <url>]                 end the CLI's access
+  bzr login --server <url> [--no-browser]     connect to your account in the browser
+  bzr logout                                  end the CLI's access
   bzr whoami                                  who you are, and your orgs
   bzr apps list
   bzr apps get <id>
@@ -18,7 +25,8 @@ export const usage = `bzr: Bazaar from the terminal
   bzr apps delete <id> --yes
   bzr mock [options]                          start the mock server (bzr mock -h)
 
-  --server <url>  the Bazaar server; default BAZAAR_URL, else the one you're logged in to
+  --server <url>  the Bazaar server to log in to; default BAZAAR_URL. One login at a
+                  time: the next replaces it. The other commands use that server.
   --json          print JSON (the default when the output isn't a terminal)`;
 
 interface App {
@@ -100,38 +108,32 @@ async function run(argv: string[], print: Print): Promise<number> {
     if (json) print(JSON.stringify(value, null, 2));
     else human();
   };
-  const server = await serverUrl(o.server);
+  if (o.server != null && command !== "login") {
+    throw new CliError("--server is for bzr login", 2);
+  }
 
   switch (command) {
     case "login": {
+      const server = serverUrl(o.server);
       await login(server, {
         browser: o["no-browser"] !== true,
         print: (l) => console.error(l),
       });
-      const me = await api<{ name?: string; handle?: string }>(
-        server,
-        "GET",
-        "/users",
-      );
+      const me = await api<{ name?: string; handle?: string }>("GET", "/users");
       print(`Logged in to ${server} as ${me.name ?? ""} (@${me.handle ?? ""})`);
       return 0;
     }
-    case "logout":
-      print(
-        (await logout(server))
-          ? `Logged out of ${server}`
-          : `Not logged in to ${server}`,
-      );
+    case "logout": {
+      const server = await logout();
+      print(server == null ? "Not logged in" : `Logged out of ${server}`);
       return 0;
+    }
     case "whoami": {
       const [me, orgs] = await Promise.all([
-        api<{ id: string; name?: string; handle?: string }>(
-          server,
-          "GET",
-          "/users",
-        ),
-        api<{ id: string; name?: string }[]>(server, "GET", "/organizations"),
+        api<{ id: string; name?: string; handle?: string }>("GET", "/users"),
+        api<{ id: string; name?: string }[]>("GET", "/organizations"),
       ]);
+      const server = await loggedIn();
       out({ server, ...me, orgs }, () => {
         print(`${me.name ?? ""} (@${me.handle ?? ""})  ${me.id}  on ${server}`);
         for (const org of orgs) print(`  org ${org.name ?? ""}  ${org.id}`);
@@ -139,14 +141,13 @@ async function run(argv: string[], print: Print): Promise<number> {
       return 0;
     }
     case "apps":
-      return apps(server, sub, id, o, out, print);
+      return apps(sub, id, o, out, print);
     default:
       throw new CliError(`Unknown command: ${command}\n\n${usage}`, 2);
   }
 }
 
 async function apps(
-  server: string,
   sub: string | undefined,
   id: string | undefined,
   o: {
@@ -167,7 +168,7 @@ async function apps(
   };
   switch (sub) {
     case "list": {
-      const list = await api<App[]>(server, "GET", "/apps");
+      const list = await api<App[]>("GET", "/apps");
       out(list, () => {
         if (list.length === 0) print("No apps yet. Make one: bzr apps create");
         else
@@ -179,7 +180,7 @@ async function apps(
       return 0;
     }
     case "get": {
-      const app = await api<App>(server, "GET", `/apps/${needId()}`);
+      const app = await api<App>("GET", `/apps/${needId()}`);
       out(app, () => showApp(app, print));
       return 0;
     }
@@ -187,7 +188,7 @@ async function apps(
       if (o.name == null || o.url == null) {
         throw new CliError("bzr apps create --name <name> --url <app url>", 2);
       }
-      const app = await api<App>(server, "POST", "/apps", {
+      const app = await api<App>("POST", "/apps", {
         name: o.name,
         url: o.url,
         redirectUris: o["redirect-uri"] ?? [o.url],
@@ -198,7 +199,7 @@ async function apps(
     }
     case "update": {
       const path = `/apps/${needId()}`;
-      const cur = await api<App>(server, "GET", path);
+      const cur = await api<App>("GET", path);
       const remove = new Set(o["remove-redirect-uri"] ?? []);
       const redirectUris = [
         ...new Set([
@@ -207,7 +208,7 @@ async function apps(
         ]),
       ];
       // PUT replaces name, url and redirect URIs
-      const app = await api<App>(server, "PUT", path, {
+      const app = await api<App>("PUT", path, {
         name: o.name ?? cur.name,
         url: o.url ?? cur.url,
         redirectUris,
@@ -218,13 +219,13 @@ async function apps(
     case "delete": {
       const path = `/apps/${needId()}`;
       if (o.yes !== true) {
-        const app = await api<App>(server, "GET", path);
+        const app = await api<App>("GET", path);
         throw new CliError(
           `Deleting ${app.name} can't be undone. Add --yes to delete it.`,
           2,
         );
       }
-      await api(server, "DELETE", path);
+      await api("DELETE", path);
       out({ id, deleted: true }, () => print(`Deleted ${id}`));
       return 0;
     }

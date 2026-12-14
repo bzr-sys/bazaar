@@ -1,7 +1,7 @@
 /**
  * The CLI's login to a Bazaar server: OAuth 2.1 with the dashboard's consent
- * page (loopback redirect + PKCE, RFC 8252), tokens kept per server URL in a
- * file only the user can read, refreshed when they run out. The server that
+ * page (loopback redirect + PKCE, RFC 8252). One login at a time, kept in a
+ * file only the user can read, refreshed when it runs out. The server that
  * answers the consent (RFC 9207 `iss`) may be another than the one asked,
  * e.g. where the account lives: the CLI then talks to that one.
  */
@@ -33,6 +33,8 @@ export class CliError extends Error {
 }
 
 export interface Tokens {
+  /** The server logged in to, as given */
+  server: string;
   /** The server that issued them, which the CLI calls */
   issuer: string;
   accessToken: string;
@@ -58,54 +60,46 @@ function configDir(): string {
 }
 const credentialsFile = () => join(configDir(), "credentials.json");
 
-async function readAll(): Promise<Record<string, Tokens>> {
+async function read(): Promise<Tokens | undefined> {
   try {
     return JSON.parse(await readFile(credentialsFile(), "utf8"));
   } catch {
-    return {};
+    return undefined;
   }
 }
 
-async function writeAll(all: Record<string, Tokens>): Promise<void> {
+async function save(tokens: Tokens | undefined): Promise<void> {
+  if (tokens == null) {
+    await rm(credentialsFile(), { force: true });
+    return;
+  }
   const dir = configDir();
   await mkdir(dir, { recursive: true, mode: 0o700 });
   await chmod(dir, 0o700);
   const tmp = join(dir, `.credentials.${randomBytes(6).toString("hex")}`);
-  await writeFile(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+  await writeFile(tmp, JSON.stringify(tokens, null, 2), { mode: 0o600 });
   await rename(tmp, credentialsFile());
 }
 
-async function save(server: string, tokens: Tokens | undefined) {
-  const all = await readAll();
-  if (tokens == null) delete all[server];
-  else all[server] = tokens;
-  if (Object.keys(all).length === 0) {
-    await rm(credentialsFile(), { force: true });
-  } else {
-    await writeAll(all);
+/** The server to log in to: `--server`, else BAZAAR_URL */
+export function serverUrl(flag: string | undefined): string {
+  const given = flag ?? process.env.BAZAAR_URL;
+  if (given == null || given === "") {
+    throw new CliError(
+      "Which Bazaar? Pass --server <url> or set BAZAAR_URL.",
+      2,
+    );
+  }
+  try {
+    return new URL(given).origin;
+  } catch {
+    throw new CliError(`Not a URL: ${given}`, 2);
   }
 }
 
-/** The server: `--server`, else BAZAAR_URL, else the only one logged in to */
-export async function serverUrl(flag: string | undefined): Promise<string> {
-  const given = flag ?? process.env.BAZAAR_URL;
-  if (given != null && given !== "") {
-    let url: URL;
-    try {
-      url = new URL(given);
-    } catch {
-      throw new CliError(`Not a URL: ${given}`, 2);
-    }
-    return url.origin;
-  }
-  const known = Object.keys(await readAll());
-  if (known.length === 1) return known[0]!;
-  throw new CliError(
-    known.length === 0
-      ? "Which Bazaar? Pass --server <url> or set BAZAAR_URL."
-      : `Logged in to several: ${known.join(", ")}. Pass --server <url>.`,
-    2,
-  );
+/** The server logged in to, if any */
+export async function loggedIn(): Promise<string | undefined> {
+  return (await read())?.server;
 }
 
 async function metadata(server: string): Promise<Metadata> {
@@ -122,6 +116,7 @@ async function metadata(server: string): Promise<Metadata> {
 }
 
 async function tokenRequest(
+  server: string,
   meta: Metadata,
   form: Record<string, string>,
 ): Promise<Tokens> {
@@ -139,6 +134,7 @@ async function tokenRequest(
     );
   }
   return {
+    server,
     issuer,
     accessToken: body.access_token,
     refreshToken: body.refresh_token as string,
@@ -218,7 +214,10 @@ function receiveCode(state: string): Promise<{
   });
 }
 
-/** Log in through the browser; prints the URL in case it doesn't open */
+/**
+ * Log in through the browser; prints the URL in case it doesn't open.
+ * Replaces the login there was, ending its grant.
+ */
 export async function login(
   server: string,
   opts: { browser: boolean; print: (line: string) => void },
@@ -252,53 +251,57 @@ export async function login(
       throw new CliError(`Login answered by an unknown server: ${got.iss}`, 4);
     }
   }
-  const tokens = await tokenRequest(issuer, {
+  const tokens = await tokenRequest(server, issuer, {
     grant_type: "authorization_code",
     code: got.code,
     redirect_uri: redirectUri,
     code_verifier: verifier,
   });
-  await save(server, tokens);
+  const before = await read();
+  await save(tokens);
+  if (before != null) await revoke(before).catch(() => {});
 }
 
-/** Ends the grant on the server and forgets the tokens */
-export async function logout(server: string): Promise<boolean> {
-  const tokens = (await readAll())[server];
-  if (tokens == null) return false;
+async function revoke(tokens: Tokens): Promise<void> {
+  const meta = await metadata(tokens.issuer);
+  await fetch(meta.revocation_endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: CLIENT_ID,
+      token: tokens.refreshToken,
+    }),
+  });
+}
+
+/** Ends the grant on the server and forgets the tokens; the server, if any */
+export async function logout(): Promise<string | undefined> {
+  const tokens = await read();
+  if (tokens == null) return undefined;
   try {
-    const meta = await metadata(tokens.issuer);
-    await fetch(meta.revocation_endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: CLIENT_ID,
-        token: tokens.refreshToken,
-      }),
-    });
+    await revoke(tokens);
   } finally {
-    await save(server, undefined);
+    await save(undefined);
   }
-  return true;
+  return tokens.server;
 }
 
-const notLoggedIn = (server: string) =>
-  new CliError(
-    `Not logged in to ${server}. Run: bzr login --server ${server}`,
-    4,
-  );
+const notLoggedIn = () =>
+  new CliError("Not logged in. Run: bzr login --server <url>", 4);
 
-async function refresh(server: string, tokens: Tokens): Promise<Tokens> {
+async function refresh(tokens: Tokens): Promise<Tokens> {
   try {
-    const next = await tokenRequest(await metadata(tokens.issuer), {
-      grant_type: "refresh_token",
-      refresh_token: tokens.refreshToken,
-    });
-    await save(server, next);
+    const next = await tokenRequest(
+      tokens.server,
+      await metadata(tokens.issuer),
+      { grant_type: "refresh_token", refresh_token: tokens.refreshToken },
+    );
+    await save(next);
     return next;
   } catch (e) {
     if (e instanceof CliError && e.code === 4) {
-      await save(server, undefined);
-      throw notLoggedIn(server);
+      await save(undefined);
+      throw notLoggedIn();
     }
     throw e;
   }
@@ -306,15 +309,14 @@ async function refresh(server: string, tokens: Tokens): Promise<Tokens> {
 
 /** A REST call to `/api/v1`, as the logged-in user */
 export async function api<T>(
-  server: string,
   method: string,
   path: string,
   body?: unknown,
 ): Promise<T> {
-  let tokens = (await readAll())[server];
-  if (tokens == null) throw notLoggedIn(server);
+  let tokens = await read();
+  if (tokens == null) throw notLoggedIn();
   if (tokens.expiresAt - 30_000 < Date.now()) {
-    tokens = await refresh(server, tokens);
+    tokens = await refresh(tokens);
   }
   const call = (t: Tokens) =>
     fetch(`${t.issuer}/api/v1${path}`, {
@@ -326,7 +328,7 @@ export async function api<T>(
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   let res = await call(tokens);
-  if (res.status === 401) res = await call(await refresh(server, tokens));
+  if (res.status === 401) res = await call(await refresh(tokens));
   const text = await res.text();
   let parsed: unknown;
   try {
