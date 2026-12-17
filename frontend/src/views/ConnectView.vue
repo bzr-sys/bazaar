@@ -71,7 +71,7 @@ const cannot = computed(() => {
     scopes.value.includes("apps:write") && !mayCreateApps(selection.value)
       ? "create apps, "
       : "";
-  const text = `${data}${create}change your account, send mail or sell as you, or set app fees.`;
+  const text = `${data}${create}change your account, send mail or notifications as you, sell as you, or set app fees.`;
   return text[0]!.toUpperCase() + text.slice(1);
 });
 

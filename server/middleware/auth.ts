@@ -302,6 +302,7 @@ export const authenticateSocket = (
     s.scope = Array.isArray(session.scope)
       ? session.scope
       : String(session.scope).split(" ");
+    s.sessionId = session.sessionId as string | undefined;
     s.accessTokenExpiresAt = session.accessTokenExpiresAt ?? new Date();
     if (toolGrantId != null) {
       s.toolGrantId = toolGrantId;

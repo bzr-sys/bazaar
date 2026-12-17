@@ -161,14 +161,14 @@ export const mutants: Mutant[] = [
   [
     "a tool notifies by sharing",
     "api/permissions.ts",
-    "      socket.toolGrantId != null &&\n",
-    "      false &&\n",
+    "socket.toolGrantId != null && notifies(notification)",
+    "false",
   ],
   [
-    "a tool mails by sharing without a notification",
+    "a tool notifies by sharing without createNotification",
     "api/permissions.ts",
-    '(notification.createNotification || notification.sendMessage !== "never")',
-    "notification.createNotification",
+    "notifies(notification)",
+    "notification?.createNotification",
   ],
   [
     "a tool's file URL doesn't name its grant",

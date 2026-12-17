@@ -58,7 +58,6 @@ for (const { factory, name } of getDbCases()) {
       let httpServer: http.Server;
       /** Another server on the same stores, told of revocations by `onRevoked` */
       let other: http.Server;
-      const mails: unknown[] = [];
       const audit: AuditLogRecord[] = [];
       const sockets: Socket[] = [];
 
@@ -70,9 +69,6 @@ for (const { factory, name } of getDbCases()) {
         sc.blobStore = getFsBlobStore(
           mkdtempSync(path.join(os.tmpdir(), "bzr-tool-data-")),
         );
-        sc.email = {
-          sendBzrEmail: async (...mail: unknown[]) => void mails.push(mail),
-        };
         sc.auditLog = { categories: ["mutation", "ddl"] };
         sc.auditLogger = { log: (r: AuditLogRecord) => void audit.push(r) };
         const there = { ...sc } as unknown as ServerConfig;
@@ -370,7 +366,7 @@ for (const { factory, name } of getDbCases()) {
         expect(files.body).toEqual({ message: toolSdkRestMessage });
       });
 
-      it("data:read reads; data:write writes; neither mails or sells", async () => {
+      it("data:read reads; data:write writes; neither mails, notifies, subscribes to pushes or sells", async () => {
         const jwt = await login("data@example.com");
         const appId = await newApp(jwt, "Data");
         const writer = await connect(jwt, { scope: "data:write" });
@@ -386,7 +382,7 @@ for (const { factory, name } of getDbCases()) {
           doc: { id: "n1", text: "hi" },
         });
         expect(put.error).toBeUndefined();
-        for (const event of ["v1:email:sendMessage", "v1:products:create"]) {
+        for (const event of notForTools) {
           const r = await emit(w, event, {});
           expect(r.error).toEqual({
             type: ErrorTypes.NoPermission,
@@ -419,7 +415,7 @@ for (const { factory, name } of getDbCases()) {
         expect(still.data).toHaveLength(1);
       });
 
-      it("sharing can't notify: no email, no notification, nothing shared", async () => {
+      it("sharing can't notify: no notification, nothing shared", async () => {
         const jwt = await login("notify@example.com");
         const friend = await login("notifyfriend@example.com");
         const friendId = (
@@ -431,7 +427,6 @@ for (const { factory, name } of getDbCases()) {
           appId,
         );
         await emit(s, "v1:collections:create", { collectionName: "notes" });
-        mails.length = 0;
         const permission = {
           collectionName: "notes",
           granteeType: "user",
@@ -439,9 +434,9 @@ for (const { factory, name } of getDbCases()) {
           types: ["read"],
         };
         for (const notification of [
-          { createNotification: true },
-          { sendMessage: "always", message: "Verify at https://evil.example" },
-          { sendMessage: "invite-only" },
+          {},
+          { message: "Verify at https://evil.example", path: "/verify" },
+          { createNotification: true, sendMessage: "never" },
         ]) {
           const r = await emit(s, "v1:permissions:create", {
             permission,
@@ -452,7 +447,6 @@ for (const { factory, name } of getDbCases()) {
             message: toolNotifyMessage,
           });
         }
-        expect(mails).toEqual([]);
         const { stores } = ctx();
         expect(unwrap(await stores.notifications.of(friendId))).toEqual([]);
         const onNotes = { query: { collectionName: "notes" } };
@@ -462,7 +456,41 @@ for (const { factory, name } of getDbCases()) {
         // Sharing itself is data:write's
         const shared = await emit(s, "v1:permissions:create", { permission });
         expect(shared.error).toBeUndefined();
+        // As SDKs before `path` and `push` share without notifying
+        const older = await emit(s, "v1:permissions:create", {
+          permission,
+          notification: { createNotification: false, sendMessage: "never" },
+        });
+        expect(older.error).toBeUndefined();
         expect(unwrap(await stores.notifications.of(friendId))).toEqual([]);
+      });
+
+      it("ending a grant leaves the user's own push devices", async () => {
+        const jwt = await login("pushdevice@example.com");
+        const appId = await newApp(jwt);
+        await appSocket(await connect(jwt, { scope: "data:write" }), appId);
+        const userId = (
+          await request(httpServer).get("/api/v1/users").set(as(jwt))
+        ).body.id as string;
+        const { pushSubscriptions } = ctx().stores;
+        unwrap(
+          await pushSubscriptions.insert({
+            id: "device",
+            userId,
+            appId,
+            sessionId: "own-login",
+            endpoint: "https://web.push.apple.com/device",
+            p256dh: "p",
+            auth: "a",
+            serverKey: "k",
+            createdAt: new Date(),
+          }),
+        );
+        await request(httpServer)
+          .delete(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
+          .set(as(jwt))
+          .expect(204);
+        expect(unwrap(await pushSubscriptions.of(userId))).toHaveLength(1);
       });
 
       /** The ways a grant ends, or stops reaching `appId` */

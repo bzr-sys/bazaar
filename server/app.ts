@@ -25,12 +25,12 @@ import {
 const startupLogger = logger.child({ module: "startup" });
 import { dashboardUrl } from "./utils/dashboard-url.ts";
 import { emailHandlerFromEnv } from "./email/env.ts";
+import { pushFromEnv } from "./push/env.ts";
 import { rateLimitWatchdog } from "./utils/watchdog.ts";
 import { createBytesServed } from "./utils/bytes-served.ts";
 import { createApiUsage } from "./utils/api-usage.ts";
 import { migrateBazaar, migrateAuditDb } from "./db/lifecycle/migrate.ts";
-import { getS3BlobStore } from "./blob/s3.ts";
-import { getFsBlobStore } from "./blob/fs.ts";
+import { blobStoresFromEnv } from "./blob/from-env.ts";
 import { createAuditLogger } from "./audit/logger.ts";
 import { offloadAuditLogs } from "./audit/offload.ts";
 import { cleanupAuditLogs } from "./audit/cleanup.ts";
@@ -98,6 +98,12 @@ if (!emailHandlerResult.success) {
 const emailHandler = emailHandlerResult.value;
 if (process.env.EMAIL_PROVIDER === "mock") {
   startupLogger.info("Using mock email (EMAIL_PROVIDER=mock)");
+}
+
+const pushResult = pushFromEnv(process.env);
+if (!pushResult.success) {
+  startupLogger.fatal(pushResult.error);
+  process.exit(1);
 }
 
 function getDbFactory(dbType: string, usage: "bazaar" | "app"): DBFactory {
@@ -226,34 +232,13 @@ void (async () => {
   ); // Every hour
 
   // Blob storage
-  const blobStore =
-    process.env.S3_BUCKET != null && process.env.S3_BUCKET !== ""
-      ? getS3BlobStore({
-          bucket: process.env.S3_BUCKET,
-          region: process.env.S3_REGION,
-          endpoint: process.env.S3_ENDPOINT,
-          accessKeyId: process.env.S3_ACCESS_KEY_ID,
-          secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
-        })
-      : getFsBlobStore(process.env.BLOB_STORE_PATH ?? ".db/blobs/");
+  const blobStores = blobStoresFromEnv();
 
   // Audit logging setup
   const auditLogger = createAuditLogger(auditDb, auditLogConfig);
 
-  // Audit blob store for cold storage offload (reuse same S3 config or filesystem)
-  const auditBlobStore =
-    process.env.S3_BUCKET != null && process.env.S3_BUCKET !== ""
-      ? getS3BlobStore({
-          bucket: process.env.AUDIT_S3_BUCKET ?? process.env.S3_BUCKET,
-          region: process.env.S3_REGION,
-          endpoint: process.env.S3_ENDPOINT,
-          accessKeyId: process.env.S3_ACCESS_KEY_ID,
-          secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
-        })
-      : getFsBlobStore(process.env.AUDIT_BLOB_STORE_PATH ?? ".db/audit-blobs/");
-
   // Offload job (hourly)
-  const runOffload = offloadAuditLogs(auditDb, auditBlobStore);
+  const runOffload = offloadAuditLogs(auditDb, blobStores.audit);
   setInterval(() => {
     auditSysLogger.info("Audit log offload started");
     void runOffload().then(() => auditSysLogger.info("Audit log offload done"));
@@ -287,6 +272,7 @@ void (async () => {
     auditDb,
     watchdog: rateLimitWatchdog(rateLimitMode),
     email: emailHandler,
+    push: pushResult.value,
     dashboardUrl: dashboardUrl(),
     supportEmail:
       process.env.SUPPORT_EMAIL != null && process.env.SUPPORT_EMAIL !== ""
@@ -302,9 +288,10 @@ void (async () => {
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
     devLoginSecret: devLoginSecret,
-    blobStore: blobStore,
+    blobStore: blobStores.files,
+    publicBlobStore: blobStores.public,
     auditLog: auditLogConfig,
-    auditBlobStore: auditBlobStore,
+    auditBlobStore: blobStores.audit,
     auditLogger: auditLogger,
     apiUsage,
     bytesServed,

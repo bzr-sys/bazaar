@@ -2,7 +2,7 @@
  * The socket events an app token a tool swapped for (`data:read`,
  * `data:write`) may call: an app's data, its sharing and groups. `read`
  * events take either scope, `write` ones `data:write`. Not listed (email,
- * notifications, the market, files' REST, the user's contacts): refused.
+ * notifications, push, the market, files' REST, the user's contacts): refused.
  * Every event the server has is in `toolEvents` or `notForTools`
  * (tests/tool-spec), so a new one is decided, not let through.
  */
@@ -92,6 +92,10 @@ export const notForTools = [
   "v1:notifications:list",
   "v1:notifications:hide",
   "v1:notifications:delete",
+  "v1:push:key",
+  "v1:push:subscribe",
+  "v1:push:subscribed",
+  "v1:push:unsubscribe",
   "v1:email:sendMessage",
   "v1:email:sendCalendarInvite",
   "v1:products:create",

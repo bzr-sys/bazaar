@@ -4,6 +4,7 @@ import { collectionNames } from "../db/names.ts";
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import {
   permissionTypeValidation,
+  appPathValidation,
   sendNotificationValidation,
   granteeTypeValidation,
   filterSchema,
@@ -16,7 +17,10 @@ import type {
 import type { FilterObject } from "@bzr/bazaar-types";
 import { GranteeType } from "@bzr/bazaar-types";
 import { createHandler } from "./handler-factory.ts";
-import { notifyPermissionGranted } from "../utils/permission-notifications.ts";
+import {
+  notifies,
+  notifyPermissionGranted,
+} from "../utils/permission-notifications.ts";
 import { toolNotifyMessage } from "../tools/events.ts";
 import type { TeamRecord } from "../types/db-records.ts";
 
@@ -45,10 +49,14 @@ const permissionsCreateSchema = Joi.object<PermissionsCreatePayload>({
     filter: filterSchema,
   }).xor("collectionName", "tableName"),
   notification: Joi.object({
-    createNotification: Joi.boolean().default(false),
-    sendMessage: sendNotificationValidation.default("never"),
     message: Joi.string().max(250),
-  }).default({ createNotification: false, sendMessage: "never" }),
+    path: appPathValidation,
+    push: Joi.boolean(),
+    // Deprecated; always sent by SDKs before `path` and `push`. `sendMessage`
+    // no longer emails
+    createNotification: Joi.boolean(),
+    sendMessage: sendNotificationValidation,
+  }),
   ownerId: Joi.string(),
 });
 
@@ -117,11 +125,8 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
   },
   async ({ value, socket, appStores, stores, config, callback }) => {
     let { permission, ownerId } = value;
-    const notification = value.notification!;
-    if (
-      socket.toolGrantId != null &&
-      (notification.createNotification || notification.sendMessage !== "never")
-    ) {
+    const { notification } = value;
+    if (socket.toolGrantId != null && notifies(notification)) {
       callback({
         error: { type: ErrorTypes.NoPermission, message: toolNotifyMessage },
       });
@@ -208,10 +213,7 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
         return;
       }
 
-      if (
-        notification.createNotification ||
-        notification.sendMessage !== "never"
-      ) {
+      if (notification) {
         await notifyPermissionGranted({
           stores,
           config,
