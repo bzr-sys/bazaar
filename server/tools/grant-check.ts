@@ -1,12 +1,13 @@
 /**
- * Whether an app token a tool swapped for still holds: its grant in use,
- * with a data scope, reaching the app. Checked on every use, so a grant
- * revoked, edited or ended any way stops its app tokens at once.
+ * Whether what a tool got for an app (an app token, a file URL) still holds:
+ * its grant in use, with a data scope, reaching the app. Checked on
+ * connecting, on a socket's events (routes/api.ts) and on a file URL's GET.
  */
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { ToolGrantRecord } from "../types/db-records.ts";
+import { ok, type Result } from "../types/result.ts";
 import { appAdmins } from "../utils/app-team.ts";
-import { dataScopes, reaches } from "./index.ts";
+import { dataScopes, reaches, toolDataMessage } from "./index.ts";
 
 export const toolGrantEndedMessage = "The tool's connection ended";
 
@@ -22,15 +23,15 @@ export function inUse(grant: ToolGrantRecord): boolean {
   );
 }
 
-/** Why `userId`'s app token from grant `grantId` no longer reaches `appId` */
+/** Why grant `grantId` of `userId` no longer reaches `appId`'s data, if so */
 export async function toolTokenRefusal(
   stores: BazaarStores,
   grantId: string,
   userId: string,
   appId: string,
-): Promise<string | undefined> {
+): Promise<Result<string | undefined, { message: string }>> {
   const found = await stores.toolGrants.getById(grantId);
-  if (!found.success) return found.error.message;
+  if (!found.success) return found;
   const grant = found.value;
   if (
     grant == null ||
@@ -39,9 +40,23 @@ export async function toolTokenRefusal(
     !dataScopes.some((s) => grant.scopes.includes(s)) ||
     !reaches(grant.apps, appId)
   ) {
-    return toolGrantEndedMessage;
+    return ok(toolGrantEndedMessage);
   }
-  return undefined;
+  return ok(undefined);
+}
+
+/** `toolTokenRefusal`, and whether the user still manages the app */
+export async function toolReachRefusal(
+  stores: BazaarStores,
+  grantId: string,
+  userId: string,
+  appId: string,
+): Promise<Result<string | undefined, { message: string }>> {
+  const refusal = await toolTokenRefusal(stores, grantId, userId, appId);
+  if (!refusal.success || refusal.value != null) return refusal;
+  const manages = await managesAppId(stores, appId, userId);
+  if (!manages.success) return manages;
+  return ok(manages.value ? undefined : toolDataMessage);
 }
 
 /** Whether `userId` owns or administers app `appId` (a tool's data reach) */
@@ -49,9 +64,11 @@ export async function managesAppId(
   stores: BazaarStores,
   appId: string,
   userId: string,
-): Promise<boolean> {
+): Promise<Result<boolean, { message: string }>> {
   const app = await stores.apps.getById(appId);
-  if (!app.success || app.value == null) return false;
+  if (!app.success) return app;
+  if (app.value == null) return ok(false);
   const admins = await appAdmins(stores, app.value);
-  return admins.success && admins.value.includes(userId);
+  if (!admins.success) return admins;
+  return ok(admins.value.includes(userId));
 }

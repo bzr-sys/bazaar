@@ -46,7 +46,7 @@ function toggle(id: string, on: boolean) {
 const modes = [
   ["all", "All your apps, new ones too"],
   ["only", "Only these"],
-  ["except", "All except these"],
+  ["except", "All except these, new ones too"],
 ] as const;
 </script>
 
@@ -84,8 +84,5 @@ const modes = [
         </label>
       </li>
     </ul>
-    <p v-if="mode === 'only'" class="text-xs text-muted">
-      Apps it creates join the list.
-    </p>
   </fieldset>
 </template>

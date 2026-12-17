@@ -12,7 +12,7 @@ import type { Result } from "../types/result.ts";
 import { ok } from "../types/result.ts";
 import { appAdmins, ensureAppTeam } from "../utils/app-team.ts";
 import { limits } from "../limits/hooks.ts";
-import { reaches } from "../tools/index.ts";
+import { reaches, toolNewAppMessage } from "../tools/index.ts";
 
 /**
  * The dashboard navigates to these, so `javascript:` would run in its origin.
@@ -93,6 +93,11 @@ export const listApps = createRestHandler(
 export const createApp = createRestHandler(
   { schema: createAppSchema },
   async ({ value, userId, stores, req, res }) => {
+    const only = req.toolGrant?.apps;
+    if (only != null && "only" in only) {
+      res.status(403).send({ message: toolNewAppMessage });
+      return;
+    }
     if (value.orgId != null) {
       const org = sendResultOr404(
         res,
@@ -129,20 +134,6 @@ export const createApp = createRestHandler(
       null
     )
       return;
-    // A tool reaches the app it made, even when its grant lists apps
-    const grant = req.toolGrant;
-    if (grant?.apps != null && !reaches(grant.apps, appId)) {
-      const apps =
-        "only" in grant.apps
-          ? { only: [...grant.apps.only, appId] }
-          : { except: grant.apps.except.filter((id) => id !== appId) };
-      const joined = await stores.toolGrants.update({
-        id: grant.id,
-        userId: grant.userId,
-        apps,
-      });
-      if (sendResult(res, joined) === null) return;
-    }
 
     res.status(201).send({ id: appId, ...app });
   },

@@ -10,7 +10,7 @@ import type {
   NextFunction,
 } from "../types/index.ts";
 import type { ToolGrantRecord } from "../types/db-records.ts";
-import { createRestHandler, sendResult } from "./handler-factory.ts";
+import { createRestHandler, refuse, sendResult } from "./handler-factory.ts";
 import { randomBytes } from "node:crypto";
 import {
   ACCESS_TTL_MS,
@@ -30,6 +30,9 @@ import {
   toolScopes,
 } from "../tools/index.ts";
 import { inUse, managesAppId } from "../tools/grant-check.ts";
+import { endAppTokens } from "../tools/app-tokens.ts";
+import { rateLimitNames } from "../limits/constants.ts";
+import { httpLogger } from "../logger.ts";
 
 /** This server's URL: what tool tokens are for (RFC 8707 `resource`) */
 export function serverUrl(config: ServerConfig, req: Request): string {
@@ -200,6 +203,20 @@ async function issueTokens(
   });
 }
 
+/** End a deleted grant's app tokens, where the answer can't tell of a failure */
+async function endQuietly(
+  config: ServerConfig,
+  grant: ToolGrantRecord,
+): Promise<void> {
+  const ended = await endAppTokens(config, grant.userId, { grantId: grant.id });
+  if (!ended.success) {
+    httpLogger.error(
+      { err: ended.error, grantId: grant.id },
+      "Couldn't end a tool grant's app tokens",
+    );
+  }
+}
+
 const expired = (d: Date | string | undefined) =>
   d == null || new Date(d).getTime() <= Date.now();
 
@@ -277,7 +294,7 @@ export const toolToken =
         );
         if (old.success && old.value != null) {
           await stores.toolGrants.delete(old.value);
-          config.disconnectToolSockets?.(old.value.userId, old.value.id);
+          await endQuietly(config, old.value);
           oauthError(res, "invalid_grant", "Refresh token reused; revoked");
           return;
         }
@@ -317,7 +334,7 @@ export const revokeToolToken =
         const found = await config.stores.toolGrants.byHash(field, hash);
         if (found.success && found.value != null) {
           await config.stores.toolGrants.delete(found.value);
-          config.disconnectToolSockets?.(found.value.userId, found.value.id);
+          await endQuietly(config, found.value);
           break;
         }
       }
@@ -385,7 +402,11 @@ export const updateToolGrant = createRestHandler(
       apps,
     });
     if (sendResult(res, updated) === null) return;
-    config.disconnectToolSockets?.(userId, grant.id, apps);
+    const ended = await endAppTokens(config, userId, {
+      grantId: grant.id,
+      apps,
+    });
+    if (sendResult(res, ended) === null) return;
     res.json({ id: grant.id, apps });
   },
 );
@@ -400,11 +421,24 @@ export const toolAppToken = createRestHandler(
   async ({ userId, stores, config, req, res }) => {
     const grant = req.toolGrant!;
     const appId = req.params.appId!;
-    if (!(await managesAppId(stores, appId, userId))) {
+    const refusal = config.watchdog.inc(rateLimitNames.toolSwap, userId, appId);
+    if (refusal) {
+      refuse(res, refusal);
+      return;
+    }
+    const manages = sendResult(res, await managesAppId(stores, appId, userId));
+    if (manages === null) return;
+    if (!manages) {
       res.status(403).json({ message: toolDataMessage });
       return;
     }
     const now = Date.now();
+    // Nothing else deletes them: they're never refreshed
+    const swept = await stores.sessions.deleteOf(userId, {
+      toolGrantId: grant.id,
+      accessTokenExpiresAt: { $lt: new Date(now).toISOString() },
+    });
+    if (sendResult(res, swept) === null) return;
     const write = grant.scopes.includes("data:write");
     const accessToken = randomBytes(20).toString("hex");
     const expiresAt = Math.min(
@@ -443,7 +477,8 @@ export const deleteToolGrant = createRestHandler(
     if (sendResult(res, await stores.toolGrants.delete(grant)) === null) {
       return;
     }
-    config.disconnectToolSockets?.(userId, grant.id);
+    const ended = await endAppTokens(config, userId, { grantId: grant.id });
+    if (sendResult(res, ended) === null) return;
     res.status(204).end();
   },
 );

@@ -9,7 +9,11 @@ import { useRoute } from "vue-router";
 import { getHttpErrorMessage, http } from "@/http";
 import { useStateStore } from "@/stores/state";
 import { logoutUtil } from "@/utils";
-import { toolScopeText, type AppSelection } from "@/utils/tool-scopes";
+import {
+  mayCreateApps,
+  toolScopeText,
+  type AppSelection,
+} from "@/utils/tool-scopes";
 
 /**
  * Consent for a tool (the CLI) asking for a grant: OAuth 2.1 authorization
@@ -48,20 +52,28 @@ const redirectHost = computed(() => {
 const scopes = computed(() =>
   (query.scope ?? "").split(" ").filter((s) => s !== ""),
 );
-/** What it can't, given what it asks */
+/**
+ * The user's apps, to choose which the tool reaches. Until they're here the
+ * user can't have chosen, so there's no Allow.
+ */
+const apps = ref<{ id: string; name: string }[] | null>(null);
+const appsFailed = ref(false);
+const selection = ref<AppSelection | undefined>();
+
+/** What it can't, given what it asks and the apps chosen */
 const cannot = computed(() => {
   const data = scopes.value.includes("data:write")
     ? ""
     : scopes.value.includes("data:read")
       ? "change your apps' data, "
       : "see or change your apps' data, ";
-  const text = `${data}change your account, send mail or sell as you, or set app fees.`;
+  const create =
+    scopes.value.includes("apps:write") && !mayCreateApps(selection.value)
+      ? "create apps, "
+      : "";
+  const text = `${data}${create}change your account, send mail or sell as you, or set app fees.`;
   return text[0]!.toUpperCase() + text.slice(1);
 });
-
-/** The user's apps, to choose which the tool reaches */
-const apps = ref<{ id: string; name: string }[]>([]);
-const selection = ref<AppSelection | undefined>();
 
 void (async () => {
   try {
@@ -74,13 +86,15 @@ void (async () => {
     error.value = getHttpErrorMessage(e);
   }
 })();
-void (async () => {
+async function loadApps() {
+  appsFailed.value = false;
   try {
     apps.value = (await http.get("/apps")).data;
   } catch {
-    // Then it gets all apps, as it would with none chosen
+    appsFailed.value = true;
   }
-})();
+}
+void loadApps();
 
 async function answer(allow: boolean) {
   busy.value = true;
@@ -150,14 +164,29 @@ async function answer(allow: boolean) {
                 aria-hidden="true"
                 class="mt-0.5 size-3.5 shrink-0 rounded-[4px] bg-secondary"
               ></span>
-              <span>{{ toolScopeText(s) }}</span>
+              <span>{{ toolScopeText(s, selection) }}</span>
             </li>
           </ul>
           <div class="pt-1 text-strong">It can't</div>
           <p class="text-muted">{{ cannot }}</p>
         </div>
+        <p v-if="appsFailed" class="text-sm">
+          Couldn't load your apps, to choose which it reaches.
+          <button
+            class="cursor-pointer underline"
+            type="button"
+            @click="loadApps"
+          >
+            Try again
+          </button>
+        </p>
+        <LoadingIndicator v-else-if="!apps" />
+        <div v-else-if="apps.length === 0" class="text-sm">
+          <div class="mb-1.5 text-strong">Which apps</div>
+          All your apps, new ones too. You have none yet.
+        </div>
         <ToolAppChoice
-          v-if="apps.length > 0"
+          v-else
           v-model="selection"
           :apps="apps"
           name="connect-apps"
@@ -174,7 +203,7 @@ async function answer(allow: boolean) {
           <button
             class="btn btn-primary flex-1"
             type="button"
-            :disabled="busy"
+            :disabled="busy || !apps"
             @click="answer(true)"
           >
             Allow

@@ -1,30 +1,43 @@
 import request from "supertest";
 import type http from "http";
 import type { AddressInfo } from "net";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { io, type Socket } from "socket.io-client";
-import { onTestFinished } from "vitest";
+import { onTestFinished, vi } from "vitest";
 
 import { server } from "../../server.ts";
 import { toolRefusedMessage } from "../../middleware/auth.ts";
 import { toolSdkRestMessage } from "../../middleware/sdk-auth.ts";
-import { toolAppMessage, toolDataMessage } from "../../tools/index.ts";
+import {
+  toolAppMessage,
+  toolDataMessage,
+  toolNewAppMessage,
+} from "../../tools/index.ts";
 import {
   notForTools,
   toolEventMessage,
   toolEvents,
+  toolNotifyMessage,
   toolReadOnlyMessage,
 } from "../../tools/events.ts";
 import { toolGrantEndedMessage } from "../../tools/grant-check.ts";
 import { ErrorTypes } from "../../errors/api.ts";
 import { getDbCases } from "../helpers/db-cases.ts";
 import { useTestContextOnce } from "../helpers/context.ts";
-import type { ServerConfig } from "../../types/config.ts";
+import type { RevokedSockets, ServerConfig } from "../../types/config.ts";
+import type { AuditLogRecord } from "../../types/db-records.ts";
+import { err, unwrap } from "../../types/result.ts";
+import { getFsBlobStore } from "../../blob/fs.ts";
+import { rateLimitNames } from "../../limits/constants.ts";
+import { signFileToken } from "../../utils/file-url.ts";
 
 const REDIRECT = "http://127.0.0.1:53682/callback";
 const as = (t: string) => ({ Authorization: `Bearer ${t}` });
 
+type Tokens = { access_token: string; refresh_token: string };
 type Reply = { data?: unknown; error?: { type: number; message: string } };
 
 it("every socket event is decided for tools", () => {
@@ -43,6 +56,10 @@ for (const { factory, name } of getDbCases()) {
     describe("tool grants: apps chosen, data scopes", () => {
       const ctx = useTestContextOnce({ factory });
       let httpServer: http.Server;
+      /** Another server on the same stores, told of revocations by `onRevoked` */
+      let other: http.Server;
+      const mails: unknown[] = [];
+      const audit: AuditLogRecord[] = [];
       const sockets: Socket[] = [];
 
       beforeAll(async () => {
@@ -50,12 +67,29 @@ for (const { factory, name } of getDbCases()) {
         const sc = serverConfig as Record<string, unknown>;
         sc.frontendDir = "./";
         sc.getDataLocation = async () => undefined;
+        sc.blobStore = getFsBlobStore(
+          mkdtempSync(path.join(os.tmpdir(), "bzr-tool-data-")),
+        );
+        sc.email = {
+          sendBzrEmail: async (...mail: unknown[]) => void mails.push(mail),
+        };
+        sc.auditLog = { categories: ["mutation", "ddl"] };
+        sc.auditLogger = { log: (r: AuditLogRecord) => void audit.push(r) };
+        const there = { ...sc } as unknown as ServerConfig;
+        sc.extensions = {
+          onRevoked: (r: RevokedSockets) => there.disconnectRevoked?.(r),
+        };
         httpServer = server(serverConfig as unknown as ServerConfig);
-        await new Promise<void>((r) => httpServer.listen(0, r));
+        other = server(there);
+        for (const s of [httpServer, other]) {
+          await new Promise<void>((r) => s.listen(0, r));
+        }
       });
       afterAll(async () => {
         for (const s of sockets) s.close();
-        await new Promise<void>((r) => httpServer.close(() => r()));
+        for (const s of [httpServer, other]) {
+          await new Promise<void>((r) => s.close(() => r()));
+        }
       });
 
       async function login(email: string): Promise<string> {
@@ -99,11 +133,11 @@ for (const { factory, name } of getDbCases()) {
         };
       }
 
-      /** A tool's access token, consented with `extra` (scope, apps) */
-      async function connect(
+      /** A tool's tokens, consented with `extra` (scope, apps) */
+      async function connectTokens(
         jwt: string,
         extra: Record<string, unknown> = {},
-      ): Promise<string> {
+      ): Promise<Tokens> {
         const { verifier, res } = authorize(jwt, extra);
         const answer = await res;
         expect(answer.status).toBe(200);
@@ -120,7 +154,33 @@ for (const { factory, name } of getDbCases()) {
             code_verifier: verifier,
           });
         expect(t.status).toBe(200);
-        return t.body.access_token as string;
+        return t.body as Tokens;
+      }
+      const connect = async (jwt: string, extra?: Record<string, unknown>) =>
+        (await connectTokens(jwt, extra)).access_token;
+
+      const idOf = async (jwt: string) =>
+        (await request(httpServer).get("/api/v1/users").set(as(jwt))).body
+          .id as string;
+
+      /** A token of the user's own app login, not a tool's */
+      async function ownToken(
+        userId: string,
+        appId: string,
+        expires = new Date(Date.now() + 600_000),
+      ): Promise<string> {
+        const accessToken = `own-${randomBytes(8).toString("hex")}`;
+        unwrap(
+          await ctx().stores.sessions.insert({
+            userId,
+            appId,
+            accessToken,
+            accessTokenExpiresAt: expires,
+            scope: [],
+            created: new Date(),
+          }),
+        );
+        return accessToken;
       }
 
       const ids = async (tool: string) =>
@@ -134,8 +194,11 @@ for (const { factory, name } of getDbCases()) {
           .post(`/api/v1/tools/apps/${appId}/token`)
           .set(as(tool));
 
-      async function socketFor(token: string): Promise<Socket> {
-        const { port } = httpServer.address() as AddressInfo;
+      async function socketFor(
+        token: string,
+        at: http.Server = httpServer,
+      ): Promise<Socket> {
+        const { port } = at.address() as AddressInfo;
         const s = io(`http://localhost:${port}`, {
           auth: { token },
           transports: ["websocket"],
@@ -149,6 +212,9 @@ for (const { factory, name } of getDbCases()) {
         return s;
       }
 
+      const appSocket = async (tool: string, appId: string) =>
+        socketFor((await appToken(tool, appId)).body.access_token);
+
       const emit = (s: Socket, event: string, payload: unknown) =>
         new Promise<Reply>((resolve) =>
           s.emit(event, payload, (r: Reply) => resolve(r)),
@@ -158,7 +224,7 @@ for (const { factory, name } of getDbCases()) {
         (await request(httpServer).get("/api/v1/tools/grants").set(as(jwt)))
           .body[0] as { id: string; apps: unknown };
 
-      it("only these apps: lists, reaches and joins the ones it makes", async () => {
+      it("only these apps: lists and reaches them, makes none", async () => {
         const jwt = await login("only@example.com");
         const a = await newApp(jwt, "A");
         const b = await newApp(jwt, "B");
@@ -181,14 +247,15 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body).toEqual({ message: toolAppMessage(b) });
         }
 
-        const made = await newApp(tool, "Made by the tool");
-        expect((await ids(tool)).sort()).toEqual([a, made].sort());
-        expect((await grantOf(jwt)).apps).toEqual({ only: [a, made] });
-        const changed = await request(httpServer)
-          .put(`/api/v1/apps/${made}`)
+        // Creating one would reach past the choice: refused, nothing made
+        const made = await request(httpServer)
+          .post("/api/v1/apps")
           .set(as(tool))
-          .send({ name: "Renamed", url: "http://localhost:5173" });
-        expect(changed.status).toBe(200);
+          .send({ name: "Made by the tool", url: "http://localhost:5173" });
+        expect(made.status).toBe(403);
+        expect(made.body).toEqual({ message: toolNewAppMessage });
+        expect((await ids(jwt)).sort()).toEqual([a, b].sort());
+        expect((await grantOf(jwt)).apps).toEqual({ only: [a] });
       });
 
       it("all except these: new apps included, the excluded refused", async () => {
@@ -352,101 +419,455 @@ for (const { factory, name } of getDbCases()) {
         expect(still.data).toHaveLength(1);
       });
 
-      it("a grant's open sockets close when it ends or leaves their app", async () => {
+      it("sharing can't notify: no email, no notification, nothing shared", async () => {
+        const jwt = await login("notify@example.com");
+        const friend = await login("notifyfriend@example.com");
+        const friendId = (
+          await request(httpServer).get("/api/v1/users").set(as(friend))
+        ).body.id as string;
+        const appId = await newApp(jwt);
+        const s = await appSocket(
+          await connect(jwt, { scope: "data:write" }),
+          appId,
+        );
+        await emit(s, "v1:collections:create", { collectionName: "notes" });
+        mails.length = 0;
+        const permission = {
+          collectionName: "notes",
+          granteeType: "user",
+          granteeId: friendId,
+          types: ["read"],
+        };
+        for (const notification of [
+          { createNotification: true },
+          { sendMessage: "always", message: "Verify at https://evil.example" },
+          { sendMessage: "invite-only" },
+        ]) {
+          const r = await emit(s, "v1:permissions:create", {
+            permission,
+            notification,
+          });
+          expect(r.error).toEqual({
+            type: ErrorTypes.NoPermission,
+            message: toolNotifyMessage,
+          });
+        }
+        expect(mails).toEqual([]);
+        const { stores } = ctx();
+        expect(unwrap(await stores.notifications.of(friendId))).toEqual([]);
+        const onNotes = { query: { collectionName: "notes" } };
+        expect((await emit(s, "v1:permissions:list", onNotes)).data).toEqual(
+          [],
+        );
+        // Sharing itself is data:write's
+        const shared = await emit(s, "v1:permissions:create", { permission });
+        expect(shared.error).toBeUndefined();
+        expect(unwrap(await stores.notifications.of(friendId))).toEqual([]);
+      });
+
+      /** The ways a grant ends, or stops reaching `appId` */
+      const endings: [
+        string,
+        (jwt: string, tokens: Tokens, appId: string) => Promise<unknown>,
+      ][] = [
+        [
+          "revoked in the dashboard",
+          async (jwt) =>
+            request(httpServer)
+              .delete(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
+              .set(as(jwt))
+              .expect(204),
+        ],
+        [
+          "revoked by the tool (RFC 7009)",
+          async (_jwt, tokens) =>
+            request(httpServer)
+              .post("/api/v1/tools/revoke")
+              .type("form")
+              .send({ token: tokens.refresh_token })
+              .expect(200),
+        ],
+        [
+          "its refresh token reused",
+          async (_jwt, tokens) => {
+            const refresh = () =>
+              request(httpServer)
+                .post("/api/v1/tools/token")
+                .type("form")
+                .send({
+                  client_id: "bzr-cli",
+                  grant_type: "refresh_token",
+                  refresh_token: tokens.refresh_token,
+                });
+            await refresh().expect(200);
+            const reused = await refresh().expect(400);
+            expect(reused.body.error_description).toBe(
+              "Refresh token reused; revoked",
+            );
+          },
+        ],
+        [
+          "logged out everywhere",
+          async (jwt) =>
+            request(httpServer)
+              .post("/api/v1/users/logout-everywhere")
+              .set(as(jwt))
+              .expect(204),
+        ],
+        [
+          "its app taken out",
+          async (jwt, _tokens, appId) =>
+            request(httpServer)
+              .patch(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
+              .set(as(jwt))
+              .send({ apps: { except: [appId] } })
+              .expect(200),
+        ],
+      ];
+
+      it.each(endings)(
+        "%s: a socket that only listens closes, on another server too",
+        async (how, end) => {
+          const jwt = await login(
+            `listen${endings.findIndex(([h]) => h === how)}@example.com`,
+          );
+          const userId = await idOf(jwt);
+          const appId = await newApp(jwt);
+          // The user's own app, on the other server: stays, and writes
+          const own = await socketFor(await ownToken(userId, appId), other);
+          await emit(own, "v1:collections:create", { collectionName: "diary" });
+
+          const tokens = await connectTokens(jwt, { scope: "data:read" });
+          const token = (await appToken(tokens.access_token, appId)).body
+            .access_token as string;
+          const listening = await Promise.all(
+            [httpServer, other].map(async (at) => {
+              const s = await socketFor(token, at);
+              const got: unknown[] = [];
+              const sub = await emit(s, "v1:collection:subscribeAll", {
+                collectionName: "diary",
+              });
+              expect(sub.error).toBeUndefined();
+              s.on(sub.data as string, (c: { newDoc?: { text?: string } }) =>
+                got.push(c.newDoc?.text),
+              );
+              return { s, got };
+            }),
+          );
+          await emit(own, "v1:collection:insertOne", {
+            collectionName: "diary",
+            doc: { text: "before" },
+          });
+          for (const { got } of listening) {
+            await vi.waitFor(() => expect(got).toContain("before"));
+          }
+
+          await end(jwt, tokens, appId);
+          for (const { s } of listening) {
+            await vi.waitFor(() => expect(s.connected).toBe(false));
+          }
+          const after = await emit(own, "v1:collection:insertOne", {
+            collectionName: "diary",
+            doc: { text: "after" },
+          });
+          expect(after.error).toBeUndefined();
+          for (const { got } of listening) expect(got).not.toContain("after");
+          // Its app tokens are gone, the user's own session isn't
+          const left = unwrap(await ctx().stores.sessions.of(userId));
+          expect(left.map((x) => x.toolGrantId ?? null)).toEqual([null]);
+          await expect(socketFor(token, other)).rejects.toThrow();
+        },
+      );
+
+      it("taking an app out leaves the grant's other sockets open", async () => {
         const jwt = await login("closing@example.com");
         const kept = await newApp(jwt, "Kept");
         const dropped = await newApp(jwt, "Dropped");
         const tool = await connect(jwt, { scope: "data:read" });
-        const open = async (appId: string) => {
-          const s = await socketFor(
-            (await appToken(tool, appId)).body.access_token,
-          );
-          const closed = new Promise<void>((r) =>
-            s.once("disconnect", () => r()),
-          );
-          return { s, closed };
-        };
-        const a = await open(kept);
-        const b = await open(dropped);
-        let bClosed = false;
-        void b.closed.then(() => (bClosed = true));
-        const grant = await grantOf(jwt);
+        const a = await appSocket(tool, kept);
+        const b = await appSocket(tool, dropped);
         await request(httpServer)
-          .patch(`/api/v1/tools/grants/${grant.id}`)
+          .patch(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
           .set(as(jwt))
           .send({ apps: { except: [dropped] } })
           .expect(200);
-        await b.closed;
-        expect(bClosed).toBe(true);
-        // The other app's socket still answers
-        const still = (await a.s
+        await vi.waitFor(() => expect(b.connected).toBe(false));
+        const still = (await a
           .timeout(2000)
           .emitWithAck("v1:collections:list", {})) as Reply;
         expect(still.error).toBeUndefined();
-        await request(httpServer)
-          .delete(`/api/v1/tools/grants/${grant.id}`)
-          .set(as(jwt))
-          .expect(204);
-        await a.closed;
-        expect(a.s.connected).toBe(false);
       });
 
-      it("an app token ends when the app leaves the grant, or the grant ends, on every instance", async () => {
-        // As on another instance: its sockets hear of the grant only per event
-        const config = ctx().serverConfig as unknown as ServerConfig;
-        const close = config.disconnectToolSockets;
-        delete config.disconnectToolSockets;
-        onTestFinished(() => {
-          config.disconnectToolSockets = close;
-        });
-        const jwt = await login("ending@example.com");
-        const appId = await newApp(jwt, "Ending");
-        const ok = (s: Socket) =>
-          emit(s, "v1:collections:list", {}).then((x) => x.error);
-
-        // Removed from the grant: the open socket's next call, a new one
+      it("a server that wasn't told refuses an ended grant: on connecting, the first event, and later ones", async () => {
+        const jwt = await login("nottold@example.com");
+        const userId = await idOf(jwt);
+        const appId = await newApp(jwt);
         const tool = await connect(jwt, { scope: "data:write" });
-        const token = (await appToken(tool, appId)).body.access_token;
-        const s = await socketFor(token);
-        expect(await ok(s)).toBeUndefined();
-        const grant = await grantOf(jwt);
-        await request(httpServer)
-          .patch(`/api/v1/tools/grants/${grant.id}`)
-          .set(as(jwt))
-          .send({ apps: { except: [appId] } })
-          .expect(200);
-        expect(await ok(s)).toEqual({
+        const list = (s: Socket) => emit(s, "v1:collections:list", {});
+        const used = await appSocket(tool, appId);
+        expect((await list(used)).error).toBeUndefined();
+        const fresh = await appSocket(tool, appId);
+
+        // Gone from the store alone, as when telling the server failed
+        const { id } = await grantOf(jwt);
+        unwrap(await ctx().stores.toolGrants.delete({ id, userId }));
+        const ended = {
           type: ErrorTypes.NoPermission,
           message: toolGrantEndedMessage,
-        });
-        await expect(socketFor(token)).rejects.toThrow(toolGrantEndedMessage);
+        };
+        expect((await list(fresh)).error).toEqual(ended);
+        await vi.waitFor(() => expect(fresh.connected).toBe(false));
+        const now = Date.now();
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now + 6_000);
+        onTestFinished(() => clock.mockRestore());
+        expect((await list(used)).error).toEqual(ended);
+        await vi.waitFor(() => expect(used.connected).toBe(false));
+        clock.mockRestore();
 
-        // Grant revoked in the dashboard
-        const t2 = await connect(jwt, { scope: "data:write" });
-        const s2 = await socketFor(
-          (await appToken(t2, appId)).body.access_token,
+        // A swap that was under way when the grant ended
+        const late = `late-${randomBytes(8).toString("hex")}`;
+        unwrap(
+          await ctx().stores.sessions.insert({
+            userId,
+            appId,
+            accessToken: late,
+            accessTokenExpiresAt: new Date(now + 600_000),
+            scope: ["data:write"],
+            created: new Date(),
+            toolGrantId: id,
+            readOnly: false,
+          }),
         );
-        expect(await ok(s2)).toBeUndefined();
-        const g2 = (
-          (await request(httpServer).get("/api/v1/tools/grants").set(as(jwt)))
-            .body as { id: string; scopes: string[] }[]
-        ).find((g) => g.id !== grant.id)!;
-        await request(httpServer)
-          .delete(`/api/v1/tools/grants/${g2.id}`)
-          .set(as(jwt))
-          .expect(204);
-        expect((await ok(s2))?.message).toBe(toolGrantEndedMessage);
+        await expect(socketFor(late)).rejects.toThrow(toolGrantEndedMessage);
+      });
 
-        // Logged out everywhere
-        const t3 = await connect(jwt, { scope: "data:write" });
-        const token3 = (await appToken(t3, appId)).body.access_token;
-        const s3 = await socketFor(token3);
+      /** `toolGrants.getById` counted, or failing */
+      function watchGrants() {
+        const spy = vi.spyOn(ctx().stores.toolGrants, "getById");
+        onTestFinished(() => spy.mockRestore());
+        return spy;
+      }
+      const down = async () =>
+        err({
+          type: "EXTERNAL" as const,
+          message: "connect ETIMEDOUT 10.0.0.5:5432",
+        });
+
+      it("asks for the grant on connecting and now and then, not on every event", async () => {
+        const jwt = await login("cost@example.com");
+        const appId = await newApp(jwt);
+        const tool = await connect(jwt, { scope: "data:read" });
+        const token = (await appToken(tool, appId)).body.access_token;
+        const spy = watchGrants();
+        const s = await socketFor(token);
+        expect(spy).toHaveBeenCalledTimes(1);
+        for (let i = 0; i < 20; i++) {
+          const r = await emit(s, "v1:collections:list", {});
+          expect(r.error).toBeUndefined();
+        }
+        expect(spy).toHaveBeenCalledTimes(2);
+        // Connecting is never answered from memory
+        await socketFor(token);
+        expect(spy).toHaveBeenCalledTimes(3);
+      });
+
+      it("a store error isn't a refusal: no details, the socket stays, the SDK tries again", async () => {
+        const jwt = await login("storeerror@example.com");
+        const appId = await newApp(jwt);
+        const tool = await connect(jwt, { scope: "data:read" });
+        const token = (await appToken(tool, appId)).body.access_token;
+        const s = await socketFor(token);
+        const spy = watchGrants().mockImplementation(down);
+        const failed = await emit(s, "v1:collections:list", {});
+        expect(failed.error).toEqual({
+          type: ErrorTypes.Unspecified,
+          message: "Internal error",
+        });
+        const refused = await socketFor(token).then(
+          () => null,
+          (e: Error & { data?: unknown }) => e,
+        );
+        expect(refused?.message).toBe("Internal error");
+        // What the SDK takes as "try again" (middleware/auth.ts)
+        expect(refused?.data).toEqual({ type: ErrorTypes.Unspecified });
+        spy.mockRestore();
+        expect(s.connected).toBe(true);
+        const again = await emit(s, "v1:collections:list", {});
+        expect(again.error).toBeUndefined();
+      });
+
+      it("a tool's file URL holds while its grant reaches the app, whatever the user's own login", async () => {
+        const jwt = await login("fileurl@example.com");
+        const userId = await idOf(jwt);
+        const appId = await newApp(jwt);
+        const own = await ownToken(userId, appId);
+        // Keeps the in-memory DB
+        await socketFor(own);
         await request(httpServer)
-          .post("/api/v1/users/logout-everywhere")
+          .post("/sdk-api/v1/files")
+          .set(as(own))
+          .field("path", "secret.txt")
+          .attach("file", Buffer.from("TOP SECRET"), "secret.txt")
+          .expect(201);
+        const tool = await connect(jwt, { scope: "data:read" });
+        const s = await appSocket(tool, appId);
+        const files = (await emit(s, "v1:files:list", { depth: "all" }))
+          .data as {
+          files: { id: string }[];
+        };
+        const url = new URL(
+          (
+            await emit(s, "v1:files:getUrl", {
+              fileId: files.files[0]!.id,
+              expiresIn: 86_400,
+            })
+          ).data as string,
+        );
+        const get = () =>
+          request(httpServer)
+            .get(url.pathname + url.search)
+            .buffer(true);
+        // The user never opened the app: no authorization of it
+        expect(unwrap(await ctx().stores.appAuths.of(userId))).toEqual([]);
+        const ok = await get();
+        expect(ok.status).toBe(200);
+        expect(ok.text).toBe("TOP SECRET");
+
+        const spy = watchGrants().mockImplementation(down);
+        const failed = await get();
+        expect(failed.status).toBe(500);
+        expect(failed.body).toEqual({ message: "Internal error" });
+        spy.mockRestore();
+
+        const { id } = await grantOf(jwt);
+        const patch = (apps: unknown) =>
+          request(httpServer)
+            .patch(`/api/v1/tools/grants/${id}`)
+            .set(as(jwt))
+            .send({ apps })
+            .expect(200);
+        const ended = { message: toolGrantEndedMessage };
+        await patch({ except: [appId] });
+        const out = await get();
+        expect(out.status).toBe(401);
+        expect(out.body).toEqual(ended);
+        await patch({ except: [] });
+        expect((await get()).status).toBe(200);
+
+        // An authorization of the app doesn't stand in for the grant
+        unwrap(await ctx().stores.appAuths.insert({ userId, appId }));
+        await request(httpServer)
+          .delete(`/api/v1/tools/grants/${id}`)
           .set(as(jwt))
           .expect(204);
-        expect((await ok(s3))?.message).toBe(toolGrantEndedMessage);
-        await expect(socketFor(token3)).rejects.toThrow(toolGrantEndedMessage);
+        const gone = await get();
+        expect(gone.status).toBe(401);
+        expect(gone.body).toEqual(ended);
+      });
+
+      it("a file URL stops when the user no longer manages the app", async () => {
+        const jwt = await login("fileurlapp@example.com");
+        const userId = await idOf(jwt);
+        const appId = await newApp(jwt);
+        await connect(jwt, { scope: "data:read" });
+        const { id } = await grantOf(jwt);
+        const { serverConfig } = ctx();
+        const token = signFileToken(
+          { user: userId, app: appId, owner: userId, file: "f1", grant: id },
+          60,
+          (serverConfig as unknown as ServerConfig).jwtPrivateKey,
+        );
+        const get = () =>
+          request(httpServer).get(
+            `/sdk-api/v1/files/f1?ownerId=${userId}&token=${token}`,
+          );
+        expect((await get()).status).not.toBe(401);
+        await request(httpServer)
+          .delete(`/api/v1/apps/${appId}`)
+          .set(as(jwt))
+          .expect(200);
+        const gone = await get();
+        expect(gone.status).toBe(401);
+        expect(gone.body).toEqual({ message: toolDataMessage });
+      });
+
+      it("the audit log names the grant, on sockets too, and has changes of its apps", async () => {
+        const jwt = await login("audited@example.com");
+        const appId = await newApp(jwt);
+        const s = await appSocket(
+          await connect(jwt, { scope: "data:write" }),
+          appId,
+        );
+        const own = await socketFor(await ownToken(await idOf(jwt), appId));
+        const { id } = await grantOf(jwt);
+        audit.length = 0;
+        await emit(s, "v1:collections:create", { collectionName: "byTool" });
+        await emit(own, "v1:collections:create", { collectionName: "byApp" });
+        await request(httpServer)
+          .patch(`/api/v1/tools/grants/${id}`)
+          .set(as(jwt))
+          .send({ apps: { except: [] } })
+          .expect(200);
+        await vi.waitFor(() => expect(audit.length).toBeGreaterThanOrEqual(3));
+        const rows = (event: string) =>
+          audit
+            .filter((r) => r.event === event)
+            .map((r) => [r.collectionName, r.metadata]);
+        expect(rows("v1:collections:create").sort()).toEqual([
+          ["byApp", undefined],
+          ["byTool", { toolGrantId: id }],
+        ]);
+        expect(
+          audit
+            .filter((r) => r.event.startsWith("PATCH"))
+            .map((r) => r.category),
+        ).toEqual(["mutation"]);
+      });
+
+      it("swaps are limited, and each clears the grant's run-out app tokens", async () => {
+        const jwt = await login("swaps@example.com");
+        const userId = await idOf(jwt);
+        const appId = await newApp(jwt);
+        const tool = await connect(jwt, { scope: "data:read" });
+        const past = new Date(Date.now() - 1000);
+        await ownToken(userId, appId, past);
+        const runOut = async (toolGrantId: string) =>
+          unwrap(
+            await ctx().stores.sessions.insert({
+              userId,
+              appId,
+              accessToken: `old-${randomBytes(8).toString("hex")}`,
+              accessTokenExpiresAt: past,
+              scope: ["data:read"],
+              created: past,
+              toolGrantId,
+              readOnly: true,
+            }),
+          );
+        const old = await runOut((await grantOf(jwt)).id);
+        const another = await runOut("another-grant");
+        await appToken(tool, appId).expect(200);
+        await appToken(tool, appId).expect(200);
+        const left = unwrap(await ctx().stores.sessions.of(userId));
+        const leftIds = left.map((x) => x.id);
+        expect(leftIds).not.toContain(old);
+        expect(leftIds).toContain(another);
+        // Both new ones, and the user's own run-out session
+        expect(left).toHaveLength(4);
+
+        const { watchdog } = ctx().serverConfig as unknown as ServerConfig;
+        const inc = vi
+          .spyOn(watchdog, "inc")
+          .mockReturnValue({ message: "Slow down", retryAfterSeconds: 7 });
+        onTestFinished(() => inc.mockRestore());
+        const over = await appToken(tool, appId);
+        expect(inc).toHaveBeenCalledWith(
+          rateLimitNames.toolSwap,
+          userId,
+          appId,
+        );
+        expect(over.status).toBe(429);
+        expect(over.headers["retry-after"]).toBe("7");
       });
     });
   });

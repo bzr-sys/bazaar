@@ -104,6 +104,9 @@ export const notForTools = [
   "v1:monetization:status",
 ];
 
+/** Sharing may notify the people shared with; tools may not (notForTools) */
+export const toolNotifyMessage =
+  "Tool tokens can't send notifications: share without one";
 export const toolEventMessage = (event: string) =>
   `Tool tokens can't call ${event}`;
 export const toolReadOnlyMessage = (event: string) =>

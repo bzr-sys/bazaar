@@ -19,11 +19,10 @@ import {
   isToolToken,
   reaches,
   toolAppMessage,
-  toolDataMessage,
   type identity,
   type ToolScope,
 } from "../tools/index.ts";
-import { managesAppId, toolTokenRefusal } from "../tools/grant-check.ts";
+import { toolReachRefusal } from "../tools/grant-check.ts";
 import {
   getProfileStatus,
   profileIncompleteBody,
@@ -266,17 +265,14 @@ export const authenticateSocket = (
     // A tool's app token: its grant still reaches an app the user manages
     const toolGrantId = (session as { toolGrantId?: string }).toolGrantId;
     if (toolGrantId != null) {
-      const refusal =
-        (await toolTokenRefusal(
-          stores,
-          toolGrantId,
-          session.user.id,
-          session.client.id,
-        )) ??
-        ((await managesAppId(stores, session.client.id, session.user.id))
-          ? undefined
-          : toolDataMessage);
-      if (refusal != null) return next(new Error(refusal));
+      const refusal = await toolReachRefusal(
+        stores,
+        toolGrantId,
+        session.user.id,
+        session.client.id,
+      );
+      if (!refusal.success) return next(serverSocketError("Internal error"));
+      if (refusal.value != null) return next(new Error(refusal.value));
     }
 
     // An app token for a user who has not finished onboarding (issued before

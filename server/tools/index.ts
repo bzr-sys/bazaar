@@ -57,6 +57,9 @@ export function reaches(
 export const toolDataMessage =
   "Tools reach the data of apps you own or administer";
 
+export const toolNewAppMessage =
+  "This tool is connected to chosen apps only, so it can't create apps. Change that under Account → Connected tools.";
+
 export const toolAppMessage = (appId: string) =>
   `This tool isn't connected to app ${appId}. Add it under Account → Connected tools.`;
 

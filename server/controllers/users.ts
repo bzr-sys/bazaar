@@ -16,6 +16,7 @@ import {
 import { isProfileComplete } from "../utils/profile.ts";
 import { ownUser, publicUser, userFor } from "../utils/shown.ts";
 import { appStoragePool } from "../db/lifecycle/quota.ts";
+import { endAppTokens } from "../tools/app-tokens.ts";
 
 const updateMyselfSchema = Joi.object({
   name: Joi.string().required(),
@@ -220,7 +221,7 @@ export const logoutEverywhere = createRestHandler(
     if (sendResult(res, await stores.toolGrants.deleteOf(userId)) === null) {
       return;
     }
-    config.disconnectToolSockets?.(userId);
+    if (sendResult(res, await endAppTokens(config, userId)) === null) return;
     res.status(204).end();
   },
 );

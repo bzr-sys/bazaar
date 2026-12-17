@@ -84,7 +84,7 @@ async function revoke(id: string) {
             <div class="min-w-0">
               <div class="text-sm">{{ g.clientName }}</div>
               <div class="text-xs opacity-60">
-                {{ g.scopes.map(toolScopeText).join(" · ") }}
+                {{ g.scopes.map((s) => toolScopeText(s, g.apps)).join(" · ") }}
               </div>
               <div class="text-xs opacity-60">
                 {{ appSelectionText(g.apps, apps) }}
@@ -131,6 +131,10 @@ async function revoke(id: string) {
           </form>
         </li>
       </ul>
+      <p class="mt-2 text-xs opacity-60">
+        Revoking a tool doesn't undo its sharing: access it gave to others, and
+        links it made, keep working.
+      </p>
     </template>
     <p v-else-if="grants" class="text-sm opacity-60">
       None. Tools like the Bazaar CLI ask here before they can act for you.

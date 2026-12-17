@@ -9,6 +9,7 @@ import type {
 import type { BazaarStores } from "../bazaar/stores.ts";
 import { fileClaims, type FileUrlClaims } from "../utils/file-url.ts";
 import { jwtVerifier } from "./auth.ts";
+import { toolReachRefusal } from "../tools/grant-check.ts";
 import { getProfileStatus, profileIncompleteBody } from "./profile-gate.ts";
 
 /** Sets req.user and req.appId, unless the user can't make requests. */
@@ -91,8 +92,9 @@ export const toolSdkRestMessage = "Tool tokens reach the socket API only";
 /**
  * For a file's GET: the token of its URL (`files.getUrl`) in place of the
  * Authorization header, which wins when both are sent. Only that file and
- * owner, and only while the user still has the app. What the user may read
- * is the handler's normal permission check, on every request.
+ * owner, and only while the user still has the app; one made for a tool,
+ * while its grant reaches the app instead. What the user may read is the
+ * handler's normal permission check, on every request.
  */
 export const authenticateFileRequest = function (
   config: ServerConfig,
@@ -134,16 +136,33 @@ export const authenticateFileRequest = function (
       return;
     }
 
-    const auths = await stores.appAuths.of(claims.user, {
-      filter: { appId: claims.app },
-    });
-    if (!auths.success) {
-      res.status(500).json({ message: auths.error.message });
-      return;
-    }
-    if (auths.value.length === 0) {
-      res.status(401).json({ message: "The app no longer has access" });
-      return;
+    if (claims.grant != null) {
+      const refusal = await toolReachRefusal(
+        stores,
+        claims.grant,
+        claims.user,
+        claims.app,
+      );
+      if (!refusal.success) {
+        res.status(500).json({ message: "Internal error" });
+        return;
+      }
+      if (refusal.value != null) {
+        res.status(401).json({ message: refusal.value });
+        return;
+      }
+    } else {
+      const auths = await stores.appAuths.of(claims.user, {
+        filter: { appId: claims.app },
+      });
+      if (!auths.success) {
+        res.status(500).json({ message: auths.error.message });
+        return;
+      }
+      if (auths.value.length === 0) {
+        res.status(401).json({ message: "The app no longer has access" });
+        return;
+      }
     }
 
     await admit(stores, claims.user, claims.app, req, res, next);
