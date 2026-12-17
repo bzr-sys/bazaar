@@ -9,6 +9,8 @@ import type {
 import type { BazaarStores } from "../bazaar/stores.ts";
 import { fileClaims, type FileUrlClaims } from "../utils/file-url.ts";
 import { jwtVerifier } from "./auth.ts";
+import { ErrorTypes } from "../errors/api.ts";
+import { toolReadOnlyMessage } from "../tools/events.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
 import { getProfileStatus, profileIncompleteBody } from "./profile-gate.ts";
 
@@ -42,9 +44,35 @@ async function admit(
 }
 
 /**
+ * Whether what a tool got for `appId` (its app token, a file URL) still
+ * holds; answers the request if not. Names its grant for the audit log.
+ */
+async function grantHolds(
+  stores: BazaarStores,
+  grantId: string,
+  userId: string,
+  appId: string,
+  req: ExpressRequest,
+  res: ExpressResponse,
+): Promise<boolean> {
+  const refusal = await toolReachRefusal(stores, grantId, userId, appId);
+  if (!refusal.success) {
+    res.status(500).json({ message: "Internal error" });
+    return false;
+  }
+  if (refusal.value != null) {
+    res.status(401).json({ message: refusal.value });
+    return false;
+  }
+  req["tokenId"] = grantId;
+  return true;
+}
+
+/**
  * Express middleware for SDK REST endpoints.
  * Authenticates using OAuth2 access tokens (same as Socket.IO)
- * and sets req.userId and req.appId on the request.
+ * and sets req.userId and req.appId on the request. A tool's app token only
+ * while its grant holds, and only to read without data:write.
  */
 export const authenticateSdkRequest = function (
   config: ServerConfig,
@@ -70,24 +98,29 @@ export const authenticateSdkRequest = function (
       return;
     }
 
-    // A tool's app token reaches the socket API only (tools/events.ts)
-    if ((session as { toolGrantId?: string }).toolGrantId != null) {
-      res.status(403).json({ message: toolSdkRestMessage });
-      return;
+    const { stores } = config;
+    const userId = session.user.id as string;
+    const appId = session.client.id;
+    const { toolGrantId, readOnly } = session as {
+      toolGrantId?: string;
+      readOnly?: boolean;
+    };
+    if (toolGrantId != null) {
+      if (readOnly === true && req.method !== "GET" && req.method !== "HEAD") {
+        res.status(403).json({
+          type: ErrorTypes.NoPermission,
+          message: toolReadOnlyMessage("uploading files"),
+        });
+        return;
+      }
+      if (!(await grantHolds(stores, toolGrantId, userId, appId, req, res))) {
+        return;
+      }
     }
 
-    await admit(
-      config.stores,
-      session.user.id,
-      session.client.id,
-      req,
-      res,
-      next,
-    );
+    await admit(stores, userId, appId, req, res, next);
   };
 };
-
-export const toolSdkRestMessage = "Tool tokens reach the socket API only";
 
 /**
  * For a file's GET: the token of its URL (`files.getUrl`) in place of the
@@ -137,20 +170,8 @@ export const authenticateFileRequest = function (
     }
 
     if (claims.grant != null) {
-      const refusal = await toolReachRefusal(
-        stores,
-        claims.grant,
-        claims.user,
-        claims.app,
-      );
-      if (!refusal.success) {
-        res.status(500).json({ message: "Internal error" });
-        return;
-      }
-      if (refusal.value != null) {
-        res.status(401).json({ message: refusal.value });
-        return;
-      }
+      const { grant, user, app } = claims;
+      if (!(await grantHolds(stores, grant, user, app, req, res))) return;
     } else {
       const auths = await stores.appAuths.of(claims.user, {
         filter: { appId: claims.app },

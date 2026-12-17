@@ -2,7 +2,8 @@
  * The socket events an app token a tool swapped for (`data:read`,
  * `data:write`) may call: an app's data, its sharing and groups. `read`
  * events take either scope, `write` ones `data:write`. Not listed (email,
- * notifications, push, the market, files' REST, the user's contacts): refused.
+ * notifications, push, the market, the user's contacts): refused. Files'
+ * contents go over SDK REST, by the same scopes (middleware/sdk-auth.ts).
  * Every event the server has is in `toolEvents` or `notForTools`
  * (tests/tool-spec), so a new one is decided, not let through.
  */
@@ -113,5 +114,6 @@ export const toolNotifyMessage =
   "Tool tokens can't send notifications: share without one";
 export const toolEventMessage = (event: string) =>
   `Tool tokens can't call ${event}`;
-export const toolReadOnlyMessage = (event: string) =>
-  `This tool may only read data: ${event} needs data:write`;
+/** `what`: an event, or what a REST route does */
+export const toolReadOnlyMessage = (what: string) =>
+  `This tool may only read data: ${what} needs data:write`;

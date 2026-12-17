@@ -10,7 +10,6 @@ import { onTestFinished, vi } from "vitest";
 
 import { server } from "../../server.ts";
 import { toolRefusedMessage } from "../../middleware/auth.ts";
-import { toolSdkRestMessage } from "../../middleware/sdk-auth.ts";
 import {
   toolAppMessage,
   toolDataMessage,
@@ -36,6 +35,7 @@ import { signFileToken } from "../../utils/file-url.ts";
 
 const REDIRECT = "http://127.0.0.1:53682/callback";
 const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+const text = (s: string) => Buffer.from(s);
 
 type Tokens = { access_token: string; refresh_token: string };
 type Reply = { data?: unknown; error?: { type: number; message: string } };
@@ -359,11 +359,6 @@ for (const { factory, name } of getDbCases()) {
           .get("/api/v1/users")
           .set(as(got.body.access_token));
         expect(rest.status).toBe(401);
-        const files = await request(httpServer)
-          .post("/sdk-api/v1/files")
-          .set(as(got.body.access_token));
-        expect(files.status).toBe(403);
-        expect(files.body).toEqual({ message: toolSdkRestMessage });
       });
 
       it("data:read reads; data:write writes; neither mails, notifies, subscribes to pushes or sells", async () => {
@@ -722,6 +717,110 @@ for (const { factory, name } of getDbCases()) {
         expect(s.connected).toBe(true);
         const again = await emit(s, "v1:collections:list", {});
         expect(again.error).toBeUndefined();
+      });
+
+      it("data:read downloads files; data:write uploads and replaces them too", async () => {
+        const jwt = await login("filesbytool@example.com");
+        const appId = await newApp(jwt);
+        const tokenOf = async (scope: string) =>
+          (await appToken(await connect(jwt, { scope }), appId)).body
+            .access_token as string;
+        const send = (t: string, method: "post" | "put", file = "") =>
+          request(httpServer)[method](`/sdk-api/v1/files${file}`).set(as(t));
+        const get = (t: string, id: string) =>
+          request(httpServer)
+            .get(`/sdk-api/v1/files/${id}`)
+            .set(as(t))
+            .buffer(true);
+
+        const writer = await tokenOf("data:write");
+        // Keeps the in-memory DB
+        await socketFor(writer);
+        audit.length = 0;
+        const up = await send(writer, "post").attach(
+          "file",
+          text("one"),
+          "a.txt",
+        );
+        expect(up.status).toBe(201);
+        const id = up.body.data.id as string;
+        const replaced = await send(writer, "put", `/${id}`).attach(
+          "file",
+          text("two"),
+          "a.txt",
+        );
+        expect(replaced.status).toBe(200);
+        expect((await get(writer, id)).text).toBe("two");
+
+        // Both rows name the grant
+        const { id: grantId } = await grantOf(jwt);
+        await vi.waitFor(() => expect(audit).toHaveLength(2));
+        for (const row of audit) {
+          expect(row).toMatchObject({
+            source: "sdk-rest",
+            metadata: { toolGrantId: grantId },
+          });
+        }
+
+        const reader = await tokenOf("data:read");
+        expect((await get(reader, id)).text).toBe("two");
+        for (const refused of [
+          await send(reader, "post").attach("file", text("x"), "b.txt"),
+          await send(reader, "put", `/${id}`).attach(
+            "file",
+            text("x"),
+            "a.txt",
+          ),
+        ]) {
+          expect(refused.status).toBe(403);
+          expect(refused.body).toEqual({
+            type: ErrorTypes.NoPermission,
+            message: toolReadOnlyMessage("uploading files"),
+          });
+        }
+        const s = await socketFor(reader);
+        const list = await emit(s, "v1:files:list", { depth: "all" });
+        expect((list.data as { files: unknown[] }).files).toHaveLength(1);
+        expect((await get(reader, id)).text).toBe("two");
+      });
+
+      it("SDK REST asks for the grant on every request", async () => {
+        const jwt = await login("filesgrant@example.com");
+        const userId = await idOf(jwt);
+        const appId = await newApp(jwt);
+        await connect(jwt, { scope: "data:write" });
+        const { id } = await grantOf(jwt);
+        // A swap that was under way when the grant ended: its row stays
+        const late = `late-${randomBytes(8).toString("hex")}`;
+        unwrap(
+          await ctx().stores.sessions.insert({
+            userId,
+            appId,
+            accessToken: late,
+            accessTokenExpiresAt: new Date(Date.now() + 600_000),
+            scope: ["data:write"],
+            created: new Date(),
+            toolGrantId: id,
+            readOnly: false,
+          }),
+        );
+        const upload = () =>
+          request(httpServer)
+            .post("/sdk-api/v1/files")
+            .set(as(late))
+            .attach("file", text("one"), "a.txt");
+        expect((await upload()).status).toBe(201);
+
+        const spy = watchGrants().mockImplementation(down);
+        const failed = await upload();
+        expect(failed.status).toBe(500);
+        expect(failed.body).toEqual({ message: "Internal error" });
+        spy.mockRestore();
+
+        unwrap(await ctx().stores.toolGrants.deleteOf(userId));
+        const ended = await upload();
+        expect(ended.status).toBe(401);
+        expect(ended.body).toEqual({ message: toolGrantEndedMessage });
       });
 
       it("a tool's file URL holds while its grant reaches the app, whatever the user's own login", async () => {

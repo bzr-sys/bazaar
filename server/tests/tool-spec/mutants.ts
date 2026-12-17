@@ -75,10 +75,22 @@ export const mutants: Mutant[] = [
     "      readOnly: false,\n",
   ],
   [
-    "SDK REST takes a tool's app token",
+    "data:read uploads files",
     "middleware/sdk-auth.ts",
-    "    if ((session as { toolGrantId?: string }).toolGrantId != null) {\n      res.status(403)",
-    "    if (false) {\n      res.status(403)",
+    "readOnly === true && req.method",
+    "false && req.method",
+  ],
+  [
+    "a tool's app token outlives its grant on SDK REST",
+    "middleware/sdk-auth.ts",
+    "if (!(await grantHolds(stores, toolGrantId, userId, appId, req, res))) {",
+    "if (false) {",
+  ],
+  [
+    "SDK REST audit rows don't name the grant",
+    "middleware/sdk-auth.ts",
+    '  req["tokenId"] = grantId;\n',
+    "",
   ],
   [
     "a malformed app choice is taken as all",
@@ -179,8 +191,8 @@ export const mutants: Mutant[] = [
   [
     "a tool's file URL outlives its grant",
     "middleware/sdk-auth.ts",
-    "      if (refusal.value != null) {",
-    "      if (false) {",
+    "if (!(await grantHolds(stores, grant, user, app, req, res))) return;",
+    "",
   ],
   [
     "a tool's file URL outlives managing the app",
