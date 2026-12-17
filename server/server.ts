@@ -45,6 +45,7 @@ import {
   cspReportPath,
   cspReportRouter,
   dashboardCsp,
+  mayBeFramed,
 } from "./middleware/csp.ts";
 
 // ServerConfig now lives in types/config.ts — re-export for consumers
@@ -212,7 +213,12 @@ export const server = function (config: ServerConfig): http.Server {
   app.use(
     express.static(config.frontendDir, {
       setHeaders: (res, path) => {
-        if (path.endsWith(".html")) res.setHeader(cspHeader, csp);
+        if (!path.endsWith(".html")) return;
+        res.setHeader(cspHeader, csp);
+        // originalUrl: every page is index.html by now
+        if (!mayBeFramed(res.req.originalUrl)) {
+          res.setHeader("X-Frame-Options", "DENY");
+        }
       },
     }),
   );
