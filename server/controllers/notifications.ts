@@ -6,6 +6,7 @@ import {
   sendResultOr404,
 } from "./handler-factory.ts";
 import { publicUser } from "../utils/shown.ts";
+import { pushDevices } from "../utils/push-devices.ts";
 import { setPush, takesPush } from "../utils/notification-settings.ts";
 
 /**
@@ -148,14 +149,13 @@ export type NotificationSettings = {
  */
 export const getNotificationSettings = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, config, stores, req, res }) => {
     const appId = req.params.appId!;
     const push = sendResult(res, await takesPush(stores, userId, appId));
     if (push === null) return;
-    const devices = sendResult(
-      res,
-      await stores.pushSubscriptions.of(userId, { filter: { appId } }),
-    );
+    const devices = config.push
+      ? sendResult(res, await pushDevices(stores, config.push, userId, appId))
+      : [];
     if (devices === null) return;
     const settings: NotificationSettings = {
       push,

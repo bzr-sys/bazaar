@@ -1058,6 +1058,14 @@ export class API {
     );
   }
 
+  /** Whether the device with this endpoint gets the user's pushes */
+  async pushSubscribed(endpoint: string) {
+    return this.asyncEmit<{ data: boolean }>(
+      this.version + ":push:subscribed",
+      { endpoint },
+    );
+  }
+
   /** Stops pushes to this device */
   async pushUnsubscribe(endpoint: string) {
     return this.asyncEmit<BazaarMessage>(this.version + ":push:unsubscribe", {

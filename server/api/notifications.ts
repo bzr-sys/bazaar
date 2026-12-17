@@ -4,7 +4,7 @@ import { uuidv4 } from "uuidv7";
 
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import { appPathValidation } from "../errors/validation.ts";
-import { pushNotification } from "../push/deliver.ts";
+import { pushNotifications } from "../push/deliver.ts";
 import type { FilterObject } from "@bzr/bazaar-types";
 import type {
   NotificationsListPayload,
@@ -165,9 +165,9 @@ export const notificationsCreate =
         return;
       }
       if (push !== false) {
-        await pushNotification(
+        pushNotifications(
           config,
-          { ...notification, id: insertResult.value },
+          [{ ...notification, id: insertResult.value }],
           socket.userId,
         );
       }

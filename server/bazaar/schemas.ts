@@ -147,9 +147,11 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   [n.push_subscriptions]: columns<PushSubscriptionRecord>({
     userId: req("string"),
     appId: req("string"),
+    sessionId: opt("string"),
     endpoint: req("string"),
     p256dh: req("string"),
     auth: req("string"),
+    serverKey: req("string"),
     createdAt: req("datetime"),
   }),
   [n.sent_emails]: columns<SentEmailRecord>({

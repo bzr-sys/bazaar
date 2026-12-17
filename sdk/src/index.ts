@@ -247,6 +247,12 @@ export class BazaarApp {
     this.collections = new CollectionsAPI(this.api);
     this.permissions = new PermissionsAPI(this.api, this.bazaarUri);
     this.notifications = new NotificationsAPI(this.api);
+    // The next user of this browser doesn't get this one's pushes
+    const { push } = this.notifications;
+    this.auth.onLogOut = () =>
+      push.supported() && globalThis.Notification.permission === "granted"
+        ? push.disable()
+        : undefined;
     this.social = new SocialAPI(this.api);
     this.orgs = new OrganizationsAPI(this.api);
     this.email = new EmailAPI(this.api);
@@ -324,7 +330,8 @@ export class BazaarApp {
 
   /**
    * Logs out a user.
-   * Deletes the access token from local storage and reloads the page.
+   * Deletes the access token from local storage, stops push notifications to
+   * this device if they're on, and reloads the page.
    */
   logOut(): void {
     return this.auth.logOut();

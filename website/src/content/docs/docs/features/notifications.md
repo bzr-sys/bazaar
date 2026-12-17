@@ -109,7 +109,11 @@ if (bzr.notifications.push.supported()) {
 }
 ```
 
-`enable()` asks the user to allow notifications, subscribes the device with your page's service worker and tells Bazaar. It throws when the browser can't get pushes or the user says no. Also: `await bzr.notifications.push.enabled()` (this device gets pushes), and `await bzr.notifications.push.disable()`, which you call on logout so the next user of the device doesn't get them.
+`enable()` asks the user to allow notifications, subscribes the device with your page's service worker and tells Bazaar. It throws when the browser can't get pushes, the page has no service worker or the user says no.
+
+After login, show that button when `await bzr.notifications.push.enabled()` is `false`: this device doesn't get the user's pushes, or no longer does, e.g. after they ended its session on their dashboard or someone else used this browser.
+
+`await bzr.notifications.push.disable()` stops pushes to this device. `bzr.logOut()` does it too, so the next user of the browser doesn't get them.
 
 Your service worker shows each push. A push carries:
 
@@ -157,7 +161,8 @@ self.addEventListener("notificationclick", (event) => {
       const tab = open.find((c) => c.url.startsWith(self.location.origin));
       if (tab) {
         await tab.focus();
-        return tab.navigate(url);
+        // Refused for a tab this service worker doesn't control yet
+        return tab.navigate(url).catch(() => clients.openWindow(url));
       }
       return clients.openWindow(url);
     })(),

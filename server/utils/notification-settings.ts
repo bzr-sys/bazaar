@@ -33,7 +33,20 @@ export async function setPush(
 ): Promise<Result<unknown, DbError>> {
   const row = await rowOf(stores, userId, appId);
   if (!row.success) return row;
-  return row.value
-    ? stores.notificationSettings.update({ id: row.value.id, userId, push })
-    : stores.notificationSettings.insert({ userId, appId, push });
+  if (row.value) {
+    return stores.notificationSettings.update({
+      id: row.value.id,
+      userId,
+      push,
+    });
+  }
+  const inserted = await stores.notificationSettings.insert({
+    userId,
+    appId,
+    push,
+  });
+  // Another request made the row meanwhile: this one updates it
+  return !inserted.success && inserted.error.type === "DUPLICATE_VALUE"
+    ? setPush(stores, userId, appId, push)
+    : inserted;
 }

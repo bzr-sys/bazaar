@@ -3,12 +3,14 @@ import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import { createBazaarHandler } from "./handler-factory.ts";
 import type {
   PushSubscribePayload,
-  PushUnsubscribePayload,
+  PushEndpointPayload,
 } from "../types/payloads.ts";
 import type { BazaarSocket } from "../types/index.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type { ApiCallback } from "../types/api.ts";
 import type { PushSender } from "../push/types.ts";
+import { areDeviceKeys } from "../push/webpush.ts";
+import { pushDevices, savePushDevice } from "../utils/push-devices.ts";
 
 /**
  * Hosts of the browsers' push services. Bazaar posts only there, so an
@@ -38,9 +40,6 @@ export function isPushEndpoint(endpoint: string): boolean {
   );
 }
 
-/** Devices one user may have subscribed per app; a new one replaces the oldest */
-export const maxPushDevices = 10;
-
 const base64url = Joi.string()
   .pattern(/^[A-Za-z0-9_-]+$/)
   .max(200);
@@ -57,7 +56,7 @@ const subscribeSchema = Joi.object({
   expirationTime: Joi.any(),
 });
 
-const unsubscribeSchema = Joi.object({
+const endpointSchema = Joi.object({
   endpoint: Joi.string().max(1000).required(),
 });
 
@@ -90,7 +89,8 @@ export const pushKey = function (config: ServerConfig) {
 export const pushSubscribe = createBazaarHandler<PushSubscribePayload>(
   { schema: subscribeSchema, event: "push:subscribe" },
   async ({ value, socket, stores, config, callback }) => {
-    if (!sender(config, callback)) return;
+    const push = sender(config, callback);
+    if (!push) return;
     const { endpoint, keys } = value;
     if (!isPushEndpoint(endpoint)) {
       callback({
@@ -101,47 +101,27 @@ export const pushSubscribe = createBazaarHandler<PushSubscribePayload>(
       });
       return;
     }
-    const { userId, appId } = socket;
-    // One user per device: whoever subscribed it before gets no more pushes there
-    const cleared = await stores.pushSubscriptions.deleteEndpoint(endpoint);
-    if (!cleared.success) {
+    if (!areDeviceKeys(keys)) {
       callback({
-        error: dbErrorToApiError(cleared.error, "Error subscribing to push"),
+        error: {
+          type: ErrorTypes.BadRequest,
+          message: "Not a device's push keys",
+        },
       });
       return;
     }
-    const devices = await stores.pushSubscriptions.of(userId, {
-      filter: { appId },
-    });
-    if (!devices.success) {
-      callback({
-        error: dbErrorToApiError(devices.error, "Error subscribing to push"),
-      });
-      return;
-    }
-    const oldest = [...devices.value]
-      .sort((a, b) => +a.createdAt - +b.createdAt)
-      .slice(0, Math.max(0, devices.value.length - maxPushDevices + 1));
-    for (const old of oldest) {
-      const deleted = await stores.pushSubscriptions.delete(old);
-      if (!deleted.success) {
-        callback({
-          error: dbErrorToApiError(deleted.error, "Error subscribing to push"),
-        });
-        return;
-      }
-    }
-    const inserted = await stores.pushSubscriptions.insert({
-      userId,
-      appId,
+    const saved = await savePushDevice(stores, {
+      userId: socket.userId,
+      appId: socket.appId,
+      sessionId: socket.sessionId,
       endpoint,
       p256dh: keys.p256dh,
       auth: keys.auth,
-      createdAt: new Date(),
+      serverKey: push.publicKey,
     });
-    if (!inserted.success) {
+    if (!saved.success) {
       callback({
-        error: dbErrorToApiError(inserted.error, "Error subscribing to push"),
+        error: dbErrorToApiError(saved.error, "Error subscribing to push"),
       });
       return;
     }
@@ -149,8 +129,51 @@ export const pushSubscribe = createBazaarHandler<PushSubscribePayload>(
   },
 );
 
-export const pushUnsubscribe = createBazaarHandler<PushUnsubscribePayload>(
-  { schema: unsubscribeSchema, event: "push:unsubscribe" },
+/**
+ * Whether the device at an endpoint gets the caller's pushes. It's the
+ * caller's device, so it goes with their session from now on: after a new
+ * login, ending that one stops its pushes.
+ */
+export const pushSubscribed = createBazaarHandler<PushEndpointPayload>(
+  { schema: endpointSchema, event: "push:subscribed" },
+  async ({ value, socket, stores, config, callback }) => {
+    const { push } = config;
+    if (!push) {
+      callback({ data: false });
+      return;
+    }
+    const devices = await pushDevices(
+      stores,
+      push,
+      socket.userId,
+      socket.appId,
+    );
+    if (!devices.success) {
+      callback({
+        error: dbErrorToApiError(devices.error, "Error getting push devices"),
+      });
+      return;
+    }
+    const device = devices.value.find((d) => d.endpoint === value.endpoint);
+    if (device && device.sessionId !== socket.sessionId) {
+      const moved = await stores.pushSubscriptions.update({
+        id: device.id,
+        userId: device.userId,
+        sessionId: socket.sessionId,
+      });
+      if (!moved.success) {
+        callback({
+          error: dbErrorToApiError(moved.error, "Error getting push devices"),
+        });
+        return;
+      }
+    }
+    callback({ data: device != null });
+  },
+);
+
+export const pushUnsubscribe = createBazaarHandler<PushEndpointPayload>(
+  { schema: endpointSchema, event: "push:unsubscribe" },
   async ({ value, socket, stores, callback }) => {
     const deleted = await stores.pushSubscriptions.deleteOf(socket.userId, {
       appId: socket.appId,

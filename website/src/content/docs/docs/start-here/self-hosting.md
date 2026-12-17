@@ -50,7 +50,7 @@ SUPPORT_EMAIL=help@example.com             # named in limit errors
 # Optional: push notifications (all three, the same on every server)
 VAPID_PUBLIC_KEY=...
 VAPID_PRIVATE_KEY=...
-VAPID_SUBJECT=mailto:ops@example.com
+VAPID_SUBJECT=mailto:ops@example.com       # or an https: URL
 ```
 
 Make the push key pair with Node:

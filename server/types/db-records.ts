@@ -213,9 +213,13 @@ export interface PushSubscriptionRecord {
   id: string;
   userId: string;
   appId: string;
+  /** The session that subscribed it; the device goes when that is ended */
+  sessionId?: string;
   endpoint: string;
   p256dh: string;
   auth: string;
+  /** The VAPID public key it was subscribed with */
+  serverKey: string;
   createdAt: Date;
 }
 

@@ -215,7 +215,7 @@ export type PushSubscribePayload = {
   keys: { p256dh: string; auth: string };
 };
 
-export type PushUnsubscribePayload = { endpoint: string };
+export type PushEndpointPayload = { endpoint: string };
 
 // ---------------------------------------------------------------------------
 // Users

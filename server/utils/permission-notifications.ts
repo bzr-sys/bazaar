@@ -1,9 +1,9 @@
 import type { SharingNotification } from "@bzr/bazaar-types";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { ServerConfig } from "../types/config.ts";
-import type { TeamRecord } from "../types/db-records.ts";
+import type { NotificationRecord, TeamRecord } from "../types/db-records.ts";
 import { resolveOwnerDisplayName } from "./display-names.ts";
-import { pushNotification } from "../push/deliver.ts";
+import { pushNotifications } from "../push/deliver.ts";
 import { unrelated } from "./related.ts";
 
 export interface NotifyPermissionGrantedParams {
@@ -11,7 +11,7 @@ export interface NotifyPermissionGrantedParams {
   config: ServerConfig;
   ownerId: string;
   appId: string;
-  /** Who grants; the pushes count for them */
+  /** Who grants: the sender, also when they share from another owner's DB */
   callerId: string;
   grantee: Pick<TeamRecord, "admins" | "members">;
   notification: SharingNotification;
@@ -51,11 +51,12 @@ export async function notifyPermissionGranted(
   if (!strangers.success) return;
   const users = members.filter((id) => !strangers.value.includes(id));
 
+  const created: NotificationRecord[] = [];
   for (const uId of users) {
     // Stored with the recipient
     const record = {
       recipientId: uId,
-      senderId: ownerId,
+      senderId: callerId,
       appId,
       message,
       ts: new Date(),
@@ -63,12 +64,7 @@ export async function notifyPermissionGranted(
       ...(path != null ? { path } : {}),
     };
     const inserted = await stores.notifications.insert(record);
-    if (inserted.success && push !== false) {
-      await pushNotification(
-        config,
-        { ...record, id: inserted.value },
-        callerId,
-      );
-    }
+    if (inserted.success) created.push({ ...record, id: inserted.value });
   }
+  if (push !== false) pushNotifications(config, created, callerId);
 }

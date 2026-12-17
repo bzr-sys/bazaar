@@ -366,6 +366,7 @@ const defs = {
   pushSubscriptions: {
     of: pushSubscriptions.of,
     insert: pushSubscriptions.insert,
+    update: pushSubscriptions.update,
     delete: pushSubscriptions.delete,
     deleteOf: pushSubscriptions.deleteOf,
     /** Delete a device's subscriptions, whoever they're of */
@@ -425,8 +426,9 @@ const defs = {
           ctx.local.sessions.getAll({ filter: { accessToken } }),
         );
         if (!session.success || session.value == null) return session;
-        const { userId, appId, scope, accessTokenExpiresAt } = session.value;
-        return ok({ userId, appId, scope, accessTokenExpiresAt });
+        const { id, userId, appId, scope, accessTokenExpiresAt } =
+          session.value;
+        return ok({ id, userId, appId, scope, accessTokenExpiresAt });
       },
       { cacheMs: 60_000, missMs: 15_000 },
     ),

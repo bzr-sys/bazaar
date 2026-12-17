@@ -1,3 +1,4 @@
+import { vi } from "vitest";
 import http from "node:http";
 import {
   createDecipheriv,
@@ -8,6 +9,7 @@ import {
   verify,
 } from "node:crypto";
 import request from "supertest";
+import { io } from "socket.io-client";
 
 import {
   encrypt,
@@ -16,10 +18,12 @@ import {
   generateVapidKeys,
 } from "../push/webpush.ts";
 import { createRecordingPush, type RecordingPush } from "../push/mock.ts";
+import { pushesDone } from "../push/deliver.ts";
 import { pushFromEnv } from "../push/env.ts";
 import {
   pushKey,
   pushSubscribe,
+  pushSubscribed,
   pushUnsubscribe,
   isPushEndpoint,
 } from "../api/push.ts";
@@ -31,6 +35,7 @@ import { collectionNames, getDbName } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { createAppDB, useTestContext } from "./helpers/context.ts";
 import { seedPrimaryTeam, seedUser } from "./helpers/seed.ts";
+import { unwrap } from "../types/result.ts";
 import type { ServerConfig } from "../types/config.ts";
 
 const b = (s: string) => Buffer.from(s.replace(/\s/g, ""), "base64url");
@@ -146,6 +151,7 @@ function device() {
 
 describe("Web Push sender", () => {
   let status = 201;
+  let location: string | undefined;
   let got: { headers: http.IncomingHttpHeaders; body: Buffer }[] = [];
   let srv: http.Server;
   let url = "";
@@ -157,6 +163,7 @@ describe("Web Push sender", () => {
       req.on("end", () => {
         got.push({ headers: req.headers, body: Buffer.concat(chunks) });
         res.statusCode = status;
+        if (location != null) res.setHeader("location", location);
         res.end();
       });
     });
@@ -168,6 +175,7 @@ describe("Web Push sender", () => {
   beforeEach(() => {
     got = [];
     status = 201;
+    location = undefined;
   });
 
   test("posts the payload, readable only by the device", async () => {
@@ -207,6 +215,91 @@ describe("Web Push sender", () => {
       status: "failed",
       detail: "HTTP 500",
     });
+  });
+
+  test("a device key it can't encrypt for is a failed push", async () => {
+    const push = createWebPushSender({
+      ...generateVapidKeys(),
+      subject: "mailto:a@example.test",
+    });
+    expect(
+      await push.send({ endpoint: url, p256dh: "AAAA", auth: "AAAA" }, "{}"),
+    ).toEqual({ status: "failed", detail: expect.stringContaining("key") });
+    expect(got).toEqual([]);
+  });
+
+  test("doesn't follow a redirect", async () => {
+    const push = createWebPushSender({
+      ...generateVapidKeys(),
+      subject: "mailto:a@example.test",
+    });
+    status = 307;
+    location = "/elsewhere";
+    expect(await push.send({ endpoint: url, ...device() }, "{}")).toEqual({
+      status: "failed",
+      detail: "HTTP 307",
+    });
+    expect(got).toHaveLength(1);
+  });
+
+  test("sends at most 50 at once to a push service", async () => {
+    const push = createWebPushSender({
+      ...generateVapidKeys(),
+      subject: "mailto:a@example.test",
+    });
+    const d = device();
+    let now = 0;
+    let most = 0;
+    vi.stubGlobal("fetch", async () => {
+      most = Math.max(most, ++now);
+      await new Promise((r) => setTimeout(r, 2));
+      now--;
+      return new Response(null, { status: 201 });
+    });
+    try {
+      const results = await Promise.all(
+        Array.from({ length: 120 }, () =>
+          push.send({ endpoint: url, ...d }, "{}"),
+        ),
+      );
+      expect(results.every((r) => r.status === "sent")).toBe(true);
+      expect(most).toBe(50);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("refuses VAPID_* that can't work", () => {
+    const keys = generateVapidKeys();
+    const env = {
+      VAPID_PUBLIC_KEY: keys.publicKey,
+      VAPID_PRIVATE_KEY: keys.privateKey,
+      VAPID_SUBJECT: "mailto:ops@example.test",
+    };
+    expect(pushFromEnv(env).success).toBe(true);
+    expect(
+      pushFromEnv({ ...env, VAPID_SUBJECT: "https://example.test" }).success,
+    ).toBe(true);
+    const notAPair = {
+      success: false,
+      error:
+        "VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY aren't a P-256 key pair (base64url)",
+    };
+    expect(pushFromEnv({ ...env, VAPID_PRIVATE_KEY: "oops" })).toEqual(
+      notAPair,
+    );
+    expect(
+      pushFromEnv({
+        ...env,
+        VAPID_PUBLIC_KEY: generateVapidKeys().publicKey,
+      }),
+    ).toEqual(notAPair);
+    for (const subject of ["ops@example.test", "mailto:", "http://a.test"]) {
+      expect(pushFromEnv({ ...env, VAPID_SUBJECT: subject })).toEqual({
+        success: false,
+        error: "VAPID_SUBJECT must be a mailto: address or an https: URL",
+      });
+    }
   });
 
   test("comes from VAPID_* env, all or none", () => {
@@ -265,6 +358,7 @@ for (const t of getDbCases()) {
       handler: (c: ServerConfig) => (...args: never[]) => unknown,
       userId: string,
       payload: object = {},
+      sessionId?: string,
     ) =>
       new Promise<Reply>((resolve) => {
         void (
@@ -273,17 +367,28 @@ for (const t of getDbCases()) {
             p: object,
             cb: (r: Reply) => void,
           ) => unknown
-        ).call({ userId, appId }, payload, resolve);
+        ).call({ userId, appId, sessionId }, payload, resolve);
       });
+    /** Creates a notification and waits for its pushes */
+    const notify = async (payload: object) => {
+      const reply = await call(notificationsCreate, senderId, payload);
+      await pushesDone();
+      return reply;
+    };
     const keysOf = ({ p256dh, auth }: ReturnType<typeof device>) => ({
       p256dh,
       auth,
     });
-    const subscribe = (userId: string, n: number) =>
-      call(pushSubscribe, userId, {
-        endpoint: endpoint(n),
-        keys: keysOf(device()),
-      });
+    const subscribe = (userId: string, n: number, sessionId?: string) =>
+      call(
+        pushSubscribe,
+        userId,
+        { endpoint: endpoint(n), keys: keysOf(device()) },
+        sessionId,
+      );
+    const subscribed = async (userId: string, n: number, sessionId?: string) =>
+      (await call(pushSubscribed, userId, { endpoint: endpoint(n) }, sessionId))
+        .data;
     const devices = async (userId: string) =>
       (
         await ctx().db.getAll(collectionNames.push_subscriptions, {
@@ -330,6 +435,82 @@ for (const t of getDbCases()) {
       expect((await subscribe(recipientId, 1)).error?.message).toBe(noPush);
     });
 
+    test("refuses keys no push can be encrypted for", async () => {
+      const good = keysOf(device());
+      const offCurve = Buffer.alloc(65, 1);
+      offCurve[0] = 4;
+      for (const keys of [
+        { ...good, p256dh: "AAAA" },
+        { ...good, p256dh: offCurve.toString("base64url") },
+        { ...good, auth: "AAAA" },
+      ]) {
+        const res = await call(pushSubscribe, recipientId, {
+          endpoint: endpoint(1),
+          keys,
+        });
+        expect(res.error?.message).toBe("Not a device's push keys");
+      }
+      expect(await devices(recipientId)).toEqual([]);
+    });
+
+    test("the reply doesn't wait for the push, nor fail with it", async () => {
+      await subscribe(recipientId, 1);
+      const stored = { message: "Created notification successfully" };
+      let finish = () => {};
+      push.send = () =>
+        new Promise((r) => {
+          finish = () => r({ status: "sent" });
+        });
+      const payload = { recipientId, message: "Hi" };
+      expect(await call(notificationsCreate, senderId, payload)).toEqual(
+        stored,
+      );
+      let done = false;
+      const pushed = pushesDone().then(() => (done = true));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(done).toBe(false);
+      finish();
+      await pushed;
+
+      push.send = () => Promise.reject(new Error("Broken"));
+      expect(await notify(payload)).toEqual(stored);
+    });
+
+    test("devices subscribed with another server key aren't pushed to", async () => {
+      await subscribe(recipientId, 1);
+      expect(await subscribed(recipientId, 1)).toBe(true);
+      push = createRecordingPush();
+      config = { ...config, push };
+      expect(await subscribed(recipientId, 1)).toBe(false);
+      await notify({ recipientId, message: "Hi" });
+      expect(push.sent).toEqual([]);
+    });
+
+    test("tells whether a device gets the user's pushes", async () => {
+      await subscribe(recipientId, 1);
+      expect(await subscribed(recipientId, 1)).toBe(true);
+      expect(await subscribed(recipientId, 2)).toBe(false);
+      // Another user of the same browser
+      expect(await subscribed(senderId, 1)).toBe(false);
+      config = { ...config, push: undefined };
+      expect(await subscribed(recipientId, 1)).toBe(false);
+    });
+
+    test("requests at once leave one row per device, and 10 devices", async () => {
+      const same = await Promise.all(
+        [1, 2, 3].map(() => subscribe(recipientId, 1)),
+      );
+      expect(same.filter((r) => r.error)).toEqual([]);
+      expect(await devices(recipientId)).toHaveLength(1);
+      const replies = await Promise.all(
+        Array.from({ length: 60 }, (_, n) => subscribe(recipientId, n)),
+      );
+      expect(replies.filter((r) => r.error)).toEqual([]);
+      expect(await devices(recipientId)).toHaveLength(10);
+      await notify({ recipientId, message: "Hi" });
+      expect(push.sent).toHaveLength(10);
+    });
+
     test("refuses an endpoint that isn't a push service", async () => {
       const res = await call(pushSubscribe, recipientId, {
         endpoint: "https://169.254.169.254/latest",
@@ -349,7 +530,7 @@ for (const t of getDbCases()) {
       ).toEqual({ message: "Subscribed to push" });
       await subscribe(recipientId, 2);
 
-      const res = await call(notificationsCreate, senderId, {
+      const res = await notify({
         recipientId,
         message: "New message from Sam",
         path: "/chats/7",
@@ -378,7 +559,7 @@ for (const t of getDbCases()) {
 
     test("push false: created, not pushed", async () => {
       await subscribe(recipientId, 1);
-      await call(notificationsCreate, senderId, {
+      await notify({
         recipientId,
         message: "Sam likes your post",
         push: false,
@@ -395,8 +576,8 @@ for (const t of getDbCases()) {
       await createAppDB(dbs, getDbName(senderId, appId), senderId);
       await seedPrimaryTeam(db, recipientId);
       await subscribe(recipientId, 1);
-      const grant = (notification: object) =>
-        call(permissionsCreate, senderId, {
+      const grant = async (notification: object) => {
+        const reply = await call(permissionsCreate, senderId, {
           permission: {
             collectionName: "lists",
             granteeType: "user",
@@ -405,6 +586,9 @@ for (const t of getDbCases()) {
           },
           notification,
         });
+        await pushesDone();
+        return reply;
+      };
       const quiet = await grant({ message: "Quiet", push: false });
       expect(quiet.error).toBeUndefined();
       expect(push.sent).toEqual([]);
@@ -417,6 +601,48 @@ for (const t of getDbCases()) {
       });
     });
 
+    test("sharing from another owner's DB: the sender is who shares, not the owner", async () => {
+      const { dbs, db, stores } = ctx();
+      const owner = "push-owner";
+      await seedUser(db, owner, {
+        name: "Olga Owner",
+        handle: "olga",
+        email: "olga@push.test",
+      });
+      const appDb = await createAppDB(dbs, getDbName(owner, appId), owner);
+      for (const id of [owner, senderId, recipientId]) {
+        await seedPrimaryTeam(db, id);
+      }
+      unwrap(
+        await appDb.insertOne(collectionNames.permissions, {
+          collectionName: collectionNames.permissions,
+          granteeType: "user",
+          granteeId: senderId,
+          types: ["insert"],
+          filter: {},
+        }),
+      );
+      await subscribe(recipientId, 1);
+      const reply = await call(permissionsCreate, senderId, {
+        ownerId: owner,
+        permission: {
+          collectionName: "lists",
+          granteeType: "user",
+          granteeId: recipientId,
+          types: ["read"],
+        },
+        notification: { message: "A list" },
+      });
+      expect(reply.error).toBeUndefined();
+      await pushesDone();
+      expect(push.sent.map((s) => s.payload)).toMatchObject([
+        { senderId, senderName: "Sam Sender", message: "A list" },
+      ]);
+      expect(unwrap(await stores.notifications.of(recipientId))).toMatchObject([
+        { senderId },
+      ]);
+    });
+
     test("a path can't lead to another site", async () => {
       for (const path of [
         "https://evil.test/x",
@@ -426,7 +652,7 @@ for (const t of getDbCases()) {
         "/\t/evil.test",
         "/\n/evil.test",
       ]) {
-        const res = await call(notificationsCreate, senderId, {
+        const res = await notify({
           recipientId,
           message: "Hi",
           path,
@@ -442,7 +668,7 @@ for (const t of getDbCases()) {
         appId,
         push: false,
       });
-      await call(notificationsCreate, senderId, { recipientId, message: "Hi" });
+      await notify({ recipientId, message: "Hi" });
       expect(push.sent).toEqual([]);
     });
 
@@ -451,7 +677,7 @@ for (const t of getDbCases()) {
       await subscribe(recipientId, 2);
       push.answer = (e) =>
         e === endpoint(1) ? { status: "gone" } : { status: "sent" };
-      await call(notificationsCreate, senderId, { recipientId, message: "Hi" });
+      await notify({ recipientId, message: "Hi" });
       expect((await devices(recipientId)).map((d) => d.endpoint)).toEqual([
         endpoint(2),
       ]);
@@ -483,7 +709,7 @@ for (const t of getDbCases()) {
       ).toEqual({
         message: "Unsubscribed from push",
       });
-      await call(notificationsCreate, senderId, { recipientId, message: "Hi" });
+      await notify({ recipientId, message: "Hi" });
       expect(push.sent).toEqual([]);
     });
 
@@ -496,15 +722,14 @@ for (const t of getDbCases()) {
             })
           ).value as { message: string }[]
         ).map((n) => n.message);
-      const notify = (message: string) =>
-        call(notificationsCreate, senderId, { recipientId, message });
+      const notifyOf = (message: string) => notify({ recipientId, message });
       await subscribe(recipientId, 1);
       await ctx().db.deleteOne(
         collectionNames.app_authorizations,
         recipientAuthId,
       );
 
-      const dropped = await notify("From a stranger");
+      const dropped = await notifyOf("From a stranger");
       expect(await stored()).toEqual([]);
       expect(push.sent).toEqual([]);
 
@@ -514,7 +739,7 @@ for (const t of getDbCases()) {
         connected: true,
       });
       // The same reply: the sender can't tell
-      expect(await notify("From a contact")).toEqual(dropped);
+      expect(await notifyOf("From a contact")).toEqual(dropped);
       expect(await stored()).toEqual(["From a contact"]);
       expect(push.sent).toHaveLength(1);
     });
@@ -553,6 +778,69 @@ for (const t of getDbCases()) {
             .expect(204);
           expect(await settings()).toEqual({ push, pushDevices: 1 });
         }
+      });
+
+      test("changes at once all work", async () => {
+        const replies = await Promise.all(
+          [false, false, false, false].map((push) =>
+            request(httpServer)
+              .put(`/api/v1/notifications/settings/${appId}`)
+              .set("Authorization", jwt())
+              .send({ push }),
+          ),
+        );
+        expect(replies.map((r) => r.status)).toEqual([204, 204, 204, 204]);
+      });
+
+      test("ending a session stops its device's pushes, not others'", async () => {
+        const session = async (n: number) =>
+          unwrap(
+            await ctx().stores.sessions.insert({
+              appId,
+              userId: recipientId,
+              accessToken: `at-${n}`,
+              accessTokenExpiresAt: new Date(Date.now() + 3600_000),
+              scope: ["openid"],
+            }),
+          );
+        const phone = await session(1);
+        const laptop = await session(2);
+        // Over a real connection, which knows its session from its token
+        await new Promise<void>((r) => httpServer.listen(0, r));
+        const { port } = httpServer.address() as { port: number };
+        const socket = io(`http://localhost:${port}`, {
+          auth: { token: "at-1" },
+          transports: ["websocket"],
+          reconnection: false,
+        });
+        try {
+          const reply = await socket
+            .timeout(5000)
+            .emitWithAck("v1:push:subscribe", {
+              endpoint: endpoint(1),
+              keys: keysOf(device()),
+            });
+          expect(reply).toEqual({ message: "Subscribed to push" });
+        } finally {
+          socket.close();
+        }
+        await subscribe(recipientId, 2, laptop);
+        const end = (id: string) =>
+          request(httpServer)
+            .delete(`/api/v1/sessions/${id}`)
+            .set("Authorization", jwt())
+            .expect(200);
+        await end(phone);
+        await notify({ recipientId, message: "Hi" });
+        expect(push.sent.map((s) => s.target.endpoint)).toEqual([endpoint(2)]);
+
+        // Logged in again on the laptop: its device goes with the new session
+        const again = await session(3);
+        expect(await subscribed(recipientId, 2, again)).toBe(true);
+        await end(laptop);
+        expect(await devices(recipientId)).toHaveLength(1);
+        await end(again);
+        expect(await devices(recipientId)).toEqual([]);
       });
 
       test("refuses an unknown app and an empty change", async () => {

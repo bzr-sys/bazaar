@@ -108,14 +108,20 @@ export class PushAPI {
     );
   }
 
-  /** Whether this device gets the app's pushes */
+  /**
+   * Whether this device gets the app's pushes to the logged in user. Also
+   * `false` when someone else on this browser turned them on, or Bazaar no
+   * longer has the device, e.g. after the user revoked the app: offer
+   * `enable()` again.
+   * @param registration - The service worker showing them; default the page's
+   */
   async enabled(registration?: ServiceWorkerRegistration): Promise<boolean> {
-    if (!this.supported()) return false;
-    const reg = registration ?? (await navigator.serviceWorker.ready);
-    return (
-      globalThis.Notification.permission === "granted" &&
-      (await reg.pushManager.getSubscription()) != null
-    );
+    if (!this.supported() || globalThis.Notification.permission !== "granted") {
+      return false;
+    }
+    const sub = await this.subscription(registration);
+    if (!sub) return false;
+    return (await this.api.pushSubscribed(sub.endpoint)).data;
   }
 
   /**
@@ -132,7 +138,7 @@ export class PushAPI {
     if (permission !== "granted") {
       throw new Error("Notifications aren't allowed");
     }
-    const reg = registration ?? (await navigator.serviceWorker.ready);
+    const reg = registration ?? (await activeRegistration());
     const key = toBytes((await this.api.pushKey()).data);
     let sub = await reg.pushManager.getSubscription();
     // Subscribed with another server key: start over
@@ -154,13 +160,56 @@ export class PushAPI {
     });
   }
 
-  /** Stops pushes to this device, e.g. on logout */
+  /**
+   * Stops pushes to this device, also when Bazaar can't be reached. Logging
+   * out with `logOut()` does it too.
+   * @param registration - The service worker showing them; default the page's
+   */
   async disable(registration?: ServiceWorkerRegistration): Promise<void> {
     if (!this.supported()) return;
-    const reg = registration ?? (await navigator.serviceWorker.ready);
-    const sub = await reg.pushManager.getSubscription();
+    const sub = await this.subscription(registration);
     if (!sub) return;
-    await this.api.pushUnsubscribe(sub.endpoint);
-    await sub.unsubscribe();
+    // Either is enough: Bazaar forgets a device whose subscription is gone
+    const [here, there] = await Promise.allSettled([
+      sub.unsubscribe(),
+      this.api.pushUnsubscribe(sub.endpoint),
+    ]);
+    if (here.status === "rejected" && there.status === "rejected") {
+      throw here.reason;
+    }
   }
+
+  /** This device's push subscription, if it has one */
+  private async subscription(
+    registration?: ServiceWorkerRegistration,
+  ): Promise<PushSubscription | null> {
+    // Not `ready`: without a service worker that never settles
+    const reg =
+      registration ?? (await navigator.serviceWorker.getRegistration());
+    return (await reg?.pushManager.getSubscription()) ?? null;
+  }
+}
+
+/** How long `enable()` waits for the page's service worker to start */
+const activeTimeoutMs = 10_000;
+
+/** The page's service worker, once active: only then it can subscribe */
+async function activeRegistration(): Promise<ServiceWorkerRegistration> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) {
+    throw new Error(
+      "Push notifications need a service worker: register one first",
+    );
+  }
+  if (reg.active) return reg;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("The service worker didn't start")),
+      activeTimeoutMs,
+    );
+  });
+  return Promise.race([navigator.serviceWorker.ready, timeout]).finally(() =>
+    clearTimeout(timer),
+  );
 }
