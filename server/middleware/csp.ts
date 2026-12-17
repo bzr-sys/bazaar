@@ -23,20 +23,6 @@ export interface CspSources {
   frame?: string[];
 }
 
-/** SDKs up to 1.5 open these in an iframe; later ones open popups */
-const framedPages = ["/m/social", "/m/org"];
-
-/**
- * Whether another site may show this page in a frame, where it could trick
- * the user into clicking Allow or Buy. Refused on every page but those two,
- * not only on the ones with such a button: the router also takes /CONNECT,
- * and moves between pages without asking the server.
- * X-Frame-Options, since browsers ignore a report-only frame-ancestors.
- */
-export function mayBeFramed(url: string): boolean {
-  return framedPages.includes(url.split("?")[0]!);
-}
-
 /** The dashboard's policy, plus what a deployment adds */
 export function dashboardCsp(extra: CspSources = {}): string {
   return [

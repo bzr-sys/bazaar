@@ -67,31 +67,18 @@ describe("dashboard CSP", () => {
     }
   });
 
-  it("no other site may frame it, but the two pages SDKs up to 1.5 frame", async () => {
-    const framing = async (path: string) => {
-      const res = await request(app()).get(path).set("Accept", "text/html");
-      expect(res.status).toBe(200);
-      expect(res.text).toContain("<div id=app>");
-      return res.headers["x-frame-options"] as string | undefined;
-    };
+  it("no other site may frame any page", async () => {
     for (const path of [
       "/",
       "/index.html",
       "/connect",
-      "/connect?client_id=bzr-cli",
-      "/CONNECT",
-      "/connect?x=/m/social",
-      // After a login the router goes on to /connect without a request
-      "/login?redirectedFrom=%2Fconnect",
-      "/oauth2?client_id=a",
-      "/account",
-      "/m/purchase?product=p",
-      "/m/social/x",
+      "/m/social",
+      "/m/org",
     ]) {
-      expect([path, await framing(path)]).toEqual([path, "DENY"]);
-    }
-    for (const path of ["/m/social", "/m/social?hasOnMessage", "/m/org"]) {
-      expect([path, await framing(path)]).toEqual([path, undefined]);
+      const res = await request(app()).get(path).set("Accept", "text/html");
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("<div id=app>");
+      expect(res.headers["x-frame-options"]).toBe("DENY");
     }
   });
 

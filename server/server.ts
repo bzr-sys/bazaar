@@ -45,7 +45,6 @@ import {
   cspReportPath,
   cspReportRouter,
   dashboardCsp,
-  mayBeFramed,
 } from "./middleware/csp.ts";
 
 // ServerConfig now lives in types/config.ts — re-export for consumers
@@ -215,10 +214,9 @@ export const server = function (config: ServerConfig): http.Server {
       setHeaders: (res, path) => {
         if (!path.endsWith(".html")) return;
         res.setHeader(cspHeader, csp);
-        // originalUrl: every page is index.html by now
-        if (!mayBeFramed(res.req.originalUrl)) {
-          res.setHeader("X-Frame-Options", "DENY");
-        }
+        // No other site may frame a page and trick the user into clicking Allow
+        // or Buy. Not frame-ancestors: browsers ignore it in a report-only CSP
+        res.setHeader("X-Frame-Options", "DENY");
       },
     }),
   );
