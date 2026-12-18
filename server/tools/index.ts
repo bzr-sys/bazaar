@@ -5,11 +5,13 @@
  * of its scopes (`authenticate(config, { tool })`), and only the apps the
  * grant includes; every other route refuses it. With a data scope it swaps
  * for a short app token (`POST /tools/apps/:appId/token`) that reaches only
- * the socket events in `toolEvents`. Only token hashes are stored.
+ * the socket events in `toolEvents` and the SDK REST file routes (download
+ * with `data:read`, upload and replace with `data:write`). Only token hashes
+ * are stored.
  */
 import { createHash, randomBytes } from "node:crypto";
 
-/** What a tool may be allowed: REST routes (apps), socket events (data) */
+/** What a tool may be allowed: REST routes (apps), socket events and files (data) */
 export const toolScopes = [
   "apps:read",
   "apps:write",
