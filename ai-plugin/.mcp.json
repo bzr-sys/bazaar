@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "bazaar": {
+      "command": "npx",
+      "args": ["-y", "@bzr/bazaar-cli", "mcp"]
+    },
+    "bazaar-dev": {
+      "command": "npx",
+      "args": ["-y", "@bzr/bazaar-cli", "mcp", "--dev"]
+    }
+  }
+}

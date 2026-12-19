@@ -1,12 +1,12 @@
 {
-  "name": "bazaar-claude",
-  "description": "Claude plugins for building and managing Bazaar (bzr.dev) apps.",
+  "name": "bazaar",
+  "description": "Plugins for building and managing Bazaar (bzr.dev) apps with an AI agent.",
   "owner": { "name": "Bazaar" },
   "plugins": [
     {
       "name": "bazaar",
-      "source": "./claude-plugin",
-      "description": "Build and manage Bazaar (bzr.dev) apps, data and sharing with Claude."
+      "source": "./ai-plugin",
+      "description": "Build and manage Bazaar (bzr.dev) apps, data and sharing with an AI agent."
     }
   ]
 }

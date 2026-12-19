@@ -7,7 +7,6 @@ packages:
   - "frontend"
   - "brand"
   - "website"
-  - "claude-plugin/mcp"
 
 # Allow-list for packages that need install scripts (ignore-scripts=true in .npmrc)
 onlyBuiltDependencies:

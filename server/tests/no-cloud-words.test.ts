@@ -2,7 +2,7 @@
  * Core never speaks the cloud's words: regions (core is one server), plans,
  * Stripe, billing, payouts, seats. The cloud composes core around neutral
  * interfaces. S3's own `region` setting and the reserved handles are the
- * exceptions. The Claude plugin's prose (Markdown) counts too.
+ * exceptions. The AI plugin's prose (Markdown) counts too.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -19,7 +19,7 @@ const roots = [
   "mock/test",
   "cli/src",
   "cli/test",
-  "claude-plugin",
+  "ai-plugin",
 ];
 const code = /\.(ts|vue|js|mjs|md)$/;
 const skipped = new Set(["node_modules", "dist", ".db"]);
@@ -33,9 +33,9 @@ function allowed(file: string, line: string): boolean {
   return (
     (file === "server/blob/s3.ts" && /region/i.test(line)) ||
     // Claude Code's Vertex settings; GitHub's account plan (Pages on private repos)
-    (file === "claude-plugin/evals/lib/run.mjs" &&
+    (file === "ai-plugin/evals/lib/run.mjs" &&
       line.includes("CLOUD_ML_REGION")) ||
-    (file.startsWith("claude-plugin/") &&
+    (file.startsWith("ai-plugin/") &&
       line.trim() === "`gh api user --jq .plan.name`") ||
     file === "server/utils/reserved-handles.ts" ||
     line.includes("QUERY PLAN") ||
