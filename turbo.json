@@ -28,7 +28,8 @@
         "$TURBO_ROOT$/mock/src/**",
         "$TURBO_ROOT$/mock/test/**",
         "$TURBO_ROOT$/cli/src/**",
-        "$TURBO_ROOT$/cli/test/**"
+        "$TURBO_ROOT$/cli/test/**",
+        "$TURBO_ROOT$/ai-plugin/**"
       ]
     },
     "test:coverage": {

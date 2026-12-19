@@ -1,0 +1,12 @@
+{
+  "name": "bazaar",
+  "description": "Plugins for building and managing Bazaar (bzr.dev) apps with an AI agent.",
+  "owner": { "name": "Bazaar" },
+  "plugins": [
+    {
+      "name": "bazaar",
+      "source": "./ai-plugin",
+      "description": "Build and manage Bazaar (bzr.dev) apps, data and sharing with an AI agent."
+    }
+  ]
+}
