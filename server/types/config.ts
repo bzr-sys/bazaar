@@ -12,6 +12,7 @@ import type { BlobStore } from "../blob/types.ts";
 import type { AuditCategory } from "./db-records.ts";
 import type { AuditLogger } from "../audit/logger.ts";
 import type { ApiUsage } from "../utils/api-usage.ts";
+import type { PushSender } from "../push/types.ts";
 import type {
   SendEmailOptions,
   DomainVerificationResult,
@@ -105,6 +106,8 @@ export interface ServerConfig {
   auditDb?: TableDB;
   watchdog: Watchdog;
   email: EmailHandler;
+  /** Sends Web Push to users' devices. No push without it */
+  push?: PushSender;
   jwtPublicKey: string;
   jwtPrivateKey: string;
   frontendDir: string;
@@ -121,6 +124,8 @@ export interface ServerConfig {
   /** Where users ask for more (`SUPPORT_EMAIL`), named in limit errors when set */
   supportEmail?: string;
   blobStore: BlobStore;
+  /** What anyone may read: listing icons. `blobStore` without it */
+  publicBlobStore?: BlobStore;
   auditLog?: AuditLogConfig;
   auditBlobStore?: BlobStore;
   auditLogger?: AuditLogger;

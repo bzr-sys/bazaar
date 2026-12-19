@@ -46,7 +46,20 @@ USER_EMAIL_FROM=users@example.com
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails
 SUPPORT_EMAIL=help@example.com             # named in limit errors
+
+# Optional: push notifications (all three, the same on every server)
+VAPID_PUBLIC_KEY=...
+VAPID_PRIVATE_KEY=...
+VAPID_SUBJECT=mailto:ops@example.com       # or an https: URL
 ```
+
+Make the push key pair with Node:
+
+```bash
+node -e 'const e=require("crypto").createECDH("prime256v1");e.generateKeys();console.log("VAPID_PUBLIC_KEY="+e.getPublicKey("base64url")+"\nVAPID_PRIVATE_KEY="+e.getPrivateKey("base64url"))'
+```
+
+Keep the pair: with a new one, devices subscribe again before they get pushes.
 
 Make the key pair with OpenSSL and turn each file into one line:
 
@@ -111,7 +124,7 @@ POSTGRES_USER=bazaar
 POSTGRES_PASSWORD=...
 ```
 
-Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`.
+Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Listing icons (`icons/`) and archived audit logs (`audit-logs/`) go to the same bucket, or to their own with `PUBLIC_S3_BUCKET` and `AUDIT_S3_BUCKET` (same endpoint and keys).
 
 ## Licence
 

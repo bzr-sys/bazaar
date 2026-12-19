@@ -240,11 +240,17 @@ export const model = (stores: {
       if (!sessionResult.success || sessionResult.value == null) return false;
       const session = sessionResult.value;
       return {
+        sessionId: session.id,
         user: { id: session.userId },
         client: { id: session.appId },
         accessToken,
         accessTokenExpiresAt: new Date(session.accessTokenExpiresAt!),
         scope: session.scope!,
+        // A tool's (controllers/tools.ts toolAppToken): checked on each use
+        ...(session.toolGrantId != null && {
+          toolGrantId: session.toolGrantId,
+          readOnly: session.readOnly === true,
+        }),
       };
     },
 

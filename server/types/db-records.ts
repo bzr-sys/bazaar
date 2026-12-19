@@ -3,6 +3,7 @@
  */
 
 import type { FilterObject } from "@bzr/bazaar-types";
+import type { AppSelection } from "../tools/index.ts";
 import {
   GranteeType,
   PermissionType,
@@ -196,6 +197,31 @@ export interface NotificationRecord {
   message: string;
   ts: Date;
   hidden: boolean;
+  /** Path in the app a click opens */
+  path?: string;
+}
+
+/** notification_settings: whether a recipient takes an app's pushes. No row: yes */
+export interface NotificationSettingsRecord {
+  id: string;
+  userId: string;
+  appId: string;
+  push: boolean;
+}
+
+/** push_subscriptions: a user's device that gets an app's pushes */
+export interface PushSubscriptionRecord {
+  id: string;
+  userId: string;
+  appId: string;
+  /** The session that subscribed it; the device goes when that is ended */
+  sessionId?: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  /** The VAPID public key it was subscribed with */
+  serverKey: string;
+  createdAt: Date;
 }
 
 /** products: indexed on sellerId and [sellerId, appId] */
@@ -282,6 +308,10 @@ export interface SessionRecord {
   scope?: string[];
   userIp?: string;
   created?: Date;
+  /** Swapped for by a tool: the grant, checked on every use */
+  toolGrantId?: string;
+  /** A tool's with `data:read` only: socket reads only */
+  readOnly?: boolean;
 }
 
 /**
@@ -295,6 +325,8 @@ export interface ToolGrantRecord {
   /** A built-in tool client (`toolClients` in `server/tools/index.ts`) */
   clientId: string;
   scopes: string[];
+  /** The apps it reaches; absent: all the user's, new ones too */
+  apps?: AppSelection;
   /** What the tokens are for (RFC 8707 `resource`); the server's URL */
   resource?: string;
   /** Pending: the code's hash, PKCE challenge and redirect URI */

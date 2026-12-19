@@ -13,10 +13,14 @@ export interface RateLimit {
 export const rateLimitNames = {
   /** Recipients of email sent through the API, whichever event sends it */
   email: "email",
+  /** Recipients of pushes, whichever notification sends them */
+  push: "push",
   upload: "sdk:files:upload",
   replace: "sdk:files:replace",
   download: "sdk:files:download",
   downloadBytes: "sdk:files:download:bytes",
+  /** App tokens a tool swapped its token for */
+  toolSwap: "tools:apps:token",
 };
 
 /** Per user and app */
@@ -24,6 +28,10 @@ export const rateLimits: Record<string, RateLimit[]> = {
   [rateLimitNames.email]: [
     { max: 100, windowMs: hourMs, label: "100 recipients per hour" },
     { max: 300, windowMs: dayMs, label: "300 recipients per day" },
+  ],
+  [rateLimitNames.push]: [
+    { max: 1000, windowMs: hourMs, label: "1000 recipients per hour" },
+    { max: 5000, windowMs: dayMs, label: "5000 recipients per day" },
   ],
   [rateLimitNames.upload]: [
     { max: 300, windowMs: hourMs, label: "300 per hour" },
@@ -36,6 +44,9 @@ export const rateLimits: Record<string, RateLimit[]> = {
   ],
   [rateLimitNames.downloadBytes]: [
     { max: 5 * 1024 ** 3, windowMs: hourMs, label: "5 GB per hour" },
+  ],
+  [rateLimitNames.toolSwap]: [
+    { max: 60, windowMs: minuteMs, label: "60 per minute" },
   ],
 };
 
