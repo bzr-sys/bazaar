@@ -6,7 +6,13 @@ import OAuth2Server from "@node-oauth/oauth2-server";
 import http from "http";
 import { Server } from "socket.io";
 
-import { model } from "./oauth2/model.ts";
+import {
+  model,
+  sessionIdleMs,
+  touchSession,
+  touchStepMs,
+} from "./oauth2/model.ts";
+import type { SessionStore } from "./bazaar/types.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
 import { userRouter } from "./routes/users.ts";
@@ -54,35 +60,63 @@ import type { ServerConfig } from "./types/config.ts";
 /** setTimeout's longest delay; an expiry further off waits in steps */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
-/** Tokens are checked when connecting: this ends a connection that outlives its token */
-function closeAtExpiry(socket: BazaarSocket): void {
-  const expiresAt = new Date(socket.accessTokenExpiresAt).getTime();
+/**
+ * Tokens are checked when connecting: this ends a connection that outlives
+ * its token. An open connection is use: its app login is extended when due
+ * (model.ts `touchSession`), so it ends only when revoked.
+ */
+export function closeAtExpiry(
+  socket: BazaarSocket,
+  sessions: SessionStore,
+  idleMs: number,
+): void {
+  const slides = socket.sessionId != null && socket.toolGrantId == null;
   let timer: NodeJS.Timeout | undefined;
   const wait = () => {
-    const left = expiresAt - Date.now();
-    // A socket told to disconnect wouldn't try again, and find out its token ended
+    const expiresAt = new Date(socket.accessTokenExpiresAt).getTime();
+    if (Number.isNaN(expiresAt)) return;
+    const due = slides ? expiresAt - idleMs + touchStepMs(idleMs) : expiresAt;
+    const left = due - Date.now();
     if (left <= 0) {
+      const extended = slides
+        ? touchSession(
+            sessions,
+            {
+              id: socket.sessionId!,
+              userId: socket.userId,
+              accessTokenExpiresAt: socket.accessTokenExpiresAt,
+            },
+            idleMs,
+          )
+        : undefined;
+      if (extended != null) {
+        socket.accessTokenExpiresAt = extended;
+        wait();
+        return;
+      }
+      // A socket told to disconnect wouldn't try again, and find out its token ended
       socket.conn.close();
       return;
     }
     timer = setTimeout(wait, Math.min(left, MAX_TIMEOUT_MS));
     timer.unref();
   };
-  if (Number.isNaN(expiresAt)) return;
   wait();
   socket.on("disconnect", () => clearTimeout(timer));
 }
 
 export const server = function (config: ServerConfig): http.Server {
+  const idleMs = sessionIdleMs(config.env === envType.prod);
   /*
    * OAuth2 Stuff
    */
   const oauth2Server = new OAuth2Server({
     model: model(
       config.stores,
+      idleMs,
     ) as unknown as OAuth2Server.AuthorizationCodeModel,
-    accessTokenLifetime:
-      config.env !== envType.prod ? 60 * 60 * 24 : 60 * 60 * 24 * 365, // in seconds
+    // Seconds. Unused this long, a login ends; use extends it (model.ts)
+    accessTokenLifetime: idleMs / 1000,
     // allowEmptyState: true,
     // allowExtendedTokenAttributes: true,
   });
@@ -244,7 +278,7 @@ export const server = function (config: ServerConfig): http.Server {
     socketConnectionsActive.inc();
     socket.on("disconnect", () => socketConnectionsActive.dec());
     void socket.join(`user:${(socket as BazaarSocket).userId}`);
-    closeAtExpiry(socket as BazaarSocket);
+    closeAtExpiry(socket as BazaarSocket, config.stores.sessions, idleMs);
   });
   // Drops the connection: a socket the server disconnects doesn't come back,
   // one that lost its connection does, and hears how the move went
@@ -255,15 +289,14 @@ export const server = function (config: ServerConfig): http.Server {
   config.disconnectUser = (userId) => {
     disconnect(io.sockets.adapter.rooms.get(`user:${userId}`) ?? []);
   };
-  config.disconnectRevoked = ({ userId, appId, accessToken }) => {
+  config.disconnectRevoked = ({ userId, appId, sessionId }) => {
     const ids = [...(io.sockets.adapter.rooms.get(`user:${userId}`) ?? [])];
     disconnect(
       ids.filter((id) => {
         const socket = io.sockets.sockets.get(id) as unknown as
           BazaarSocket | undefined;
         if (socket?.appId !== appId) return false;
-        const token = (socket.handshake.auth as Record<string, string>).token;
-        return accessToken === undefined || token === accessToken;
+        return sessionId === undefined || socket.sessionId === sessionId;
       }),
     );
   };
