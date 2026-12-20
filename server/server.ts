@@ -63,7 +63,8 @@ const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 /**
  * Tokens are checked when connecting: this ends a connection that outlives
  * its token. An open connection is use: its app login is extended when due
- * (model.ts `touchSession`), so it ends only when revoked.
+ * (model.ts `touchSession`) while its session still exists, so it ends when
+ * revoked even if it missed the revoke.
  */
 export function closeAtExpiry(
   socket: BazaarSocket,
@@ -72,37 +73,39 @@ export function closeAtExpiry(
 ): void {
   const slides = socket.sessionId != null && socket.toolGrantId == null;
   let timer: NodeJS.Timeout | undefined;
+  let ended = false;
+  // A socket told to disconnect wouldn't try again, and find out its token ended
+  const close = () => socket.conn.close();
+  const extend = async () => {
+    const found = await sessions.getById(socket.sessionId!);
+    if (ended) return;
+    const session = found.success ? found.value : null;
+    // Gone (revoked) or unreadable: reconnecting checks the token
+    if (session == null) return close();
+    const ends =
+      touchSession(sessions, session, idleMs) ?? session.accessTokenExpiresAt;
+    if (ends == null || new Date(ends).getTime() <= Date.now()) return close();
+    socket.accessTokenExpiresAt = new Date(ends);
+    wait();
+  };
   const wait = () => {
     const expiresAt = new Date(socket.accessTokenExpiresAt).getTime();
     if (Number.isNaN(expiresAt)) return;
     const due = slides ? expiresAt - idleMs + touchStepMs(idleMs) : expiresAt;
     const left = due - Date.now();
     if (left <= 0) {
-      const extended = slides
-        ? touchSession(
-            sessions,
-            {
-              id: socket.sessionId!,
-              userId: socket.userId,
-              accessTokenExpiresAt: socket.accessTokenExpiresAt,
-            },
-            idleMs,
-          )
-        : undefined;
-      if (extended != null) {
-        socket.accessTokenExpiresAt = extended;
-        wait();
-        return;
-      }
-      // A socket told to disconnect wouldn't try again, and find out its token ended
-      socket.conn.close();
+      if (slides) void extend();
+      else close();
       return;
     }
     timer = setTimeout(wait, Math.min(left, MAX_TIMEOUT_MS));
     timer.unref();
   };
   wait();
-  socket.on("disconnect", () => clearTimeout(timer));
+  socket.on("disconnect", () => {
+    ended = true;
+    clearTimeout(timer);
+  });
 }
 
 export const server = function (config: ServerConfig): http.Server {
