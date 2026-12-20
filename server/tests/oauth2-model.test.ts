@@ -117,6 +117,14 @@ describe("app logins slide", () => {
     expect(updates).toEqual([]);
   });
 
+  it("a tool's own login is no app token", async () => {
+    const { m, updates } = modelOf(
+      login(60_000, { appId: "", clientId: "bzr-cli", scope: ["data:read"] }),
+    );
+    expect(await m.getAccessToken("t")).toBe(false);
+    expect(updates).toEqual([]);
+  });
+
   it("is looked up by the token's hash", async () => {
     const asked: unknown[] = [];
     const m = model(

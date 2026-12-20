@@ -313,54 +313,46 @@ export interface AppAuthRecord {
 }
 
 /** sessions: an app login. Tokens are never stored, only their SHA-256 */
+/**
+ * A login: an app's (`appId`), or a tool's (`clientId`: the CLI, MCP
+ * clients). Holds the hash of its token, never the token. Ends `idle` after
+ * its last use (oauth2/model.ts `touchSession`), or when deleted.
+ */
 export interface SessionRecord {
   id: string;
+  /** The app; "" for a tool's login */
   appId: string;
   userId: string;
-  accessTokenHash: string;
+  /** Absent while a tool's login waits for its code's exchange */
+  accessTokenHash?: string;
   refreshTokenHash?: string;
+  /** A tool's pending login: its code's expiry */
   accessTokenExpiresAt?: Date;
   refreshTokenExpiresAt?: Date;
+  /** An app's OAuth scopes; a tool's (`toolScopes`) */
   scope?: string[];
   userIp?: string;
   created?: Date;
-  /** Swapped for by a tool: the grant, checked on every use */
+  /** Swapped for by a tool (deprecated): the tool's login, checked on every use */
   toolGrantId?: string;
   /** A tool's with `data:read` only: socket reads only */
   readOnly?: boolean;
-}
-
-/**
- * What a user let a tool (the CLI, MCP clients) do: scopes, until
- * when. Holds the hashes of its current tokens, never the tokens. Created
- * pending on consent (code only); the code exchange gives it its tokens.
- */
-export interface ToolGrantRecord {
-  id: string;
-  userId: string;
-  /** A built-in tool client (`toolClients` in `server/tools/index.ts`), or a metadata document URL (CIMD) */
-  clientId: string;
-  scopes: string[];
-  /** The apps it reaches; absent: all the user's, new ones too */
+  /** A tool's login: a built-in tool client (`toolClients` in `server/tools/index.ts`), or a metadata document URL (CIMD) */
+  clientId?: string;
+  /** A tool's: the apps it reaches; absent: all the user's, new ones too */
   apps?: AppSelection;
-  /** What the tokens are for (RFC 8707 `resource`); the server's URL */
+  /** A tool's: what its token is for (RFC 8707 `resource`); the server's URL */
   resource?: string;
-  /** Pending: the code's hash, PKCE challenge and redirect URI */
+  /** A tool's pending login: its code's hash, PKCE challenge and redirect URI */
   codeHash?: string;
   codeChallenge?: string;
   redirectUri?: string;
-  accessTokenHash?: string;
-  accessTokenExpiresAt?: Date;
-  refreshTokenHash?: string;
-  refreshTokenExpiresAt?: Date;
-  /** The refresh token before the last rotation: seen again = leaked */
-  previousRefreshTokenHash?: string;
-  /** Pending: the code's expiry. Then: the grant's, however often refreshed */
-  expiresAt: Date;
-  createdAt: Date;
   lastUsedAt?: Date;
   lastUsedIp?: string;
 }
+
+/** A tool's login (`clientId` set), as its token's checks see it */
+export type ToolLogin = SessionRecord & { clientId: string; scope: string[] };
 
 // ---------------------------------------------------------------------------
 // Tables (schema-defined structured data)

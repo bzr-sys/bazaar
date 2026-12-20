@@ -62,9 +62,10 @@ export interface AuditLogConfig {
 }
 
 /** A user's sockets of an app, or only those of one of its sessions */
+/** A user's sockets to close: of an app (absent: of every app), of a login */
 export interface RevokedSockets {
   userId: string;
-  appId: string;
+  appId?: string;
   sessionId?: string;
 }
 

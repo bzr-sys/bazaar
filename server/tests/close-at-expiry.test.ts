@@ -28,8 +28,14 @@ function fake(extra: Partial<BazaarSocket>) {
     } as SessionRecord | null,
   };
   const updates: { accessTokenExpiresAt: Date }[] = [];
+  let reads = 0;
   const sessions = {
-    getById: async () => ({ success: true, value: row.current }),
+    getById: async () => {
+      // Asked again and again without a timer between: stop it, as such a
+      // loop would starve the test's timers too
+      if (++reads > 100) throw new Error("getById asked in a loop");
+      return { success: true, value: row.current };
+    },
     update: async (doc: { accessTokenExpiresAt: Date }) => {
       updates.push(doc);
       if (row.current != null) {
@@ -60,6 +66,28 @@ describe("a socket at its login's end", () => {
     await vi.advanceTimersByTimeAsync(2 * idle);
     expect(closed).not.toHaveBeenCalled();
     expect(updates.length).toBeGreaterThan(50);
+  });
+
+  it("a tool's own login stays open, extended once due", async () => {
+    const { closed, updates } = fake({ sessionId: "s", toolGrantId: "s" });
+    await vi.advanceTimersByTimeAsync(step + 1000);
+    expect(updates).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2 * idle);
+    expect(closed).not.toHaveBeenCalled();
+  });
+
+  it("a socket taken for a login whose row is a tool's app token closes at the token's end", async () => {
+    const { closed, updates, row } = fake({ sessionId: "s" });
+    row.current!.toolGrantId = "g";
+    // Read once the socket's login is due: 10 min left
+    const ends = Date.now() + step + 600_000;
+    row.current!.accessTokenExpiresAt = new Date(ends);
+    await vi.advanceTimersByTimeAsync(step + 1000);
+    expect(closed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(closed).toHaveBeenCalled();
+    expect(Date.now()).toBeGreaterThanOrEqual(ends);
+    expect(updates).toEqual([]);
   });
 
   it("a tool's app token closes at its end", async () => {

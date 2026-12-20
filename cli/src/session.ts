@@ -1,7 +1,8 @@
 /**
  * The CLI's login to a Bazaar server: OAuth 2.1 with the dashboard's consent
  * page (loopback redirect + PKCE, RFC 8252). One login at a time, kept in a
- * file only the user can read, refreshed when it runs out. The server that
+ * file only the user can read. Its token works until it's left unused for
+ * a while (the server's idle time) or revoked; then: log in again. The server that
  * answers the consent (RFC 9207 `iss`) may be another than the one asked,
  * e.g. where the account lives: the CLI then talks to that one.
  */
@@ -35,13 +36,10 @@ export class CliError extends Error {
 }
 
 export interface Tokens {
-  /** The server that issued them, which the CLI calls */
+  /** The server that issued it, which the CLI calls */
   issuer: string;
   accessToken: string;
-  refreshToken: string;
-  /** ms since epoch */
-  expiresAt: number;
-  /** What the grant allows, space-separated (older logins: unknown) */
+  /** What the login allows, space-separated (older logins: unknown) */
   scope?: string;
 }
 
@@ -155,8 +153,6 @@ async function tokenRequest(
   return {
     issuer,
     accessToken: body.access_token,
-    refreshToken: body.refresh_token as string,
-    expiresAt: Date.now() + Number(body.expires_in) * 1000,
     ...(typeof body.scope === "string" && { scope: body.scope }),
   };
 }
@@ -235,7 +231,7 @@ function receiveCode(state: string): Promise<{
 
 /**
  * Log in through the browser; prints the URL in case it doesn't open.
- * Replaces the login there was, ending its grant. Returns the server that
+ * Replaces the login there was, ending it. Returns the server that
  * granted, which the CLI calls from then on (where the account lives)
  */
 export async function login(
@@ -298,12 +294,12 @@ async function revoke(tokens: Tokens): Promise<void> {
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       client_id: CLIENT_ID,
-      token: tokens.refreshToken,
+      token: tokens.accessToken,
     }),
   });
 }
 
-/** Ends the grant on the server and forgets the tokens; the server, if any */
+/** Ends the login on the server and forgets it; the server, if any */
 export async function logout(): Promise<string | undefined> {
   const tokens = await read();
   if (tokens == null) return undefined;
@@ -318,51 +314,12 @@ export async function logout(): Promise<string | undefined> {
 const notLoggedIn = () =>
   new CliError("Not logged in. Run: bzr login --server <url>", 4);
 
-/**
- * One refresh per run: a refresh token works once, and using it again
- * ends the grant (calls run in parallel, e.g. whoami)
- */
-let refreshing: Promise<Tokens> | undefined;
-const refreshOnce = (tokens: Tokens) =>
-  (refreshing ??= refresh(tokens).finally(() => {
-    // Long runs (`bzr mcp`) refresh again when the next token runs out
-    refreshing = undefined;
-  }));
-
-async function refresh(tokens: Tokens): Promise<Tokens> {
-  // Refreshed meanwhile: its refresh token is spent, use what replaced it
-  const now = await read();
-  if (now != null && now.refreshToken !== tokens.refreshToken) return now;
-  try {
-    const next = await tokenRequest(await metadata(tokens.issuer), {
-      grant_type: "refresh_token",
-      refresh_token: tokens.refreshToken,
-    });
-    await save(next);
-    return next;
-  } catch (e) {
-    if (e instanceof CliError && e.code === 4) {
-      await save(undefined);
-      throw notLoggedIn();
-    }
-    throw e;
-  }
-}
-
-/** The logged-in server and a fresh access token, if logged in */
+/** The logged-in server and its token, if logged in */
 export async function accessToken(): Promise<
   { issuer: string; accessToken: string; scopes: string[] } | undefined
 > {
-  let tokens = await read();
+  const tokens = await read();
   if (tokens == null) return undefined;
-  if (tokens.expiresAt - 30_000 < Date.now()) {
-    try {
-      tokens = await refreshOnce(tokens);
-    } catch (e) {
-      if (e instanceof CliError && e.code === 4) return undefined;
-      throw e;
-    }
-  }
   return {
     issuer: tokens.issuer,
     accessToken: tokens.accessToken,
@@ -376,22 +333,21 @@ export async function api<T>(
   path: string,
   body?: unknown,
 ): Promise<T> {
-  let tokens = await read();
+  const tokens = await read();
   if (tokens == null) throw notLoggedIn();
-  if (tokens.expiresAt - 30_000 < Date.now()) {
-    tokens = await refreshOnce(tokens);
+  const res = await fetch(`${tokens.issuer}/api/v1${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${tokens.accessToken}`,
+      ...(body !== undefined && { "Content-Type": "application/json" }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  // The login ended (unused too long, revoked, logged out everywhere)
+  if (res.status === 401) {
+    await save(undefined);
+    throw notLoggedIn();
   }
-  const call = (t: Tokens) =>
-    fetch(`${t.issuer}/api/v1${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${t.accessToken}`,
-        ...(body !== undefined && { "Content-Type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  let res = await call(tokens);
-  if (res.status === 401) res = await call(await refreshOnce(tokens));
   const text = await res.text();
   let parsed: unknown;
   try {

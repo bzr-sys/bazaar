@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { createHash, randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { io } from "socket.io-client";
+import { onTestFinished } from "vitest";
 
 import { server } from "../server.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -129,6 +131,21 @@ for (const { factory, name } of getDbCases()) {
         return res.body.access_token as string;
       }
 
+      /** Keeps the app's in-memory DB (SQLite) between tool calls, each of
+       * which connects and closes: a socket of the tool's own */
+      async function holdDb(token: string, appId: string) {
+        const s = io(base, {
+          auth: { token, appId },
+          transports: ["websocket"],
+          reconnection: false,
+        });
+        onTestFinished(() => void s.close());
+        await new Promise<void>((resolve, reject) => {
+          s.once("connect", resolve);
+          s.once("connect_error", reject);
+        });
+      }
+
       async function mcp(token: string) {
         const client = new Client({ name: "test", version: "0" });
         await client.connect(
@@ -226,7 +243,8 @@ for (const { factory, name } of getDbCases()) {
 
       it("serves the tools with a tool token: apps, then the app's data", async () => {
         const jwt = await login("mcptools@example.com");
-        const { client, call } = await mcp(await connect(jwt));
+        const token = await connect(jwt);
+        const { client, call } = await mcp(token);
         const names = (await client.listTools()).tools.map((t) => t.name);
         expect(names).toContain("apps_create");
         expect(names).toContain("collection_insert_many");
@@ -248,6 +266,7 @@ for (const { factory, name } of getDbCases()) {
             name: string;
           }[]
         ).find((a) => a.name === "MCP app")!.id;
+        await holdDb(token, appId);
         const put = await call("collection_insert_many", {
           appId,
           collection: "notes",
@@ -294,7 +313,8 @@ for (const { factory, name } of getDbCases()) {
 
       it("a data:read grant reads through the tools but can't write", async () => {
         const jwt = await login("mcpread@example.com");
-        const owner = await mcp(await connect(jwt));
+        const ownerToken = await connect(jwt);
+        const owner = await mcp(ownerToken);
         await owner.call("apps_create", {
           name: "Read app",
           url: "http://localhost:5176/",
@@ -305,6 +325,7 @@ for (const { factory, name } of getDbCases()) {
             name: string;
           }[]
         ).find((a) => a.name === "Read app")!.id;
+        await holdDb(ownerToken, appId);
         await owner.call("collection_insert_many", {
           appId,
           collection: "notes",

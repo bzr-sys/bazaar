@@ -104,7 +104,7 @@ export const collectionNames = {
   apps: "apps", // called "clients" in OAuth2 speak
   app_authorizations: "app_authorizations", // Saved app authorizations and temporarily also holds authorization code
   sessions: "sessions", // Active tokens (and refresh_tokens)
-  tool_grants: "tool_grants", // What a user let a tool (the CLI) do, with its tokens
+  tool_grants: "tool_grants", // Gone: tools log in with sessions (migrate.ts drops it)
 } as const;
 
 /** Table names in the separate audit database (SQL tables via TableDB). */

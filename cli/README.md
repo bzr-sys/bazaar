@@ -99,7 +99,7 @@ bzr help                                         # every command
 ```
 
 - `login` opens the dashboard's consent page; allow it, and the CLI gets its own access, limited to reading and managing your apps. It can't see your apps' data or change your account. End it under Account → Connected tools, or with `bzr logout`.
-- `login` takes the server from `--server`, else `BAZAAR_URL`, else the one the package was built with (`bzr help` shows it); a host alone means https. Your own server: `bzr login --server your-bazaar.example`. That server may hand you to the one your account lives on (its `iss`): the CLI then calls that one, and `login` and `whoami` print it. One login at a time: logging in again replaces it (and ends the old access); every other command uses that server. Tokens are kept in `~/.config/bazaar/credentials.json` (only you can read it) and refreshed on their own; after 90 days, log in again.
+- `login` takes the server from `--server`, else `BAZAAR_URL`, else the one the package was built with (`bzr help` shows it); a host alone means https. Your own server: `bzr login --server your-bazaar.example`. That server may hand you to the one your account lives on (its `iss`): the CLI then calls that one, and `login` and `whoami` print it. One login at a time: logging in again replaces it (and ends the old access); every other command uses that server. The token is kept in `~/.config/bazaar/credentials.json` (only you can read it); left unused for 30 days, or ended under Account → Connected tools, the CLI says it's not logged in: log in again.
 - Output is JSON when it isn't a terminal, or with `--json`. Exit codes: 0 done, 1 failed, 2 wrong usage, 4 not logged in.
 
 ## Bazaar's tools for Claude and other MCP clients

@@ -1,13 +1,15 @@
 /**
- * Tool grants: what a user lets a tool (the CLI, MCP clients) do with
- * their account, through OAuth 2.1 (authorization code + PKCE, rotating
- * refresh tokens). A tool token reaches only the REST routes that name one
- * of its scopes (`authenticate(config, { tool })`), and only the apps the
- * grant includes; every other route refuses it. With a data scope it swaps
- * for a short app token (`POST /tools/apps/:appId/token`) that reaches only
- * the socket events in `toolEvents` and the SDK REST file routes (download
- * with `data:read`, upload and replace with `data:write`). Only token hashes
- * are stored.
+ * Tool logins: what a user lets a tool (the CLI, MCP clients) do with their
+ * account, through OAuth 2.1 (authorization code + PKCE). Each is a session
+ * (`sessions` with `clientId`) with one token: it ends after the idle time
+ * unused (`sessionIdleMs`), or when deleted. A tool token reaches only the
+ * REST routes that name one of its scopes (`authenticate(config, { tool })`),
+ * and only the apps the login includes; every other route refuses it. With a
+ * data scope it connects to the socket for one app (`auth.appId`) and reaches
+ * only the events in `toolEvents`. Swapping it for a short app token
+ * (`POST /tools/apps/:appId/token`) is deprecated; such a token also reaches
+ * the SDK REST file routes (download with `data:read`, upload and replace
+ * with `data:write`). Only token hashes are stored.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -155,15 +157,10 @@ export function parseScopes(scope: unknown): ToolScope[] | undefined {
 }
 
 export const CODE_TTL_MS = 60_000;
-/** An app token a tool swapped its token for: short, never refreshed */
+/** An app token a tool swapped its token for: short, never extended */
 export const APP_TOKEN_TTL_MS = 10 * 60_000;
-export const ACCESS_TTL_MS = 60 * 60_000;
-/** Unused this long, a refresh token dies; each refresh starts it again */
-export const REFRESH_TTL_MS = 30 * 24 * 60 * 60_000;
-/** A grant ends this long after the first token, however often refreshed */
-export const GRANT_TTL_MS = 90 * 24 * 60 * 60_000;
 
-const prefixes = { code: "bzr_ac_", access: "bzr_at_", refresh: "bzr_rt_" };
+const prefixes = { code: "bzr_ac_", access: "bzr_at_" };
 
 /** A new random secret of `kind`, prefixed so it can be recognized */
 export function newSecret(kind: keyof typeof prefixes): string {

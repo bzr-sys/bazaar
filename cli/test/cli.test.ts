@@ -5,6 +5,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer } from "node:http";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -176,34 +177,20 @@ test("login, apps, logout", async () => {
   const me = await bzr(["whoami", "--json"]);
   expect(JSON.parse(me.out)).toMatchObject({ server, handle: "clitester" });
 
-  // Access token run out: whoami's two calls refresh once, the grant lives
+  // A failing server doesn't log out
   const saved = () => JSON.parse(readFileSync(file, "utf8")) as Tokens;
   const edit = (change: Partial<Tokens>) =>
     writeFileSync(file, JSON.stringify({ ...saved(), ...change }));
-  edit({ expiresAt: 0 });
-  const refreshed = await bzr(["whoami"]);
-  expect(refreshed.err).toBe("");
-  expect(refreshed.code).toBe(0);
-  expect(await grantsAt(server)).toHaveLength(1);
-
-  // A server failing the refresh doesn't log out
-  const failing = createServer((req, res) => {
-    const at = `http://127.0.0.1:${(failing.address() as { port: number }).port}`;
-    if (req.url === "/.well-known/oauth-authorization-server") {
-      res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify({ issuer: at, token_endpoint: `${at}/token` }));
-    } else res.writeHead(502).end();
-  });
+  const failing = createServer((_req, res) => res.writeHead(502).end());
   await new Promise<void>((r) => failing.listen(0, "127.0.0.1", r));
   const issuer = saved().issuer;
   edit({
-    expiresAt: 0,
     issuer: `http://127.0.0.1:${(failing.address() as { port: number }).port}`,
   });
   const down = await bzr(["whoami"]);
   failing.close();
   expect(down.code).toBe(1);
-  expect(down.err).toContain("bzr: Login failed: 502");
+  expect(down.err).toContain("bzr: 502: Bad Gateway");
   edit({ issuer });
   expect((await bzr(["whoami"])).code).toBe(0);
 
@@ -255,6 +242,23 @@ test("login, apps, logout", async () => {
   const again = await bzr(["logout"]);
   expect(again.code).toBe(0);
   expect(again.out).toContain("Not logged in");
+}, 30_000);
+
+test("a login ended elsewhere logs the CLI out", async () => {
+  expect((await login(true)).code).toBe(0);
+  const [grant] = (await grantsAt(server)) as { id: string }[];
+  await fetch(`${server}/api/v1/tools/grants/${grant!.id}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${jwts[server]}` },
+  });
+  const ended = await bzr(["whoami"]);
+  expect(ended.code).toBe(4);
+  expect(ended.err).toContain(
+    "bzr: Not logged in. Run: bzr login --server <url>",
+  );
+  expect(existsSync(join(configHome, "bazaar", "credentials.json"))).toBe(
+    false,
+  );
 }, 30_000);
 
 test("consent answered by another server: the CLI swaps and calls there", async () => {

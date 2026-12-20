@@ -288,6 +288,8 @@ export const model = (
       );
       if (!sessionResult.success || sessionResult.value == null) return false;
       const session = sessionResult.value;
+      // A tool's login: not an app token (middleware/auth.ts takes it)
+      if (session.clientId != null) return false;
       const extended = touchSession(stores.sessions, session, idleMs);
       return {
         sessionId: session.id,

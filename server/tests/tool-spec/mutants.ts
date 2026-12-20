@@ -1,5 +1,22 @@
 /** Bugs the tool spec must catch (spec/mutants.ts): apps chosen, data scopes */
-import type { Mutant } from "../spec/mutants.ts";
+import type { Mutant, Run } from "../spec/mutants.ts";
+
+/** The spec, and the tests of a tool's login: its token, expiry, sockets */
+export const runs: Run[] = [
+  [
+    "npx",
+    [
+      "vitest",
+      "run",
+      "tests/tool-spec",
+      "tests/tools.test.ts",
+      "tests/close-at-expiry.test.ts",
+      "tests/oauth2-model.test.ts",
+      "tests/logout-everywhere.test.ts",
+    ],
+    ".",
+  ],
+];
 
 export const mutants: Mutant[] = [
   [
@@ -99,22 +116,76 @@ export const mutants: Mutant[] = [
     'if (keys.length !== 1 || (key !== "only" && key !== "except")) return undefined;',
   ],
   [
-    "a revoked grant leaves its sockets open",
+    "an ended tool login leaves its own sockets open",
     "controllers/tools.ts",
-    "const ended = await endAppTokens(config, userId, { grantId: grant.id });",
-    "const ended = { success: true as const, value: undefined };",
+    "await closeRevoked(config, { userId: login.userId, sessionId: login.id });",
+    "",
   ],
   [
-    "a grant the tool ended, or whose refresh token leaked, leaves its sockets open",
+    "an ended tool login leaves its swapped tokens' sockets open",
     "controllers/tools.ts",
-    "const ended = await endAppTokens(config, grant.userId, { grantId: grant.id });",
-    "const ended = { success: true as const, value: undefined };",
+    "return endAppTokens(config, login.userId, { grantId: login.id });",
+    "return { success: true as const, value: undefined };",
   ],
   [
-    "logging out everywhere leaves app sockets open",
+    "changing a tool login's apps leaves its own sockets open",
+    "controllers/tools.ts",
+    "await closeRevoked(config, { userId, sessionId: grant.id });",
+    "",
+  ],
+  [
+    "logging out everywhere leaves sockets open",
     "controllers/users.ts",
-    "[...appIds].map((appId) => closeRevoked(config, { userId, appId })),",
-    "[],",
+    "await closeRevoked(config, { userId });",
+    "",
+  ],
+  [
+    "a tool's socket isn't checked against its login",
+    "middleware/auth.ts",
+    "const toolGrantId = session.toolGrantId;",
+    "const toolGrantId = undefined as string | undefined;",
+  ],
+  [
+    "a tool's socket connects for no app",
+    "middleware/auth.ts",
+    'if (typeof appId !== "string" || appId === "") {',
+    "if (false) {",
+  ],
+  [
+    "a tool's socket writes with data:read",
+    "middleware/auth.ts",
+    "readOnly: !write,\n      };",
+    "readOnly: false,\n      };",
+  ],
+  [
+    "an app token check takes a tool's login",
+    "oauth2/model.ts",
+    "if (session.clientId != null) return false;",
+    "",
+  ],
+  [
+    "a tool's login isn't extended by use",
+    "middleware/auth.ts",
+    "const extended = touchSession(sessions, login, idleMs);",
+    "const extended = undefined;",
+  ],
+  [
+    "a tool's open socket isn't extended",
+    "server.ts",
+    "(socket.toolGrantId == null || socket.toolGrantId === socket.sessionId);",
+    "socket.toolGrantId == null;",
+  ],
+  [
+    "a run-out tool login still works",
+    "middleware/auth.ts",
+    "new Date(login.accessTokenExpiresAt).getTime() <= Date.now()",
+    "false",
+  ],
+  [
+    "a refresh token gets new tokens",
+    "controllers/tools.ts",
+    'if (body.grant_type === "refresh_token") {',
+    "if (false) {",
   ],
   [
     "logging out everywhere keeps app logins",

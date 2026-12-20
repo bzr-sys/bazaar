@@ -21,7 +21,13 @@ export type SessionGrant = Pick<
   | "accessTokenExpiresAt"
   | "toolGrantId"
   | "readOnly"
+  | "clientId"
+  | "apps"
+  | "lastUsedAt"
 >;
+
+/** A tool's login, as its token's lookup answers */
+export type ToolGrant = SessionGrant & { clientId: string; scope: string[] };
 
 export type UserStore = BazaarStores["users"];
 export type TeamStore = BazaarStores["teams"];
