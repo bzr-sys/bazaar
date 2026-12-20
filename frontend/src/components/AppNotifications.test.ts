@@ -88,9 +88,13 @@ it("for all apps: the settings and the blocked users, who can be unblocked", asy
   expect(
     wrapper.get<HTMLInputElement>("#notify-fromOthers-all").element.checked,
   ).toBe(false);
+  const list = wrapper.get<HTMLDetailsElement>("details");
+  expect(list.element.open).toBe(false);
+  expect(list.get("summary").text()).toBe("Blocked (1)");
   expect(wrapper.text()).toContain("@sam");
   await wrapper.get("button").trigger("click");
   await flushPromises();
   expect(del).toHaveBeenCalledWith("/notifications/blocked/u2");
   expect(wrapper.text()).not.toContain("@sam");
+  expect(list.get("summary").text()).toBe("Blocked (0)");
 });

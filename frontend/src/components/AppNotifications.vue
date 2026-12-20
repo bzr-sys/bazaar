@@ -122,8 +122,10 @@ const id = (key: string) => `notify-${key}${props.appId != null ? "" : "-all"}`;
           />
         </div>
       </fieldset>
-      <div v-if="!appId">
-        <h3 class="pb-1 text-sm font-medium">Blocked</h3>
+      <details v-if="!appId">
+        <summary class="cursor-pointer pb-1 text-sm font-medium">
+          Blocked ({{ blocked.length }})
+        </summary>
         <p v-if="blocked.length === 0" class="text-xs opacity-60">
           Nobody. Block someone from a notification of theirs: you get none of
           their notifications.
@@ -145,7 +147,7 @@ const id = (key: string) => `notify-${key}${props.appId != null ? "" : "-all"}`;
             </button>
           </li>
         </ul>
-      </div>
+      </details>
     </div>
   </BaseCard>
 </template>
