@@ -136,4 +136,10 @@ export const mutants: Mutant[] = [
     "if (found.value == null) return next(new Error(appTokenInvalidMessage));",
     "",
   ],
+  [
+    "an app login stores the scopes it asked for",
+    "controllers/oauth2.ts",
+    "accessTokenHash: hashSecret(accessToken),",
+    'accessTokenHash: hashSecret(accessToken),\n      scope: ["openid", "profile", "email"],',
+  ],
 ];

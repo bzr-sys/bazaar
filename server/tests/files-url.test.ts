@@ -533,7 +533,6 @@ for (const { factory, name } of getDbCases()) {
             userId: ownerId,
             accessTokenHash: hashSecret("header-token"),
             accessTokenExpiresAt: new Date(Date.now() + HOUR * 1000),
-            scope: ["openid"],
           }),
         );
         const res = await request(httpServer)

@@ -293,16 +293,13 @@ export interface ApiUsageRecord {
   lastAt?: Date;
 }
 
-/** app_authorizations: {id, appId, userId, scopes, redirectUri, authorizationCode, expiresAt} */
+/** app_authorizations: {id, appId, userId, redirectUri, authorizationCode, expiresAt} */
 export interface AppAuthRecord {
   id: string;
   appId: string;
   userId: string;
   /** The code's fields are null once the code is used */
   userIp?: string | null;
-  scopes?: string[];
-  /** The app's OAuth scopes */
-  scope?: string[];
   redirectUri?: string | null;
   /** The pending code's hash (controllers/oauth2.ts) */
   authorizationCode?: string | null;
@@ -329,7 +326,7 @@ export interface SessionRecord {
   /** A tool's pending login: its code's expiry */
   accessTokenExpiresAt?: Date;
   refreshTokenExpiresAt?: Date;
-  /** An app's OAuth scopes; a tool's (`toolScopes`) */
+  /** A tool's (`toolScopes`); an app login has none */
   scope?: string[];
   userIp?: string;
   created?: Date;

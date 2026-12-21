@@ -463,6 +463,8 @@ for (const { factory, name } of getDbCases()) {
               redirect_uri: redirectUri,
               response_type: "code",
               state: "state-1",
+              // Taken and ignored: an app login has no scopes
+              scope: "openid profile email",
               ...challenge,
             });
 
@@ -497,7 +499,8 @@ for (const { factory, name } of getDbCases()) {
           const row = rows.find(
             (s) => s.accessTokenHash === hashSecret(access_token),
           );
-          expect(row).toMatchObject({ appId, scope: [] });
+          expect(row).toMatchObject({ appId });
+          expect(row?.scope).toBeUndefined();
           expect(row?.refreshTokenHash).toBeUndefined();
           const ends = new Date(row!.accessTokenExpiresAt!).getTime();
           expect(ends - Date.now()).toBeGreaterThan(86_400_000 - 60_000);
@@ -729,7 +732,6 @@ for (const { factory, name } of getDbCases()) {
             authorizationCode: hashSecret(code),
             expiresAt: inTenMinutes,
             redirectUri,
-            scope: ["openid"],
             codeChallenge: challenge.code_challenge,
           });
         });

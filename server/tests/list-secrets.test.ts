@@ -71,7 +71,6 @@ for (const { factory, name } of getDbCases()) {
             id: "auth-1",
             appId,
             userId,
-            scope: "read",
             authorizationCode: "auth-code-value",
             codeChallenge: "challenge-value",
             codeChallengeMethod: "S256",
@@ -125,7 +124,6 @@ for (const { factory, name } of getDbCases()) {
           id: "auth-1",
           appId,
           userId,
-          scope: "read",
           appName: "Listed App",
           appUrl: "http://localhost:8080",
         });

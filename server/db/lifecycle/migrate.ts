@@ -87,6 +87,15 @@ export async function migrateBazaar(
   // Dashboard logins are sessions: logging out everywhere deletes them
   const versions = await dropColumn(db, collectionNames.users, "tokenVersion");
   if (!versions.success) return versions;
+  // App logins have no scopes: an app reaches what it is and is granted
+  for (const column of ["scope", "scopes"]) {
+    const scopes = await dropColumn(
+      db,
+      collectionNames.app_authorizations,
+      column,
+    );
+    if (!scopes.success) return scopes;
+  }
   // Tools log in with sessions: their grants from before end, and they log in again
   const dropped = await db.schema.dropTable(collectionNames.tool_grants);
   if (!dropped.success) return dropped;

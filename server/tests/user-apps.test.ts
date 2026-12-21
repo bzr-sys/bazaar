@@ -35,7 +35,7 @@ for (const { factory, name } of getDbCases()) {
       function auth(appId: string) {
         return bazaarDb(ctx().dbs).insertOne(
           collectionNames.app_authorizations,
-          { id: `auth-${appId}`, appId, userId, scope: "read" },
+          { id: `auth-${appId}`, appId, userId },
         );
       }
 

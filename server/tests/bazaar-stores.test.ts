@@ -140,7 +140,6 @@ for (const t of getTableDbCases()) {
           authorizationCode: "code1",
           expiresAt: new Date(Date.now() + 60_000),
           redirectUri: "https://app/",
-          scope: [],
         }),
       );
       expect(unwrap(await appAuths.byCode("code1"))).toMatchObject({
@@ -162,7 +161,6 @@ for (const t of getTableDbCases()) {
         id: "a1",
         appId: "app1",
         userId: "u1",
-        scope: [],
       });
     });
 

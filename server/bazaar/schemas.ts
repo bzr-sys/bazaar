@@ -227,8 +227,6 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     appId: req("string"),
     userId: req("string"),
     userIp: opt("string"),
-    scopes: opt("json"),
-    scope: opt("json"),
     redirectUri: opt("string"),
     authorizationCode: opt("string"),
     codeChallenge: opt("string"),

@@ -320,7 +320,6 @@ describe("authenticateSocket", () => {
               id: "socket-session-id",
               userId: data.userId ?? "socket-user-id",
               appId: data.appId ?? "socket-app-id",
-              scope: String(data.scope ?? "read write").split(" "),
               accessTokenExpiresAt:
                 data.accessTokenExpiresAt ?? new Date(Date.now() + 3600000),
             }
@@ -379,7 +378,6 @@ describe("authenticateSocket", () => {
     },
     userId: undefined,
     appId: undefined,
-    scope: undefined,
     accessTokenExpiresAt: undefined,
     changefeeds: undefined,
   });
@@ -523,13 +521,12 @@ describe("authenticateSocket", () => {
     );
   });
 
-  it("sets socket.userId, appId, scope, accessTokenExpiresAt for valid token", async () => {
+  it("sets socket.userId, appId, accessTokenExpiresAt for valid token", async () => {
     // Not due for extending: the socket ends with the login
     const expiresAt = new Date(Date.now() + 86_000_000);
     const sessions = createMockSessions(true, {
       userId: "user-123",
       appId: "app-456",
-      scope: "read write delete",
       accessTokenExpiresAt: expiresAt,
     });
     const mockDeps = createMockDeps();
@@ -545,7 +542,6 @@ describe("authenticateSocket", () => {
 
     expect(socket.userId).toBe("user-123");
     expect(socket.appId).toBe("app-456");
-    expect(socket.scope).toEqual(["read", "write", "delete"]);
     expect(socket.accessTokenExpiresAt).toEqual(expiresAt);
   });
 
@@ -580,26 +576,6 @@ describe("authenticateSocket", () => {
 
     expect(next).toHaveBeenCalledWith();
     expect(next).toHaveBeenCalledTimes(1);
-  });
-
-  it("handles scope with single value", async () => {
-    const sessions = createMockSessions(true, {
-      userId: "user-123",
-      appId: "app-456",
-      scope: "read",
-    });
-    const mockDeps = createMockDeps();
-    const socket = createMockSocket("valid-token");
-    const next = vi.fn();
-
-    await authenticateSocket(
-      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
-      86_400_000,
-    )(socket, next);
-
-    expect(socket.scope).toEqual(["read"]);
   });
 
   it("returns error when appData.acquire fails", async () => {

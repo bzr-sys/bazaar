@@ -274,7 +274,6 @@ export const toolSocketAppMessage =
 type SocketSession = {
   user: { id: string };
   client: { id: string };
-  scope: string[] | string;
   sessionId?: string;
   accessTokenExpiresAt?: Date;
   toolGrantId?: string;
@@ -310,7 +309,6 @@ export const authenticateSocket = (
       session = {
         user: { id: login.userId },
         client: { id: appId },
-        scope: [write ? "data:write" : "data:read"],
         sessionId: login.id,
         accessTokenExpiresAt: new Date(login.accessTokenExpiresAt!),
         toolGrantId: login.id,
@@ -361,9 +359,6 @@ export const authenticateSocket = (
     const s = socket as BazaarSocket;
     s.userId = session.user.id;
     s.appId = session.client.id;
-    s.scope = Array.isArray(session.scope)
-      ? session.scope
-      : String(session.scope).split(" ");
     s.sessionId = session.sessionId;
     s.accessTokenExpiresAt = session.accessTokenExpiresAt ?? new Date();
     if (toolGrantId != null) {

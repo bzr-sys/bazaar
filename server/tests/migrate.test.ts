@@ -174,6 +174,37 @@ for (const t of testCases) {
         expect(rows.map((r) => r.id)).toEqual(["u1"]);
       });
 
+      it("drops app authorizations' scopes: app logins have none", async () => {
+        const table = collectionNames.app_authorizations;
+        unwrap(
+          await dbs.bazaar.schema.createTable(table, [
+            ...bazaarTableSchemas[table]!,
+            { name: "scope", type: "json" },
+            { name: "scopes", type: "json" },
+          ]),
+        );
+        unwrap(
+          await dbs.bazaar.insert(table, {
+            id: "a1",
+            appId: "app1",
+            userId: "u1",
+            scope: ["openid"],
+          }),
+        );
+
+        unwrap(await migrateBazaar(dbs.bazaar));
+        unwrap(await migrateBazaar(dbs.bazaar));
+
+        const columns = unwrap(await dbs.bazaar.schema.describeTable(table));
+        const names = columns?.map((c) => c.name);
+        expect(names).not.toContain("scope");
+        expect(names).not.toContain("scopes");
+        const rows = unwrap(
+          await dbs.bazaar.query<Record<string, unknown>>(table),
+        );
+        expect(rows.map((r) => r.id)).toEqual(["a1"]);
+      });
+
       it("hashes sessions' plain tokens and drops their columns", async () => {
         const table = collectionNames.sessions;
         unwrap(

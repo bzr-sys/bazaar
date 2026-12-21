@@ -4,7 +4,6 @@ import type { Socket } from "socket.io";
 export interface BazaarSocket extends Socket {
   userId: string;
   appId: string;
-  scope: string[];
   /** The session of its access token */
   sessionId?: string;
   accessTokenExpiresAt: Date;

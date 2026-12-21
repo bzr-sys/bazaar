@@ -54,7 +54,6 @@ export interface AppLogin {
   sessionId: string;
   user: { id: string };
   client: { id: string };
-  scope: string[];
   accessTokenExpiresAt: Date;
   /** A tool's (controllers/tools.ts toolAppToken): checked on each use */
   toolGrantId?: string;
@@ -87,7 +86,6 @@ export async function appLogin(
     sessionId: session.id,
     user: { id: session.userId },
     client: { id: session.appId },
-    scope: session.scope ?? [],
     accessTokenExpiresAt: extended ?? new Date(session.accessTokenExpiresAt),
     ...(session.toolGrantId != null && {
       toolGrantId: session.toolGrantId,
