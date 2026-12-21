@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import HandleText from "./HandleText.vue";
 import { storeToRefs } from "pinia";
-import { logoutUtil } from "@/utils";
+import { logOut } from "@/utils/log-out";
 import { useStateStore } from "@/stores/state";
 import LogoFullSVG from "@/components/LogoFullSVG.vue";
 import LogoIconSVG from "@/components/LogoIconSVG.vue";
@@ -98,7 +98,7 @@ function isActive(name: string): boolean {
 }
 
 function logout(): void {
-  logoutUtil();
+  void logOut();
 }
 
 function toggleMenuDropdown(): void {

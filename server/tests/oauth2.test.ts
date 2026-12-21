@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { ErrorTypes } from "../errors/api.ts";
@@ -102,7 +102,7 @@ for (const { factory, name } of getDbCases()) {
             .get(`${oauth2Url}/app_authorization/${appId}`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             );
 
           expect(res.status).toBe(200);
@@ -123,7 +123,7 @@ for (const { factory, name } of getDbCases()) {
             .get(`${oauth2Url}/app_authorization/${appId}`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             );
 
           expect(res.status).toBe(200);
@@ -158,7 +158,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: "invalid-app-id",
@@ -176,7 +176,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -202,7 +202,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: "oauth2-plain-http-app",
@@ -229,7 +229,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -273,7 +273,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -297,7 +297,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -342,7 +342,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -364,7 +364,7 @@ for (const { factory, name } of getDbCases()) {
               .post(`${oauth2Url}/authorize`)
               .set(
                 "Authorization",
-                `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+                `Bearer ${await loginToken(serverConfig.stores, userId)}`,
               )
               .send({
                 client_id: appId,
@@ -388,7 +388,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -422,7 +422,7 @@ for (const { factory, name } of getDbCases()) {
               .post(`${oauth2Url}/authorize`)
               .set(
                 "Authorization",
-                `Bearer ${genAuthToken(incompleteId, serverConfig.jwtPrivateKey)}`,
+                `Bearer ${await loginToken(serverConfig.stores, incompleteId)}`,
               )
               .send({
                 client_id: appId,
@@ -456,13 +456,15 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
               redirect_uri: redirectUri,
               response_type: "code",
               state: "state-1",
+              // Taken and ignored: an app login has no scopes
+              scope: "openid profile email",
               ...challenge,
             });
 
@@ -497,7 +499,8 @@ for (const { factory, name } of getDbCases()) {
           const row = rows.find(
             (s) => s.accessTokenHash === hashSecret(access_token),
           );
-          expect(row).toMatchObject({ appId, scope: [] });
+          expect(row).toMatchObject({ appId });
+          expect(row?.scope).toBeUndefined();
           expect(row?.refreshTokenHash).toBeUndefined();
           const ends = new Date(row!.accessTokenExpiresAt!).getTime();
           expect(ends - Date.now()).toBeGreaterThan(86_400_000 - 60_000);
@@ -524,12 +527,12 @@ for (const { factory, name } of getDbCases()) {
 
         it("checks redirect_uri for a user who authorized the app before", async () => {
           const { serverConfig } = ctx();
-          const authorize = () =>
+          const authorize = async () =>
             request(serverWithConfig)
               .post(`${oauth2Url}/authorize`)
               .set(
                 "Authorization",
-                `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+                `Bearer ${await loginToken(serverConfig.stores, userId)}`,
               )
               .send({
                 client_id: appId,
@@ -622,7 +625,7 @@ for (const { factory, name } of getDbCases()) {
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`,
             )
             .send({
               client_id: appId,
@@ -729,7 +732,6 @@ for (const { factory, name } of getDbCases()) {
             authorizationCode: hashSecret(code),
             expiresAt: inTenMinutes,
             redirectUri,
-            scope: ["openid"],
             codeChallenge: challenge.code_challenge,
           });
         });

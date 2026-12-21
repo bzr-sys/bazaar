@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -35,7 +35,7 @@ for (const { factory, name } of getDbCases()) {
       function auth(appId: string) {
         return bazaarDb(ctx().dbs).insertOne(
           collectionNames.app_authorizations,
-          { id: `auth-${appId}`, appId, userId, scope: "read" },
+          { id: `auth-${appId}`, appId, userId },
         );
       }
 
@@ -107,12 +107,12 @@ for (const { factory, name } of getDbCases()) {
         httpServer.close();
       });
 
-      function get(path: string) {
+      async function get(path: string) {
         return request(httpServer)
           .get(`/api/v1/${path}`)
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`,
           );
       }
 

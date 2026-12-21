@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -39,7 +39,7 @@ for (const { factory, name } of getDbCases()) {
         },
       } as unknown as ServerConfig;
       app = server(config);
-      token = genAuthToken(me, config.jwtPrivateKey);
+      token = await loginToken(config.stores, me);
       unwrap(
         await bazaarDb(dbs).insertOne(collectionNames.users, {
           id: me,

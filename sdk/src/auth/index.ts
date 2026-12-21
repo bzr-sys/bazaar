@@ -162,7 +162,6 @@ export class Auth {
       redirectUri: this.loginRedirectUri,
       state,
       codeVerifier,
-      scope: ["openid", "profile", "email"],
     });
   }
 

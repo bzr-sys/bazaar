@@ -155,18 +155,12 @@ export const authorize = (config: ServerConfig) => {
     ) {
       return refuse("Invalid request: PKCE with S256 is required");
     }
-    const scope =
-      typeof body.scope === "string"
-        ? body.scope.split(" ").filter((x) => x !== "")
-        : [];
-
     const code = randomBytes(32).toString("base64url");
     const pending = {
       userIp: req.ip,
       authorizationCode: hashSecret(code),
       expiresAt: new Date(Date.now() + APP_CODE_TTL_MS),
       redirectUri,
-      scope,
       codeChallenge: challenge,
       codeChallengeMethod: "S256",
     };
@@ -275,7 +269,6 @@ export const token = (config: ServerConfig) => {
       accessTokenExpiresAt: new Date(
         now + sessionIdleMs(config.env === envType.prod),
       ),
-      scope: auth.scope ?? [],
       created: new Date(now),
     });
     if (!inserted.success) return refuse(inserted.error.message, 500);

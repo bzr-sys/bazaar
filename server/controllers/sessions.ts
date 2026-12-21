@@ -14,7 +14,7 @@ export const listSessions = createRestHandler(
     // Apps' logins; tools' are Connected tools (`GET /tools/grants`)
     const sessionInfos = await Promise.all(
       sessions
-        .filter((s) => s.clientId == null)
+        .filter((s) => s.clientId == null && s.appId !== "")
         .map(async (session) => {
           const {
             accessTokenHash: _accessTokenHash,
@@ -48,8 +48,9 @@ export const deleteSessions = createRestHandler(
       "Session does not exist",
     );
     if (session === null) return;
-    // A tool's login ends under Connected tools (`DELETE /tools/grants/:id`)
-    if (session.clientId != null) {
+    // A tool's login ends under Connected tools (`DELETE /tools/grants/:id`),
+    // a dashboard's by logging out
+    if (session.clientId != null || session.appId === "") {
       res.status(404).send({ message: "Session does not exist" });
       return;
     }

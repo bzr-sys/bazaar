@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -19,17 +19,17 @@ for (const { factory, name } of getDbCases()) {
       const adminId = "hd-admin";
       let httpServer: http.Server;
 
-      const jwtFor = (userId: string) =>
-        `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
-      const completeProfile = (userId: string, handle: string) =>
+      const jwtFor = async (userId: string) =>
+        `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
+      const completeProfile = async (userId: string, handle: string) =>
         request(httpServer)
           .post(`${api}/auth/complete-profile`)
-          .set("Authorization", jwtFor(userId))
+          .set("Authorization", await jwtFor(userId))
           .send({ handle, name: "New" });
-      const createOrg = (handle: string) =>
+      const createOrg = async (handle: string) =>
         request(httpServer)
           .post(`${api}/organizations`)
-          .set("Authorization", jwtFor(adminId))
+          .set("Authorization", await jwtFor(adminId))
           .send({ handle, name: "Org" });
       const checkHandle = async (handle: string) =>
         (

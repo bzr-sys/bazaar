@@ -5,6 +5,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: string;
+      /** The dashboard login whose token authenticated the request */
+      sessionId?: string;
       /** The tool's login whose token authenticated the request */
       tokenId?: string;
       /** That login, as read for this request */

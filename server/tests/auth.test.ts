@@ -1,6 +1,11 @@
 import { vi } from "vitest";
 import jwt from "jsonwebtoken";
-import { authenticate, authenticateSocket } from "../middleware/auth.ts";
+import {
+  authenticate,
+  authenticateSocket,
+  loggedOutMessage,
+  noTokenMessage,
+} from "../middleware/auth.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { collectionNames } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -8,16 +13,11 @@ import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import { jwtPrivateKey } from "./helpers/test-keys.ts";
 import { useTestContext } from "./helpers/context.ts";
+import { loginToken } from "./helpers/login.ts";
+import { localStores } from "../bazaar/stores.ts";
+import { hashSecret } from "../utils/secret-hash.ts";
 
 const testCases = getDbCases();
-
-// Helper to generate a valid JWT
-function generateToken(userId: string, expiresIn = "1h") {
-  return jwt.sign({ sub: userId }, jwtPrivateKey, {
-    algorithm: "RS256",
-    expiresIn,
-  });
-}
 
 // Mock response object
 function createMockResponse() {
@@ -60,6 +60,14 @@ for (const t of testCases) {
     });
 
     describe("authenticate", () => {
+      const generateToken = (id: string) => loginToken(ctx().stores, id);
+      const row = async (token: string) =>
+        (
+          await localStores(ctx().stores).sessions.getAll({
+            filter: { accessTokenHash: hashSecret(token) },
+          })
+        ).value![0]!;
+
       it("returns 401 when no authorization header", async () => {
         const req = createMockRequest({});
         const res = createMockResponse();
@@ -68,7 +76,7 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
@@ -80,7 +88,7 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
@@ -92,7 +100,7 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
@@ -104,7 +112,7 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
@@ -118,46 +126,71 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
-      it("returns 401 when JWT verification fails - invalid token", async () => {
-        const req = createMockRequest({
-          authorization: "Bearer invalid.jwt.token",
-        });
+      it.each([
+        ["an unknown token", "bzr_dt_unknown"],
+        [
+          "a JWT, as dashboard logins once were",
+          jwt.sign({ sub: userId }, jwtPrivateKey, {
+            algorithm: "RS256",
+            expiresIn: "1h",
+          }),
+        ],
+      ])("returns 401 for %s", async (_, token) => {
+        const req = createMockRequest({ authorization: `Bearer ${token}` });
         const res = createMockResponse();
         const next = vi.fn();
 
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body.message).toBe("Failed to verify JWT:");
+        expect(res.body).toEqual({ message: loggedOutMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
-      it("returns 401 when JWT is expired", async () => {
-        // Generate an expired token
-        const expiredToken = jwt.sign({ sub: userId }, jwtPrivateKey, {
-          algorithm: "RS256",
-          expiresIn: "-1h", // Expired 1 hour ago
+      it("returns 401 for a login past its end", async () => {
+        const token = await generateToken(userId);
+        const { id } = await row(token);
+        await ctx().stores.sessions.update({
+          id,
+          userId,
+          accessTokenExpiresAt: new Date(Date.now() - 1000),
         });
-        const req = createMockRequest({
-          authorization: `Bearer ${expiredToken}`,
-        });
+        const req = createMockRequest({ authorization: `Bearer ${token}` });
         const res = createMockResponse();
         const next = vi.fn();
 
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body.message).toBe("Failed to verify JWT:");
+        expect(res.body).toEqual({ message: loggedOutMessage });
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it("returns 401 for an app's token", async () => {
+        await ctx().stores.sessions.insert({
+          userId,
+          appId: "some-app",
+          accessTokenHash: hashSecret("app-token"),
+          accessTokenExpiresAt: new Date(Date.now() + 60_000),
+        });
+        const req = createMockRequest({ authorization: "Bearer app-token" });
+        const res = createMockResponse();
+        const next = vi.fn();
+
+        await authenticate(ctx().serverConfig)(req, res, next);
+
+        expect(res.statusCode).toBe(401);
+        expect(res.body).toEqual({ message: loggedOutMessage });
         expect(next).not.toHaveBeenCalled();
       });
 
       it("returns 401 when user does not exist in database", async () => {
         const nonExistentUserId = "non-existent-user-id";
-        const token = generateToken(nonExistentUserId);
+        const token = await generateToken(nonExistentUserId);
         const req = createMockRequest({ authorization: `Bearer ${token}` });
         const res = createMockResponse();
         const next = vi.fn();
@@ -169,8 +202,8 @@ for (const t of testCases) {
         expect(next).not.toHaveBeenCalled();
       });
 
-      it("sets req.user and calls next() for valid JWT", async () => {
-        const token = generateToken(userId);
+      it("sets req.user and its login, and calls next(), for a login", async () => {
+        const token = await generateToken(userId);
         const req = createMockRequest({ authorization: `Bearer ${token}` });
         const res = createMockResponse();
         const next = vi.fn();
@@ -178,32 +211,40 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(req.user).toBe(userId);
+        expect(req.sessionId).toBe((await row(token)).id);
         expect(next).toHaveBeenCalled();
         expect(res.statusCode).toBe(null);
       });
 
-      it("refuses a token it verified before, once it expires", async () => {
-        const token = generateToken(userId, "10s");
-        const first = createMockResponse();
-        await authenticate(ctx().serverConfig)(
-          createMockRequest({ authorization: `Bearer ${token}` }),
-          first,
-          vi.fn(),
-        );
-        expect(first.statusCode).toBe(null);
-
-        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 11_000 });
-        try {
+      it("ends once unused for the idle time; use extends it", async () => {
+        const token = await generateToken(userId);
+        const use = async () => {
           const res = createMockResponse();
-          const next = vi.fn();
           await authenticate(ctx().serverConfig)(
             createMockRequest({ authorization: `Bearer ${token}` }),
             res,
-            next,
+            vi.fn(),
           );
+          return res;
+        };
+        // An hour left of a day: due to be extended
+        const { id } = await row(token);
+        await ctx().stores.sessions.update({
+          id,
+          userId,
+          accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
+        });
+        expect((await use()).statusCode).toBe(null);
+        await vi.waitFor(async () => {
+          const ends = new Date((await row(token)).accessTokenExpiresAt!);
+          expect(ends.getTime() - Date.now()).toBeGreaterThan(86_000_000);
+        });
+
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 86_401_000 });
+        try {
+          const res = await use();
           expect(res.statusCode).toBe(401);
-          expect(res.body.message).toBe("Failed to verify JWT:");
-          expect(next).not.toHaveBeenCalled();
+          expect(res.body).toEqual({ message: loggedOutMessage });
         } finally {
           vi.useRealTimers();
         }
@@ -222,7 +263,7 @@ for (const t of testCases) {
 
         it("refuses a user without a finished profile with 403", async () => {
           const req = createMockRequest({
-            authorization: `Bearer ${generateToken(incompleteId)}`,
+            authorization: `Bearer ${await generateToken(incompleteId)}`,
           });
           const res = createMockResponse();
           const next = vi.fn();
@@ -236,7 +277,7 @@ for (const t of testCases) {
 
         it("lets them through on an onboarding route", async () => {
           const req = createMockRequest({
-            authorization: `Bearer ${generateToken(incompleteId)}`,
+            authorization: `Bearer ${await generateToken(incompleteId)}`,
           });
           const res = createMockResponse();
           const next = vi.fn();
@@ -251,7 +292,7 @@ for (const t of testCases) {
       });
 
       it("handles case-sensitive Bearer prefix", async () => {
-        const token = generateToken(userId);
+        const token = await generateToken(userId);
         // Lowercase 'bearer' should fail
         const req = createMockRequest({ authorization: `bearer ${token}` });
         const res = createMockResponse();
@@ -260,7 +301,7 @@ for (const t of testCases) {
         await authenticate(ctx().serverConfig)(req, res, next);
 
         expect(res.statusCode).toBe(401);
-        expect(res.body).toEqual({ message: "Cannot find JWT in header" });
+        expect(res.body).toEqual({ message: noTokenMessage });
         expect(next).not.toHaveBeenCalled();
       });
     });
@@ -279,7 +320,6 @@ describe("authenticateSocket", () => {
               id: "socket-session-id",
               userId: data.userId ?? "socket-user-id",
               appId: data.appId ?? "socket-app-id",
-              scope: String(data.scope ?? "read write").split(" "),
               accessTokenExpiresAt:
                 data.accessTokenExpiresAt ?? new Date(Date.now() + 3600000),
             }
@@ -338,7 +378,6 @@ describe("authenticateSocket", () => {
     },
     userId: undefined,
     appId: undefined,
-    scope: undefined,
     accessTokenExpiresAt: undefined,
     changefeeds: undefined,
   });
@@ -482,13 +521,12 @@ describe("authenticateSocket", () => {
     );
   });
 
-  it("sets socket.userId, appId, scope, accessTokenExpiresAt for valid token", async () => {
+  it("sets socket.userId, appId, accessTokenExpiresAt for valid token", async () => {
     // Not due for extending: the socket ends with the login
     const expiresAt = new Date(Date.now() + 86_000_000);
     const sessions = createMockSessions(true, {
       userId: "user-123",
       appId: "app-456",
-      scope: "read write delete",
       accessTokenExpiresAt: expiresAt,
     });
     const mockDeps = createMockDeps();
@@ -504,7 +542,6 @@ describe("authenticateSocket", () => {
 
     expect(socket.userId).toBe("user-123");
     expect(socket.appId).toBe("app-456");
-    expect(socket.scope).toEqual(["read", "write", "delete"]);
     expect(socket.accessTokenExpiresAt).toEqual(expiresAt);
   });
 
@@ -539,26 +576,6 @@ describe("authenticateSocket", () => {
 
     expect(next).toHaveBeenCalledWith();
     expect(next).toHaveBeenCalledTimes(1);
-  });
-
-  it("handles scope with single value", async () => {
-    const sessions = createMockSessions(true, {
-      userId: "user-123",
-      appId: "app-456",
-      scope: "read",
-    });
-    const mockDeps = createMockDeps();
-    const socket = createMockSocket("valid-token");
-    const next = vi.fn();
-
-    await authenticateSocket(
-      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
-      mockDeps.appData as unknown as AppData,
-      mockGetDbName,
-      86_400_000,
-    )(socket, next);
-
-    expect(socket.scope).toEqual(["read"]);
   });
 
   it("returns error when appData.acquire fails", async () => {

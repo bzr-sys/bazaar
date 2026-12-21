@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
@@ -34,12 +34,12 @@ for (const { factory, name } of getDbCases()) {
       const org = "sr-org";
       let httpServer: http.Server;
 
-      const get = (userId: string, path: string) =>
+      const get = async (userId: string, path: string) =>
         request(httpServer)
           .get(`${api}${path}`)
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`,
           );
 
       beforeAll(async () => {
@@ -153,12 +153,12 @@ for (const { factory, name } of getDbCases()) {
         expect(res.body.primaryTeam).toMatchObject(teamShownToStrangers);
       });
 
-      const find = (userId: string) =>
+      const find = async (userId: string) =>
         request(httpServer)
           .post(`${api}/organizations/find`)
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`,
           )
           .send({ query: org });
 
@@ -210,7 +210,7 @@ for (const { factory, name } of getDbCases()) {
           .put(`${api}/teams/${org}/requestMembership`)
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(joining, ctx().serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(ctx().serverConfig.stores, joining)}`,
           );
         expect(res.status).toBe(200);
         expect(res.body).toMatchObject({

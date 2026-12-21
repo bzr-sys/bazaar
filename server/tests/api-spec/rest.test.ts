@@ -6,7 +6,7 @@
 import request from "supertest";
 import type http from "http";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { genAuthToken } from "../../controllers/login.ts";
+import { loginToken } from "../helpers/login.ts";
 import { getHandle } from "../../controllers/profiles.ts";
 import { mockReq, mockRes } from "../helpers/mocks.ts";
 import { server } from "../../server.ts";
@@ -172,8 +172,8 @@ for (const t of getDbCases()) {
     });
     let ctx: TestContext;
     let app: http.Server;
-    const token = (userId: string) =>
-      `Bearer ${genAuthToken(userId, ctx.serverConfig.jwtPrivateKey)}`;
+    const token = async (userId: string) =>
+      `Bearer ${await loginToken(ctx.serverConfig.stores, userId)}`;
 
     beforeAll(async () => {
       ctx = await context.setup();
@@ -243,7 +243,7 @@ for (const t of getDbCases()) {
           const [path, body] = route(c, caller);
           const res = await request(app)
             .put(`/api/v1/teams/${start.id}/${path}`)
-            .set("Authorization", token(caller))
+            .set("Authorization", await token(caller))
             .send(body);
           const said = JSON.stringify(c);
           const want = decide(teamRules, c).then;
@@ -269,10 +269,10 @@ for (const t of getDbCases()) {
     );
 
     it(rules.answers, async () => {
-      const find = (query: string) =>
+      const find = async (query: string) =>
         request(app)
           .post("/api/v1/organizations/find")
-          .set("Authorization", token(people.stranger))
+          .set("Authorization", await token(people.stranger))
           .send({ query })
           .timeout(5000);
       expect((await find("nobody")).body).toEqual([]);
@@ -287,7 +287,7 @@ for (const t of getDbCases()) {
     it(`${rules.shown}: your user record`, async () => {
       const res = await request(app)
         .get("/api/v1/users")
-        .set("Authorization", token(people.admin));
+        .set("Authorization", await token(people.admin));
       expect(res.status).toBe(200);
       const keys = Object.keys(res.body as object);
       expect(
@@ -348,13 +348,13 @@ for (const t of getDbCases()) {
       for (const [viewer, v] of viewers) {
         const res = await request(app)
           .get(`/api/v1/organizations/${org}`)
-          .set("Authorization", token(viewer));
+          .set("Authorization", await token(viewer));
         expect(res.status, viewer).toBe(200);
         check(viewer, res.body as Record<string, unknown>, v);
       }
       const found = await request(app)
         .post("/api/v1/organizations/find")
-        .set("Authorization", token(people.stranger))
+        .set("Authorization", await token(people.stranger))
         .send({ query: org });
       for (const o of found.body as Record<string, unknown>[]) {
         check(people.stranger, o, { owner: "no", primaryTeam: "none" });

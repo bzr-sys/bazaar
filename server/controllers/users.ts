@@ -200,24 +200,12 @@ export const updateMyself = createRestHandler(
 );
 
 /**
- * Log out everywhere: every login JWT issued so far stops working, this
- * one included (middleware/auth.ts compares `tokenVersion`), every tool
- * and app login ends, their sockets close, and pushes stop.
+ * Log out everywhere: every login ends, dashboard (this one included), app
+ * and tool alike, their sockets close, and pushes stop.
  */
 export const logoutEverywhere = createRestHandler(
   {},
   async ({ userId, stores, config, res }) => {
-    const user = sendResultOr404(
-      res,
-      await stores.users.account(userId),
-      "User not found",
-    );
-    if (user === null) return;
-    const update = await stores.users.update({
-      id: userId,
-      tokenVersion: (user.tokenVersion ?? 0) + 1,
-    });
-    if (sendResult(res, update) === null) return;
     // Pushes stop with the logins. First: a failure can be tried again
     if (
       sendResult(res, await stores.pushSubscriptions.deleteOf(userId)) === null

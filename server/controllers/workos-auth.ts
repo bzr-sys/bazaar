@@ -13,7 +13,7 @@ import jwt from "jsonwebtoken";
 import { debugPrefix, envType } from "../utils/names.ts";
 import { isProfileComplete, missingProfileFields } from "../utils/profile.ts";
 import {
-  genAuthToken,
+  dashboardToken,
   handleUserLoginSideEffects,
   handleValidation,
 } from "./login.ts";
@@ -151,9 +151,10 @@ export async function workosLogin(
     }
   }
 
-  const token = genAuthToken(user.id, config.jwtPrivateKey, user.tokenVersion);
+  const token = await dashboardToken(config, user.id);
+  if (!token.success) return err({ status: 500, message: token.error.message });
   return ok({
-    token,
+    token: token.value,
     needsOnboarding,
     apiUrl: config.publicUrl?.(),
     logoutUrl: workosUser.logoutUrl,
@@ -212,7 +213,7 @@ export async function callbackUser(
   return ok(workosUser);
 }
 
-/** POST /auth/callback — exchange WorkOS authorization code for a Bazaar JWT */
+/** POST /auth/callback — exchange WorkOS authorization code for a dashboard login */
 export const handleCallback = function (config: ServerConfig) {
   return async (req: Request, res: Response) => {
     const workosUser = await callbackUser(
@@ -396,14 +397,14 @@ export const devLogin = function (config: ServerConfig) {
       return;
     }
 
-    const token = genAuthToken(
-      user.id,
-      config.jwtPrivateKey,
-      user.tokenVersion,
-    );
+    const token = await dashboardToken(config, user.id);
+    if (!token.success) {
+      res.status(500).json({ message: token.error.message });
+      return;
+    }
 
     res.json({
-      token,
+      token: token.value,
       user: ownUser(user, config.extensions?.shown),
       apiUrl: config.publicUrl?.(),
       ...missingProfileFields(user),

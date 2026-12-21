@@ -6,7 +6,7 @@ import request from "supertest";
 import type http from "http";
 
 import { server } from "../server.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { emailSendMessage } from "../api/email.ts";
 import { orgsCreatedTotal, usersCreatedTotal } from "../metrics.ts";
 import { unwrap } from "../types/result.ts";
@@ -36,8 +36,8 @@ for (const { factory, name } of getDbCases()) {
     let mails: { to: string; subject: string; text: string }[];
     let userMails: SendEmailOptions[];
 
-    const as = (userId: string) =>
-      `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+    const as = async (userId: string) =>
+      `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
 
     /** The server, with the email handler's sends recorded */
     const config = (settings: Partial<ServerConfig> = {}): ServerConfig => {
@@ -78,7 +78,7 @@ for (const { factory, name } of getDbCases()) {
     const invite = async () => {
       const res = await request(app)
         .put(`/api/v1/teams/${orgId}/inviteMember`)
-        .set("Authorization", as(ana))
+        .set("Authorization", await as(ana))
         .send({ query: "beninstance" });
       expect(res.status, res.text).toBe(200);
       // Sent without waiting
@@ -105,7 +105,7 @@ for (const { factory, name } of getDbCases()) {
       app = server(config({ dashboardUrl: "https://dash.example.test" }));
       const res = await request(app)
         .put(`/api/v1/teams/${orgId}/requestMembership`)
-        .set("Authorization", as(ben));
+        .set("Authorization", await as(ben));
       expect(res.status, res.text).toBe(200);
       await vi.waitFor(() => expect(mails).toHaveLength(1));
       expect(mails[0]).toMatchObject({
@@ -146,7 +146,7 @@ for (const { factory, name } of getDbCases()) {
       const before = await counted(orgsCreatedTotal);
       const res = await request(app)
         .post("/api/v1/organizations")
-        .set("Authorization", as(ana))
+        .set("Authorization", await as(ana))
         .send({ name: "Counted", handle: "countedorg" });
       expect(res.status, res.text).toBe(200);
       expect(await counted(orgsCreatedTotal)).toBe(before! + 1);

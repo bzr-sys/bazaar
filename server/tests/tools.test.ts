@@ -9,6 +9,7 @@ import {
 } from "../middleware/auth.ts";
 import { toolFeeMessage } from "../controllers/apps.ts";
 import { localStores } from "../bazaar/stores.ts";
+import { hashSecret } from "../utils/secret-hash.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
 import type { ServerConfig } from "../types/config.ts";
@@ -102,9 +103,13 @@ for (const { factory, name } of getDbCases()) {
 
       const as = (t: string) => ({ Authorization: `Bearer ${t}` });
       /** The user a dashboard login is of */
-      const loginOf = (jwt: string) =>
-        JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString())
-          .sub as string;
+      /** The user of a dashboard login */
+      const loginOf = async (token: string) =>
+        (
+          await localStores(ctx().serverConfig.stores).sessions.getAll({
+            filter: { accessTokenHash: hashSecret(token) },
+          })
+        ).value![0]!.userId;
 
       it("a granted tool reads the user and manages apps", async () => {
         const jwt = await login("tooluser@example.com");
@@ -360,9 +365,10 @@ for (const { factory, name } of getDbCases()) {
         });
 
         const stores = localStores(ctx().serverConfig.stores);
+        const user = await loginOf(jwt);
         const row = async () =>
           (await stores.sessions.getAll()).value!.find(
-            (s) => s.clientId === "bzr-cli" && s.userId === loginOf(jwt),
+            (s) => s.clientId === "bzr-cli" && s.userId === user,
           )!;
         const login1 = await row();
         // Due to be extended: an hour left of a day
@@ -387,6 +393,7 @@ for (const { factory, name } of getDbCases()) {
 
       it("ends by revoke, by the dashboard, and by logging out everywhere", async () => {
         const jwt = await login("ends@example.com");
+        const user = await loginOf(jwt);
         const me = (t: string) =>
           request(httpServer).get("/api/v1/users").set(as(t));
 
@@ -444,7 +451,7 @@ for (const { factory, name } of getDbCases()) {
         const rows = (
           await localStores(ctx().serverConfig.stores).sessions.getAll()
         ).value!;
-        expect(rows.filter((r) => r.userId === loginOf(jwt))).toEqual([]);
+        expect(rows.filter((r) => r.userId === user)).toEqual([]);
       });
 
       it("lists no grant whose token ran out", async () => {

@@ -106,27 +106,65 @@ for (const { factory, name } of getDbCases()) {
         const [me1, them] = userIds as [string, string];
         expect(unwrap(await stores.sessions.of(me1))).toEqual([]);
         expect(unwrap(await stores.pushSubscriptions.of(me1))).toEqual([]);
-        expect(unwrap(await stores.sessions.of(them))).toHaveLength(2);
+        // Their dashboard login and two app logins
+        expect(unwrap(await stores.sessions.of(them))).toHaveLength(3);
         expect(unwrap(await stores.pushSubscriptions.of(them))).toHaveLength(2);
         // Every app's and tool's socket of the user
         expect(revoked).toEqual([{ userId: me1 }]);
       });
 
-      it("ends logins issued before token versions existed", async () => {
+      it("a login is a stored session: its token's hash only", async () => {
+        const token = await login("stored@example.com");
+        expect(token).toMatch(/^bzr_dt_[\w-]{43}$/);
+        const id = (await me(token)).body.id as string;
+        const rows = unwrap(await ctx().stores.sessions.of(id));
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          appId: "",
+          accessTokenHash: hashSecret(token),
+        });
+        expect(rows[0]!.clientId).toBeUndefined();
+        expect(JSON.stringify(rows)).not.toContain(token);
+      });
+
+      it("log out ends this login only", async () => {
+        const laptop = await login("leaving@example.com");
+        const phone = await login("leaving@example.com");
+        const out = await request(httpServer)
+          .post("/api/v1/auth/logout")
+          .set("Authorization", `Bearer ${laptop}`);
+        expect(out.status).toBe(204);
+
+        const res = await me(laptop);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ message: loggedOutMessage });
+        expect((await me(phone)).status).toBe(200);
+      });
+
+      it("takes no JWT: dashboard logins from before log in again", async () => {
         const token = await login("oldtoken@example.com");
-        const { sub } = jwt.decode(token) as { sub: string };
+        const sub = (await me(token)).body.id as string;
         const old = jwt.sign({ sub }, ctx().serverConfig.jwtPrivateKey, {
           expiresIn: "30d",
           algorithm: "RS256",
         });
-        expect((await me(old)).status).toBe(200);
-
-        await request(httpServer)
-          .post("/api/v1/users/logout-everywhere")
-          .set("Authorization", `Bearer ${token}`)
-          .expect(204);
-
         const res = await me(old);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ message: loggedOutMessage });
+      });
+
+      it("takes no app token", async () => {
+        const token = await login("apptoken@example.com");
+        const userId = (await me(token)).body.id as string;
+        unwrap(
+          await ctx().stores.sessions.insert({
+            userId,
+            appId: "app1",
+            accessTokenHash: hashSecret("an-app-token"),
+            accessTokenExpiresAt: new Date(Date.now() + 60_000),
+          }),
+        );
+        const res = await me("an-app-token");
         expect(res.status).toBe(401);
         expect(res.body).toEqual({ message: loggedOutMessage });
       });

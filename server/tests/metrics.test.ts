@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { metricsApp, register } from "../metrics.ts";
 import { collectionNames } from "../db/names.ts";
@@ -16,8 +16,8 @@ for (const { factory, name } of getDbCases()) {
     const userId = "mt-user";
     let httpServer: http.Server;
 
-    const jwt = () =>
-      `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+    const jwt = async () =>
+      `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
 
     beforeAll(async () => {
       const { dbs, serverConfig } = ctx();
@@ -48,10 +48,10 @@ for (const { factory, name } of getDbCases()) {
     it("labels requests by route template, without IDs", async () => {
       register.resetMetrics();
       const app = request(httpServer);
-      await app.get("/api/v1/apps/app-id-1").set("Authorization", jwt());
+      await app.get("/api/v1/apps/app-id-1").set("Authorization", await jwt());
       await app
         .get("/api/v1/teams/team-id-1/permissions")
-        .set("Authorization", jwt());
+        .set("Authorization", await jwt());
       await app.get("/api/v1/apps/app-id-2");
       await app.get("/.env");
       await app.get("/phpinfo.php");

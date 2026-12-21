@@ -27,7 +27,7 @@ import {
 import { resolveAuditRetention } from "../audit/retention.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import { server } from "../server.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { envType } from "../utils/names.ts";
@@ -587,7 +587,7 @@ for (const { factory, name } of getDbCases())
     });
 
     it("GET /api/v1/apps → read audit entry", async () => {
-      const token = genAuthToken(proUserId, jwtPrivateKey);
+      const token = await loginToken(dbs.stores, proUserId);
       const res = await request(httpServer)
         .get("/api/v1/apps")
         .set("Authorization", `Bearer ${token}`);
@@ -617,7 +617,7 @@ for (const { factory, name } of getDbCases())
     });
 
     it("POST /api/v1/apps → mutation audit entry", async () => {
-      const token = genAuthToken(proUserId, jwtPrivateKey);
+      const token = await loginToken(dbs.stores, proUserId);
 
       // Clear existing rows by reading current count
       const before = await getAllAuditRows(auditTableDb);
@@ -671,7 +671,7 @@ for (const { factory, name } of getDbCases())
     });
 
     it("4xx response → audit entry with success=false and errorType", async () => {
-      const token = genAuthToken(proUserId, jwtPrivateKey);
+      const token = await loginToken(dbs.stores, proUserId);
       const before = await getAllAuditRows(auditTableDb);
       const beforeCount = before.length;
 

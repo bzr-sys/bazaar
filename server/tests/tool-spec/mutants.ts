@@ -160,7 +160,7 @@ export const mutants: Mutant[] = [
   [
     "an app token check takes a tool's login",
     "oauth2/model.ts",
-    "session.clientId != null ||",
+    'session.appId === "" ||',
     "",
   ],
   [

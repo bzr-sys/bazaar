@@ -3,7 +3,7 @@ import request from "supertest";
 import type http from "http";
 
 import { server } from "../server.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import {
   checkBlobStorageQuota,
   checkStorageQuota,
@@ -29,8 +29,8 @@ for (const { factory, name } of getDbCases()) {
     const orgId = "org-no-limits";
     let app: http.Server;
 
-    const as = (userId: string) =>
-      `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+    const as = async (userId: string) =>
+      `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
 
     beforeEach(async () => {
       const { db, serverConfig } = ctx();
@@ -69,12 +69,12 @@ for (const { factory, name } of getDbCases()) {
     it("lets an org without a subscription take members", async () => {
       const invited = await request(app)
         .put(`/api/v1/teams/${orgId}/inviteMember`)
-        .set("Authorization", as(ana))
+        .set("Authorization", await as(ana))
         .send({ query: "bennolimit" });
       expect(invited.status, invited.text).toBe(200);
       const accepted = await request(app)
         .put(`/api/v1/teams/${orgId}/acceptInvite`)
-        .set("Authorization", as(ben));
+        .set("Authorization", await as(ben));
       expect(accepted.status, accepted.text).toBe(200);
       const team = unwrap(await ctx().stores.teams.getById(orgId));
       expect(team?.members).toEqual([ben]);
@@ -84,7 +84,7 @@ for (const { factory, name } of getDbCases()) {
       for (const teamName of ["One", "Two", "Three"]) {
         const res = await request(app)
           .post("/api/v1/teams")
-          .set("Authorization", as(ana))
+          .set("Authorization", await as(ana))
           .send({ name: teamName, ownerId: ana });
         expect(res.status, res.text).toBe(200);
       }
@@ -93,7 +93,7 @@ for (const { factory, name } of getDbCases()) {
     it("takes no fee on sales: there are none", async () => {
       const res = await request(app)
         .post("/api/v1/apps")
-        .set("Authorization", as(ana))
+        .set("Authorization", await as(ana))
         .send({
           name: "Fee app",
           url: "http://localhost:8080",

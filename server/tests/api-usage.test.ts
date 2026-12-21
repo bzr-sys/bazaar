@@ -6,7 +6,7 @@ import { useTestContext, createAppDB } from "./helpers/context.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
 import { server } from "../server.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { ioEvents } from "../routes/api.ts";
 import {
   apiCallOwner,
@@ -301,7 +301,7 @@ for (const { factory, name } of getDbCases()) {
             .get("/api/v1/users/api-usage")
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(me, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${await loginToken(serverConfig.stores, me)}`,
             );
           const body = res.body as ApiUsageSummary;
           expect(
@@ -330,7 +330,7 @@ for (const { factory, name } of getDbCases()) {
               .get(`/api/v1/users/api-usage${query}`)
               .set(
                 "Authorization",
-                `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+                `Bearer ${await loginToken(serverConfig.stores, userId)}`,
               );
           }
 

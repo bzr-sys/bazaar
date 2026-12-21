@@ -5,7 +5,7 @@ import request from "supertest";
 // @ts-expect-error no declaration file for better-sqlite3
 import Database from "better-sqlite3";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { getMockDbFactory } from "../db/factory/mock.ts";
@@ -45,12 +45,12 @@ function exportContext(factory: DBFactory, appFactory: DBFactory) {
   });
 
   /** GET under /api/v1, the body as a Buffer */
-  function get(urlPath: string, as = userId) {
+  async function get(urlPath: string, as = userId) {
     return request(httpServer)
       .get(`/api/v1/${urlPath}`)
       .set(
         "Authorization",
-        `Bearer ${genAuthToken(as, ctx().serverConfig.jwtPrivateKey)}`,
+        `Bearer ${await loginToken(ctx().serverConfig.stores, as)}`,
       )
       .buffer(true)
       .parse((res, cb) => {
