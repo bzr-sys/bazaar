@@ -2,6 +2,7 @@ import { vi } from "vitest";
 import request from "supertest";
 import http from "http";
 
+import { memoryBlobStore } from "./helpers/memory-blob-store.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext, createAppDB } from "./helpers/context.ts";
 import { bazaarDb } from "./helpers/bazaar-db.ts";
@@ -17,7 +18,6 @@ import { createBytesServed, type BytesServed } from "../utils/bytes-served.ts";
 import { usageMonth } from "../utils/api-usage.ts";
 import { signFileToken } from "../utils/file-url.ts";
 import { rateLimitWatchdog, type WatchdogMode } from "../utils/watchdog.ts";
-import type { BlobStore } from "../blob/types.ts";
 import type { ApiCallback, BazaarSocket } from "../types/api.ts";
 import type { ServerConfig } from "../types/config.ts";
 import { errorsTotal } from "../metrics.ts";
@@ -28,21 +28,6 @@ const me = "11111111-1111-4111-8111-111111111111";
 const other = "22222222-2222-4222-8222-222222222222";
 const appId = "limits-app";
 const gb = 1024 ** 3;
-
-function memoryBlobStore(): BlobStore {
-  const blobs = new Map<string, { data: Buffer; contentType: string }>();
-  return {
-    put: async (key, data, contentType) => {
-      blobs.set(key, { data, contentType });
-    },
-    putIfAbsent: async () => true,
-    get: async (key) => blobs.get(key) ?? null,
-    delete: async (key) => {
-      blobs.delete(key);
-    },
-    exists: async (key) => blobs.has(key),
-  };
-}
 
 for (const { factory, name } of getDbCases()) {
   describe(name, () => {
@@ -415,7 +400,7 @@ for (const { factory, name } of getDbCases()) {
 
         it("refuses a download that would pass the bytes limit, without reading the blob", async () => {
           const config = withWatchdog("enforce");
-          const get = vi.spyOn(config.blobStore, "get");
+          const get = vi.spyOn(config.blobStore, "getStream");
           const url = await addFile(config, 6 * gb);
           httpServer = server(config);
           expectRefused(

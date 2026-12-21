@@ -420,7 +420,7 @@ export const useStateStore = defineStore("state", () => {
     }
   }
 
-  /** The DB as a SQLite file: your own, or with `orgId` one of that org's */
+  /** The DB and its files as a zip: your own, or with `orgId` one of that org's */
   async function downloadDatabase(
     name: string,
     orgId?: string,

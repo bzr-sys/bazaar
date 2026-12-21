@@ -1,4 +1,7 @@
 import fs from "fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { ZipFile } from "yazl";
 import os from "os";
 import path from "path";
 import { getAppIdFromDb, getOwnerIdFromDb, isDbOwner } from "../db/names.ts";
@@ -48,9 +51,41 @@ async function describe(
   };
 }
 
-/** Sends the DB as one SQLite file */
+/**
+ * A file's name in the export: `files/{path}{filename}`, without `.` or `..`
+ * segments; a name taken (case aside) gets ` (2)`, ` (3)` before its extension
+ */
+export function exportName(
+  file: Record<string, unknown>,
+  taken: Set<string>,
+): string {
+  const clean = (s: string) => s.replace(/[\\\x00-\x1f]/g, "_");
+  const dirs = String(file.path ?? "")
+    .split("/")
+    .filter((d) => d !== "" && d !== "." && d !== "..")
+    .map(clean);
+  let filename = clean(String(file.filename ?? "").replaceAll("/", "_"));
+  if (filename === "" || filename === "." || filename === "..") {
+    filename = String(file.id);
+  }
+  const dir = ["files", ...dirs, ""].join("/");
+  const dot = filename.lastIndexOf(".");
+  const [base, ext] =
+    dot > 0 ? [filename.slice(0, dot), filename.slice(dot)] : [filename, ""];
+  let name = dir + filename;
+  for (let n = 2; taken.has(name.toLowerCase()); n++) {
+    name = `${dir}${base} (${n})${ext}`;
+  }
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+/**
+ * Sends the DB as a zip, streamed: `{dbName}.db`, one SQLite file, and its
+ * files under `files/`
+ */
 async function sendExport(
-  appData: RestContext<void>["appData"],
+  { appData, blobStore }: Pick<RestContext<void>, "appData" | "blobStore">,
   res: RestContext<void>["res"],
   dbName: string,
 ): Promise<void> {
@@ -63,12 +98,51 @@ async function sendExport(
       res.status(missing ? 404 : 500).send({ message: backup.error.message });
       return;
     }
-    res.setHeader("Content-Type", "application/vnd.sqlite3");
-    const [e] = await safeTry(
-      new Promise<void>((resolve, reject) =>
-        res.download(file, `${dbName}.db`, (e) => (e ? reject(e) : resolve())),
-      ),
-    );
+    const opened = await appData.open(dbName);
+    const files = opened.success
+      ? await opened.value.stores.files.getAll()
+      : opened;
+    if (!files.success) {
+      res.status(500).send({ message: files.error.message });
+      return;
+    }
+    // A row whose blob is missing has nothing to send
+    const [listError, blobs] = await safeTry(blobStore.list(`${dbName}/`));
+    if (listError) {
+      res.status(500).send({ message: listError.message });
+      return;
+    }
+    const stored = new Set(blobs.map((b) => b.key));
+
+    const zip = new ZipFile();
+    zip.addFile(file, `${dbName}.db`);
+    const taken = new Set<string>();
+    for (const f of files.value) {
+      const key = `${dbName}/${String(f.id)}`;
+      if (!stored.has(key)) continue;
+      const createdAt = new Date(String(f.createdAt));
+      zip.addReadStreamLazy(
+        exportName(f, taken),
+        {
+          // Mostly media, compressed already
+          compress: false,
+          ...(Number.isNaN(createdAt.getTime()) ? {} : { mtime: createdAt }),
+        },
+        (cb) => {
+          blobStore.getStream(key).then(
+            (blob) =>
+              // Deleted since the listing: empty
+              cb(null, blob?.body ?? Readable.from([])),
+            (e: unknown) => cb(e as Error, null as unknown as Readable),
+          );
+        },
+      );
+    }
+    zip.end();
+
+    res.setHeader("Content-Type", "application/zip");
+    res.attachment(`${dbName}.zip`);
+    const [e] = await safeTry(pipeline(zip.outputStream, res));
     // Once sending started (a client that went away) there's nothing to answer
     if (e && !res.headersSent) res.status(500).send({ message: e.message });
   } finally {
@@ -109,7 +183,7 @@ export const deleteDatabase = createRestHandler(
 
 export const downloadDatabase = createRestHandler(
   {},
-  async ({ userId, appData, req, res }) => {
+  async ({ userId, appData, blobStore, req, res }) => {
     const databaseName = req.params.databaseName!;
 
     if (!isDbOwner(databaseName, userId)) {
@@ -117,7 +191,7 @@ export const downloadDatabase = createRestHandler(
       return;
     }
 
-    await sendExport(appData, res, databaseName);
+    await sendExport({ appData, blobStore }, res, databaseName);
   },
 );
 
@@ -178,5 +252,5 @@ export const downloadOrgDatabase = createRestHandler({}, async (ctx) => {
       .send({ message: "This database isn't the organization's" });
     return;
   }
-  await sendExport(ctx.appData, ctx.res, databaseName);
+  await sendExport(ctx, ctx.res, databaseName);
 });

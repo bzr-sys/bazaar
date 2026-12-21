@@ -32,7 +32,7 @@ void load();
 async function exportDatabase(name: string): Promise<void> {
   busy.value = name;
   const ret = await store.downloadDatabase(name, orgId);
-  if (ret.data != null) saveFile(ret.data, `${name}.db`);
+  if (ret.data != null) saveFile(ret.data, `${name}.zip`);
   else store.addAlert(ret.error ?? "Export failed");
   busy.value = null;
 }

@@ -17,6 +17,8 @@ import { useTestContextOnce, createAppDB } from "./helpers/context.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type http from "http";
 import { bazaarDb } from "./helpers/bazaar-db.ts";
+import { memoryBlobStore } from "./helpers/memory-blob-store.ts";
+import yauzl from "yauzl";
 import { seedOrganization, seedOrgTeam, seedUser } from "./helpers/seed.ts";
 
 const userId = "export-user";
@@ -38,6 +40,7 @@ function exportContext(factory: DBFactory, appFactory: DBFactory) {
     );
     const config = ctx().serverConfig;
     (config as Record<string, unknown>).frontendDir = "./";
+    (config as Record<string, unknown>).blobStore = memoryBlobStore();
     httpServer = server(config as unknown as ServerConfig);
   });
   afterAll(() => {
@@ -61,6 +64,39 @@ function exportContext(factory: DBFactory, appFactory: DBFactory) {
   }
 
   return { ctx, get, download: (name: string) => get(`databases/${name}`) };
+}
+
+/** A zip's entries by name */
+async function unzip(zip: Buffer): Promise<Map<string, Buffer>> {
+  const file = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.fromBuffer(zip, { lazyEntries: true }, (e, z) =>
+      e ? reject(e) : resolve(z),
+    ),
+  );
+  const entries = new Map<string, Buffer>();
+  return new Promise((resolve, reject) => {
+    file.on("entry", (entry: yauzl.Entry) => {
+      file.openReadStream(entry, (e, stream) => {
+        if (e) return reject(e);
+        const chunks: Buffer[] = [];
+        stream.on("data", (c: Buffer) => chunks.push(c));
+        stream.on("end", () => {
+          entries.set(entry.fileName, Buffer.concat(chunks));
+          file.readEntry();
+        });
+      });
+    });
+    file.on("end", () => resolve(entries));
+    file.on("error", reject);
+    file.readEntry();
+  });
+}
+
+/** The SQLite file of an export, written to `file` */
+async function exportedDb(body: Buffer, name: string, file: string) {
+  const db = (await unzip(body)).get(`${name}.db`);
+  if (db == null) throw new Error(`No ${name}.db in the export`);
+  fs.writeFileSync(file, db);
 }
 
 function message(body: Buffer): string {
@@ -94,16 +130,16 @@ for (const { factory, name } of getDbCases()) {
         fs.rmSync(dir, { recursive: true, force: true });
       });
 
-      it("sends the DB as one SQLite file that plain SQLite reads and writes", async () => {
+      it("sends a zip with the DB as one SQLite file that plain SQLite reads and writes", async () => {
         const res = await download(dbName);
 
         expect(res.status).toBe(200);
-        expect(res.headers["content-type"]).toBe("application/vnd.sqlite3");
+        expect(res.headers["content-type"]).toBe("application/zip");
         expect(res.headers["content-disposition"]).toBe(
-          `attachment; filename=${dbName}.db`,
+          `attachment; filename=${dbName}.zip`,
         );
         const file = path.join(dir, "downloaded.db");
-        fs.writeFileSync(file, res.body as Buffer);
+        await exportedDb(res.body as Buffer, dbName, file);
         const copy = new Database(file);
         try {
           expect(copy.pragma("journal_mode", { simple: true })).toBe("delete");
@@ -135,6 +171,59 @@ for (const { factory, name } of getDbCases()) {
         } finally {
           copy.close();
         }
+      });
+
+      it("adds the DB's files under files/, by path and name", async () => {
+        const appDb = unwrap(await ctx().appData.open(dbName));
+        const store = ctx().serverConfig.blobStore;
+        const files: [string, string, string, string | null][] = [
+          // id, path, filename, bytes (null: no blob)
+          ["a", "", "top.txt", "top"],
+          ["b", "photos/2026/", "cat.jpg", "cat"],
+          ["c", "photos/2026/", "cat.jpg", "another cat"],
+          ["d", "photos/2026/", "CAT.jpg", "a third"],
+          ["e", "../../etc/", "..", "sneaky"],
+          ["f", "", "gone.txt", null],
+        ];
+        for (const [id, dir, filename, bytes] of files) {
+          unwrap(
+            await appDb.stores.files.insert({
+              id,
+              filename,
+              contentType: "text/plain",
+              size: bytes?.length ?? 0,
+              path: dir,
+              createdAt: new Date().toISOString(),
+              createdBy: userId,
+            }),
+          );
+          if (bytes != null)
+            await store.put(
+              `${dbName}/${id}`,
+              Buffer.from(bytes),
+              "text/plain",
+            );
+        }
+        // Another DB's file isn't in it
+        await store.put(`${dbName}x/z`, Buffer.from("not mine"), "text/plain");
+
+        const res = await download(dbName);
+
+        expect(res.status).toBe(200);
+        const entries = await unzip(res.body as Buffer);
+        const text = Object.fromEntries(
+          [...entries]
+            .filter(([name]) => name.startsWith("files/"))
+            .map(([name, data]) => [name, data.toString()]),
+        );
+        expect(text).toEqual({
+          "files/top.txt": "top",
+          "files/photos/2026/cat.jpg": "cat",
+          "files/photos/2026/cat (2).jpg": "another cat",
+          "files/photos/2026/CAT (3).jpg": "a third",
+          "files/etc/e": "sneaky",
+        });
+        expect(entries.has(`${dbName}.db`)).toBe(true);
       });
 
       it("leaves the live DB's triggers in place", async () => {
@@ -250,10 +339,10 @@ for (const { factory, name } of getDbCases()) {
 
         expect(res.status).toBe(200);
         expect(res.headers["content-disposition"]).toBe(
-          `attachment; filename=${subDb}.db`,
+          `attachment; filename=${subDb}.zip`,
         );
         const file = path.join(dir, "downloaded.db");
-        fs.writeFileSync(file, res.body as Buffer);
+        await exportedDb(res.body as Buffer, subDb, file);
         const copy = new Database(file, { readonly: true });
         try {
           const note = copy

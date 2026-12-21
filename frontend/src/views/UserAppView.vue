@@ -52,7 +52,7 @@ void (async () => {
 
 async function exportDatabase(name: string) {
   const ret = await store.downloadDatabase(name);
-  if (ret.data != null) saveFile(ret.data, `${name}.db`);
+  if (ret.data != null) saveFile(ret.data, `${name}.zip`);
   else store.addAlert(ret.error ?? "Export failed");
 }
 

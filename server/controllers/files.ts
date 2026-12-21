@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import type { Readable } from "node:stream";
 import { uuidv7 } from "uuidv7";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { rateLimitNames } from "../limits/constants.ts";
@@ -9,6 +9,7 @@ import type { Response } from "../types/index.ts";
 import type { Result } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import { fileMetadataSchema } from "../api/files.ts";
+import { filesLogger } from "../logger.ts";
 
 const fileNotFound = {
   type: ErrorTypes.FileDoesNotExist,
@@ -52,27 +53,43 @@ const URL_MAX_AGE = 60;
 
 const BODY_CHUNK = 64 * 1024;
 
+/** Waits until the client takes more, or went away */
+function drained(res: Response): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      res.off("drain", done);
+      res.off("close", done);
+      resolve();
+    };
+    res.once("drain", done);
+    res.once("close", done);
+  });
+}
+
 /**
- * Writes a body in chunks, each when the client takes it, and answers the bytes
- * written. A client that stops reading stops it: a `<video>` asks for the rest
- * of the file and hangs up to seek. Only the socket's buffers can overcount.
+ * Writes a body as the client takes it, and answers the bytes written. A
+ * client that stops reading stops it: a `<video>` asks for the rest of the file
+ * and hangs up to seek. Only the socket's buffers can overcount. A store that
+ * fails midway ends the response.
  */
-async function sendBody(res: Response, body: Buffer): Promise<number> {
+async function sendStream(res: Response, body: Readable): Promise<number> {
   let sent = 0;
-  while (sent < body.length && !res.destroyed) {
-    const chunk = body.subarray(sent, sent + BODY_CHUNK);
-    sent += chunk.length;
-    if (!res.write(chunk)) {
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          res.off("drain", done);
-          res.off("close", done);
-          resolve();
-        };
-        res.once("drain", done);
-        res.once("close", done);
-      });
+  try {
+    for await (const chunk of body as AsyncIterable<Buffer>) {
+      // In pieces, so a client that hangs up isn't counted a big chunk
+      for (let i = 0; i < chunk.length && !res.destroyed; i += BODY_CHUNK) {
+        const piece = chunk.subarray(i, i + BODY_CHUNK);
+        sent += piece.length;
+        if (!res.write(piece)) await drained(res);
+      }
+      if (res.destroyed) break;
     }
+  } catch (e) {
+    filesLogger.warn({ err: e }, "File download stopped");
+    res.destroy();
+    return sent;
+  } finally {
+    body.destroy();
   }
   res.end();
   return sent;
@@ -260,7 +277,30 @@ export const downloadFile = createSdkHandler(
       const dbName = getDbName(ownerId ?? userId, appId);
       const blobKey = `${dbName}/${fileId}`;
 
-      const blob = await blobStore.get(blobKey);
+      // Parsed against the size the row says; the blob answers its own
+      const range =
+        req.method === "HEAD" ? undefined : req.range(size, { combine: true });
+      if (range === -1) {
+        res.setHeader("Content-Range", `bytes */${size}`);
+        res.status(416).end();
+        return;
+      }
+      // Several parts (no browser asks) or a malformed header: the whole file
+      let part =
+        Array.isArray(range) && range.type === "bytes" && range.length === 1
+          ? range[0]
+          : undefined;
+
+      let blob = await blobStore.getStream(blobKey, part);
+      // A part of another version than If-Range names: the whole file
+      const ifRange = req.get("If-Range");
+      if (blob != null && part != null && ifRange != null) {
+        if (ifRange !== blob.etag) {
+          blob.body.destroy();
+          part = undefined;
+          blob = await blobStore.getStream(blobKey);
+        }
+      }
       if (!blob) {
         res.status(404).json({
           type: ErrorTypes.FileDoesNotExist,
@@ -286,43 +326,34 @@ export const downloadFile = createSdkHandler(
           : "private, no-cache",
       );
       // Of the whole file, also on a part: parts of two versions don't mix
-      const etag = `"${createHash("sha1").update(blob.data).digest("base64url")}"`;
-      res.setHeader("ETag", etag);
+      res.setHeader("ETag", blob.etag);
       res.setHeader("Accept-Ranges", "bytes");
 
-      // send answers a matching If-None-Match with 304, and HEAD, without a body
+      // A matching If-None-Match: 304. HEAD: the headers. No body either way
       if (req.method === "HEAD" || req.fresh) {
-        res.send(blob.data);
+        blob.body.destroy();
+        if (req.fresh) res.status(304);
+        else res.setHeader("Content-Length", blob.size);
+        res.end();
         return;
       }
 
-      const length = blob.data.length;
-      const ifRange = req.get("If-Range");
-      const range =
-        ifRange == null || ifRange === etag
-          ? req.range(length, { combine: true })
-          : undefined;
-      if (range === -1) {
-        res.setHeader("Content-Range", `bytes */${length}`);
-        res.status(416).end();
-        return;
-      }
-
-      let body = blob.data;
-      // Several parts (no browser asks) or a malformed header: the whole file
-      if (
-        Array.isArray(range) &&
-        range.type === "bytes" &&
-        range.length === 1
-      ) {
-        const { start, end } = range[0]!;
-        res.setHeader("Content-Range", `bytes ${start}-${end}/${length}`);
+      if (part != null) {
+        if (blob.start > blob.end) {
+          blob.body.destroy();
+          res.setHeader("Content-Range", `bytes */${blob.size}`);
+          res.status(416).end();
+          return;
+        }
+        res.setHeader(
+          "Content-Range",
+          `bytes ${blob.start}-${blob.end}/${blob.size}`,
+        );
         res.status(206);
-        body = blob.data.subarray(start, end + 1);
       }
-      res.setHeader("Content-Length", body.length);
+      res.setHeader("Content-Length", blob.end - blob.start + 1);
 
-      sent = await sendBody(res, body);
+      sent = await sendStream(res, blob.body);
       if (sent > 0) {
         config.bytesServed?.record(userId, ownerId ?? userId, appId, sent);
       }
