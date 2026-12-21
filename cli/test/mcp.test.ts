@@ -103,8 +103,6 @@ test("bazaar_connect logs in with the CLI's login, then the tools act", async ()
     JSON.stringify({
       issuer: server,
       accessToken: "bzr_at_x",
-      refreshToken: "bzr_rt_x",
-      expiresAt: Date.now() + 3600_000,
       scope: "apps:read apps:write",
     }),
   );

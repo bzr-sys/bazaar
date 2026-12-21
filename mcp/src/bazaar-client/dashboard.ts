@@ -154,31 +154,6 @@ export class DashboardClient {
     await this.req("DELETE", `/api/v1/apps/${encodeURIComponent(id)}`);
   }
 
-  /**
-   * A tool token (with `data:read` or `data:write`) swapped for an app token: as the user, in an
-   * app they own or administer, for a few minutes. It reaches the app's data over the socket only.
-   */
-  async toolAppToken(
-    appId: string,
-  ): Promise<{ token: string; dataUri: string; expiresAt?: number }> {
-    const tok = await this.req<{
-      access_token?: string;
-      expires_in?: number;
-      api_uri?: string;
-    }>("POST", `/api/v1/tools/apps/${encodeURIComponent(appId)}/token`);
-    throwIfErrorBody(tok, this.token);
-    if (!tok?.access_token)
-      throw new BazaarToolError("unknown", "token swap returned no token");
-    return {
-      token: tok.access_token,
-      dataUri: (tok.api_uri || this.baseUrl).replace(/\/+$/, ""),
-      expiresAt:
-        typeof tok.expires_in === "number"
-          ? Date.now() + tok.expires_in * 1000
-          : undefined,
-    };
-  }
-
   async authorizeApp(
     appId: string,
     redirectUri: string,

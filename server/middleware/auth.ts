@@ -23,6 +23,10 @@ import {
   type ToolScope,
 } from "../tools/index.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
+import { sessionIdleMs, touchSession } from "../oauth2/model.ts";
+import type { SessionStore, ToolGrant } from "../bazaar/types.ts";
+import { ok, type Result } from "../types/result.ts";
+import { envType } from "../utils/names.ts";
 import {
   getProfileStatus,
   profileIncompleteBody,
@@ -106,7 +110,7 @@ export const authenticate = function (
           parts[0] === "Bearer" &&
           isToolToken(parts[1]!)
         ) {
-          await authenticateTool(parts[1]!, options, stores, req, res, next);
+          await authenticateTool(parts[1]!, options, config, req, res, next);
           return;
         }
         if (parts.length === 2 && parts[0] === "Bearer") {
@@ -148,22 +152,50 @@ export const authenticate = function (
   };
 };
 
-/** A tool token: its grant's user, if the route takes it and its scopes do */
+/**
+ * A tool's login by its token, if in use; extended when due. Its lookup may
+ * answer from another server's cache; revocations close what's open.
+ */
+export async function toolLogin(
+  sessions: SessionStore,
+  token: string,
+  idleMs: number,
+): Promise<Result<ToolGrant | null, { message: string }>> {
+  const found = await sessions.byAccessTokenHash(hashSecret(token));
+  if (!found.success) return found;
+  const login = found.value;
+  if (
+    login?.clientId == null ||
+    login.accessTokenExpiresAt == null ||
+    new Date(login.accessTokenExpiresAt).getTime() <= Date.now()
+  ) {
+    return ok(null);
+  }
+  const extended = touchSession(sessions, login, idleMs);
+  return ok({
+    ...(login as ToolGrant),
+    ...(extended != null && { accessTokenExpiresAt: extended }),
+  });
+}
+
+/** A tool token: its login's user, if the route takes it and its scopes do */
 async function authenticateTool(
   token: string,
   options: AuthenticateOptions,
-  stores: BazaarStores,
+  config: ServerConfig,
   req: ExpressRequest,
   res: ExpressResponse,
   next: NextFunction,
 ): Promise<void> {
+  const { stores } = config;
   if (options.tool == null) {
     res.status(403).json({ message: toolRefusedMessage });
     return;
   }
-  const found = await stores.toolGrants.byHash(
-    "accessTokenHash",
-    hashSecret(token),
+  const found = await toolLogin(
+    stores.sessions,
+    token,
+    sessionIdleMs(config.env === envType.prod),
   );
   if (!found.success) {
     res.status(500).json({ message: found.error.message });
@@ -171,16 +203,12 @@ async function authenticateTool(
   }
   const grant = found.value;
   const now = Date.now();
-  if (
-    grant == null ||
-    grant.accessTokenExpiresAt == null ||
-    new Date(grant.accessTokenExpiresAt).getTime() <= now
-  ) {
+  if (grant == null) {
     res.status(401).json({ message: toolTokenInvalidMessage });
     return;
   }
   const needs = options.tool === "identity" ? [] : [options.tool].flat();
-  if (needs.length > 0 && !needs.some((s) => grant.scopes.includes(s))) {
+  if (needs.length > 0 && !needs.some((s) => grant.scope.includes(s))) {
     res.status(403).json({
       message: `This tool token lacks the ${needs.join(" or ")} scope`,
     });
@@ -207,7 +235,7 @@ async function authenticateTool(
     grant.lastUsedAt == null ||
     now - new Date(grant.lastUsedAt).getTime() >= LAST_USED_MS
   ) {
-    void stores.toolGrants.update({
+    void stores.sessions.update({
       id: grant.id,
       userId: grant.userId,
       lastUsedAt: new Date(now),
@@ -231,39 +259,79 @@ function serverSocketError(message: string) {
   return error;
 }
 
+export const toolSocketAppMessage =
+  "A tool token connects for one app: set auth.appId";
+
+/** What a socket's token lets it do */
+type SocketSession = {
+  user: { id: string };
+  client: { id: string };
+  scope: string[] | string;
+  sessionId?: string;
+  accessTokenExpiresAt?: Date;
+  toolGrantId?: string;
+  readOnly?: boolean;
+};
+
 export const authenticateSocket = (
   oauth2Server: OAuth2Server,
   stores: BazaarStores,
   appData: AppData,
   getDbName: (userId: string, appId: string) => string,
+  idleMs: number,
 ) => {
   return async (socket: Socket, next: (err?: Error) => void) => {
-    const token = (socket.handshake.auth as Record<string, string>).token;
+    const auth = socket.handshake.auth as Record<string, unknown>;
+    const token = auth.token;
 
-    if (token == null || token === "") {
+    if (typeof token !== "string" || token === "") {
       return next(new Error("No token provided"));
     }
 
-    const req = new Request({
-      method: "GET",
-      query: {},
-      headers: { authorization: "Bearer " + token },
-    });
-    const resp = new Response();
-
-    let session;
-    try {
-      session = await oauth2Server.authenticate(req, resp);
-    } catch (e) {
-      // The token is fine as far as anyone knows: the SDK tries again
-      if ((e as { code?: number }).code === 503) {
-        return next(serverSocketError(String(e)));
+    let session: SocketSession;
+    if (isToolToken(token)) {
+      // A tool's own token, for the data of the app it names
+      const appId = auth.appId;
+      if (typeof appId !== "string" || appId === "") {
+        return next(new Error(toolSocketAppMessage));
       }
-      return next(new Error(String(e)));
+      const found = await toolLogin(stores.sessions, token, idleMs);
+      if (!found.success) return next(serverSocketError("Internal error"));
+      const login = found.value;
+      if (login == null) return next(new Error(toolTokenInvalidMessage));
+      const write = login.scope.includes("data:write");
+      session = {
+        user: { id: login.userId },
+        client: { id: appId },
+        scope: [write ? "data:write" : "data:read"],
+        sessionId: login.id,
+        accessTokenExpiresAt: new Date(login.accessTokenExpiresAt!),
+        toolGrantId: login.id,
+        readOnly: !write,
+      };
+    } else {
+      const req = new Request({
+        method: "GET",
+        query: {},
+        headers: { authorization: "Bearer " + token },
+      });
+      const resp = new Response();
+      try {
+        session = (await oauth2Server.authenticate(
+          req,
+          resp,
+        )) as unknown as SocketSession;
+      } catch (e) {
+        // The token is fine as far as anyone knows: the SDK tries again
+        if ((e as { code?: number }).code === 503) {
+          return next(serverSocketError(String(e)));
+        }
+        return next(new Error(String(e)));
+      }
     }
 
-    // A tool's app token: its grant still reaches an app the user manages
-    const toolGrantId = (session as { toolGrantId?: string }).toolGrantId;
+    // A tool's: its login still reaches an app the user manages
+    const toolGrantId = session.toolGrantId;
     if (toolGrantId != null) {
       const refusal = await toolReachRefusal(
         stores,
@@ -302,11 +370,11 @@ export const authenticateSocket = (
     s.scope = Array.isArray(session.scope)
       ? session.scope
       : String(session.scope).split(" ");
-    s.sessionId = session.sessionId as string | undefined;
+    s.sessionId = session.sessionId;
     s.accessTokenExpiresAt = session.accessTokenExpiresAt ?? new Date();
     if (toolGrantId != null) {
       s.toolGrantId = toolGrantId;
-      s.readOnly = (session as { readOnly?: boolean }).readOnly === true;
+      s.readOnly = session.readOnly === true;
     }
 
     // For tracking subscription cursors and acquired DBs

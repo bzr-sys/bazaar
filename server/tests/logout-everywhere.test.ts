@@ -108,13 +108,8 @@ for (const { factory, name } of getDbCases()) {
         expect(unwrap(await stores.pushSubscriptions.of(me1))).toEqual([]);
         expect(unwrap(await stores.sessions.of(them))).toHaveLength(2);
         expect(unwrap(await stores.pushSubscriptions.of(them))).toHaveLength(2);
-        expect(revoked).toEqual(
-          expect.arrayContaining([
-            { userId: me1, appId: "app1" },
-            { userId: me1, appId: "app2" },
-          ]),
-        );
-        expect(revoked).toHaveLength(2);
+        // Every app's and tool's socket of the user
+        expect(revoked).toEqual([{ userId: me1 }]);
       });
 
       it("ends logins issued before token versions existed", async () => {

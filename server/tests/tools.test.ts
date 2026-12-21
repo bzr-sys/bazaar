@@ -95,19 +95,24 @@ for (const { factory, name } of getDbCases()) {
         expect(res.headers["cache-control"]).toBe("no-store");
         return res.body as {
           access_token: string;
-          refresh_token: string;
           expires_in: number;
           scope: string;
         };
       }
 
       const as = (t: string) => ({ Authorization: `Bearer ${t}` });
+      /** The user a dashboard login is of */
+      const loginOf = (jwt: string) =>
+        JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString())
+          .sub as string;
 
       it("a granted tool reads the user and manages apps", async () => {
         const jwt = await login("tooluser@example.com");
         const t = await connect(jwt);
         expect(t.access_token.startsWith("bzr_at_")).toBe(true);
-        expect(t.expires_in).toBe(3600);
+        // One token, until unused for the idle time (1 day outside production)
+        expect(t.expires_in).toBe(86_400);
+        expect(t).not.toHaveProperty("refresh_token");
         expect(t.scope).toBe("apps:read apps:write");
 
         const me = await request(httpServer)
@@ -319,12 +324,12 @@ for (const { factory, name } of getDbCases()) {
           await consent(jwt, { code_challenge: late.challenge })
         ).get("code")!;
         const stores = localStores(ctx().serverConfig.stores);
-        const pending = (await stores.toolGrants.getAll()).value!.find(
+        const pending = (await stores.sessions.getAll()).value!.find(
           (g) => g.codeChallenge === late.challenge,
         )!;
-        await stores.toolGrants.update({
+        await stores.sessions.update({
           id: pending.id,
-          expiresAt: new Date(Date.now() - 1000),
+          accessTokenExpiresAt: new Date(Date.now() - 1000),
         });
         const expired = await token({
           grant_type: "authorization_code",
@@ -338,37 +343,46 @@ for (const { factory, name } of getDbCases()) {
         });
       });
 
-      it("refresh rotates; an old refresh token again ends the grant", async () => {
+      it("a token works until unused for the idle time; use extends it, nothing refreshes", async () => {
         const jwt = await login("refresh@example.com");
-        const first = await connect(jwt);
+        const t = await connect(jwt);
+        const me = () =>
+          request(httpServer).get("/api/v1/users").set(as(t.access_token));
         const refreshed = await token({
           grant_type: "refresh_token",
-          refresh_token: first.refresh_token,
+          refresh_token: "bzr_rt_from_before",
         });
-        expect(refreshed.status).toBe(200);
-        const second = refreshed.body as typeof first;
-        expect(second.refresh_token).not.toBe(first.refresh_token);
-        const me = (t: string) =>
-          request(httpServer).get("/api/v1/users").set(as(t));
-        expect((await me(second.access_token)).status).toBe(200);
-        const old = await me(first.access_token);
-        expect(old.status).toBe(401);
-        expect(old.body).toEqual({ message: toolTokenInvalidMessage });
-
-        const reused = await token({
-          grant_type: "refresh_token",
-          refresh_token: first.refresh_token,
-        });
-        expect(reused.body).toEqual({
+        expect(refreshed.status).toBe(400);
+        expect(refreshed.body).toEqual({
           error: "invalid_grant",
-          error_description: "Refresh token reused; revoked",
+          error_description:
+            "Tool tokens aren't refreshed any more: log in again",
         });
-        expect((await me(second.access_token)).status).toBe(401);
-        const dead = await token({
-          grant_type: "refresh_token",
-          refresh_token: second.refresh_token,
+
+        const stores = localStores(ctx().serverConfig.stores);
+        const row = async () =>
+          (await stores.sessions.getAll()).value!.find(
+            (s) => s.clientId === "bzr-cli" && s.userId === loginOf(jwt),
+          )!;
+        const login1 = await row();
+        // Due to be extended: an hour left of a day
+        await stores.sessions.update({
+          id: login1.id,
+          accessTokenExpiresAt: new Date(Date.now() + 3_600_000),
         });
-        expect(dead.body.error).toBe("invalid_grant");
+        expect((await me()).status).toBe(200);
+        await vi.waitFor(async () => {
+          const ends = new Date((await row()).accessTokenExpiresAt!).getTime();
+          expect(ends - Date.now()).toBeGreaterThan(86_400_000 - 60_000);
+        });
+
+        await stores.sessions.update({
+          id: login1.id,
+          accessTokenExpiresAt: new Date(Date.now() - 1000),
+        });
+        const ended = await me();
+        expect(ended.status).toBe(401);
+        expect(ended.body).toEqual({ message: toolTokenInvalidMessage });
       });
 
       it("ends by revoke, by the dashboard, and by logging out everywhere", async () => {
@@ -380,14 +394,14 @@ for (const { factory, name } of getDbCases()) {
         const revoked = await request(httpServer)
           .post("/api/v1/tools/revoke")
           .type("form")
-          .send({ token: a.refresh_token });
+          .send({ token: a.access_token });
         expect(revoked.status).toBe(200);
         expect((await me(a.access_token)).status).toBe(401);
         expect(
           (
             await request(httpServer)
               .post("/api/v1/tools/revoke")
-              .send({ token: "bzr_rt_unknown" })
+              .send({ token: "bzr_at_unknown" })
           ).status,
         ).toBe(200);
 
@@ -427,33 +441,31 @@ for (const { factory, name } of getDbCases()) {
           .set(as(jwt))
           .expect(204);
         expect((await me(c.access_token)).status).toBe(401);
-        const refresh = await token({
-          grant_type: "refresh_token",
-          refresh_token: c.refresh_token,
-        });
-        expect(refresh.body.error).toBe("invalid_grant");
+        const rows = (
+          await localStores(ctx().serverConfig.stores).sessions.getAll()
+        ).value!;
+        expect(rows.filter((r) => r.userId === loginOf(jwt))).toEqual([]);
       });
 
-      it("lists no grant whose refresh token ran out", async () => {
+      it("lists no grant whose token ran out", async () => {
         const jwt = await login("idle@example.com");
         const t = await connect(jwt);
         const list = () =>
           request(httpServer).get("/api/v1/tools/grants").set(as(jwt));
         const [grant] = (await list()).body as { id: string }[];
         expect(grant).toBeDefined();
-        await localStores(ctx().serverConfig.stores).toolGrants.update({
+        await localStores(ctx().serverConfig.stores).sessions.update({
           id: grant!.id,
-          refreshTokenExpiresAt: new Date(Date.now() - 1000),
+          accessTokenExpiresAt: new Date(Date.now() - 1000),
         });
         expect((await list()).body).toEqual([]);
         expect(
           (
-            await token({
-              grant_type: "refresh_token",
-              refresh_token: t.refresh_token,
-            })
-          ).body.error,
-        ).toBe("invalid_grant");
+            await request(httpServer)
+              .get("/api/v1/users")
+              .set(as(t.access_token))
+          ).status,
+        ).toBe(401);
       });
 
       it("publishes its endpoints (RFC 8414)", async () => {
@@ -475,6 +487,7 @@ for (const { factory, name } of getDbCases()) {
             "data:write",
           ],
           authorization_response_iss_parameter_supported: true,
+          grant_types_supported: ["authorization_code"],
         });
         expect(res.body.registration_endpoint).toBeUndefined();
       });

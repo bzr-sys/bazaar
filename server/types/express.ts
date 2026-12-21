@@ -1,14 +1,14 @@
-import type { ToolGrantRecord } from "./db-records.ts";
+import type { ToolGrant } from "../bazaar/types.ts";
 
 // Augment Express Request to include user property set by auth middleware
 declare global {
   namespace Express {
     interface Request {
       user?: string;
-      /** The tool grant whose token authenticated the request */
+      /** The tool's login whose token authenticated the request */
       tokenId?: string;
-      /** That grant, as read for this request */
-      toolGrant?: ToolGrantRecord;
+      /** That login, as read for this request */
+      toolGrant?: ToolGrant;
     }
   }
 }

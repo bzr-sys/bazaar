@@ -1,7 +1,8 @@
 /**
- * Tool grants over OAuth 2.1 (server/tools/index.ts): the dashboard's consent
- * page asks for a code, the tool exchanges it with its PKCE verifier,
- * refreshes, and revokes. The user lists and revokes grants in the dashboard.
+ * Tool logins over OAuth 2.1 (server/tools/index.ts): the dashboard's consent
+ * page asks for a code, the tool exchanges it with its PKCE verifier for a
+ * token, and revokes it. The user lists and ends them in the dashboard
+ * (Connected tools, "grants").
  */
 import type {
   Request,
@@ -9,15 +10,13 @@ import type {
   ServerConfig,
   NextFunction,
 } from "../types/index.ts";
-import type { ToolGrantRecord } from "../types/db-records.ts";
+import type { ToolLogin } from "../types/db-records.ts";
+import type { Result } from "../types/result.ts";
 import { createRestHandler, refuse, sendResult } from "./handler-factory.ts";
 import { randomBytes } from "node:crypto";
 import {
-  ACCESS_TTL_MS,
   APP_TOKEN_TTL_MS,
   CODE_TTL_MS,
-  GRANT_TTL_MS,
-  REFRESH_TTL_MS,
   hashSecret,
   newSecret,
   parseAppSelection,
@@ -30,8 +29,11 @@ import {
   toolClient,
   toolScopes,
 } from "../tools/index.ts";
-import { inUse, managesAppId } from "../tools/grant-check.ts";
+import { inUse, isToolLogin, managesAppId } from "../tools/grant-check.ts";
 import { endAppTokens } from "../tools/app-tokens.ts";
+import { closeRevoked } from "../utils/revoked.ts";
+import { sessionIdleMs } from "../oauth2/model.ts";
+import { envType } from "../utils/names.ts";
 import { rateLimitNames } from "../limits/constants.ts";
 import { httpLogger } from "../logger.ts";
 
@@ -141,31 +143,32 @@ export const authorizeTool = createRestHandler(
       return;
     }
 
-    // Codes nobody exchanged, and grants run out, go now
-    const mine = await stores.toolGrants.of(userId);
+    // Codes nobody exchanged, and tool logins run out, go now
+    const mine = await stores.sessions.of(userId);
     if (!mine.success) {
       res.status(500).json({ message: mine.error.message });
       return;
     }
     const now = Date.now();
-    for (const g of mine.value) {
-      if (new Date(g.expiresAt).getTime() <= now) {
-        await stores.toolGrants.delete(g);
+    for (const s of mine.value) {
+      if (isToolLogin(s) && expired(s.accessTokenExpiresAt)) {
+        await stores.sessions.delete(s);
       }
     }
 
     const code = newSecret("code");
-    const inserted = await stores.toolGrants.insert({
+    const inserted = await stores.sessions.insert({
       userId,
+      appId: "",
       clientId: found.client.id,
-      scopes,
+      scope: scopes,
       ...(apps != null && { apps }),
       resource,
       codeHash: hashSecret(code),
       codeChallenge: challenge,
       redirectUri: body.redirect_uri as string,
-      expiresAt: new Date(now + CODE_TTL_MS),
-      createdAt: new Date(now),
+      accessTokenExpiresAt: new Date(now + CODE_TTL_MS),
+      created: new Date(now),
     });
     if (sendResult(res, inserted) === null) return;
     back({ code });
@@ -182,61 +185,41 @@ function oauthError(
   res.status(status).json({ error, error_description: description });
 }
 
-/** New tokens for `grant`, refresh rotated; saved before answering */
-async function issueTokens(
+const expired = (d: Date | string | undefined) =>
+  d == null || new Date(d).getTime() <= Date.now();
+
+/**
+ * End a tool's login: its row, the app tokens it swapped for, and its
+ * sockets wherever they are. After this, none can connect again.
+ */
+async function endToolLogin(
   config: ServerConfig,
-  req: Request,
-  res: Response,
-  grant: ToolGrantRecord,
-  change: Partial<ToolGrantRecord>,
-): Promise<void> {
-  const now = Date.now();
-  const access = newSecret("access");
-  const refresh = newSecret("refresh");
-  const expiresAt = (change.expiresAt ?? new Date(grant.expiresAt)).getTime();
-  const updated = await config.stores.toolGrants.update({
-    ...change,
-    id: grant.id,
-    userId: grant.userId,
-    accessTokenHash: hashSecret(access),
-    accessTokenExpiresAt: new Date(Math.min(now + ACCESS_TTL_MS, expiresAt)),
-    refreshTokenHash: hashSecret(refresh),
-    refreshTokenExpiresAt: new Date(Math.min(now + REFRESH_TTL_MS, expiresAt)),
-    lastUsedAt: new Date(now),
-    lastUsedIp: req.ip,
-  });
-  if (!updated.success) {
-    oauthError(res, "server_error", updated.error.message, 500);
-    return;
-  }
-  res.setHeader("Cache-Control", "no-store");
-  res.json({
-    access_token: access,
-    token_type: "Bearer",
-    expires_in: Math.floor(Math.min(ACCESS_TTL_MS, expiresAt - now) / 1000),
-    refresh_token: refresh,
-    scope: grant.scopes.join(" "),
-  });
+  login: ToolLogin,
+): Promise<Result<void, { message: string }>> {
+  const deleted = await config.stores.sessions.delete(login);
+  if (!deleted.success) return deleted;
+  await closeRevoked(config, { userId: login.userId, sessionId: login.id });
+  return endAppTokens(config, login.userId, { grantId: login.id });
 }
 
-/** End a deleted grant's app tokens, where the answer can't tell of a failure */
+/** `endToolLogin`, where the answer can't tell of a failure */
 async function endQuietly(
   config: ServerConfig,
-  grant: ToolGrantRecord,
+  login: ToolLogin,
 ): Promise<void> {
-  const ended = await endAppTokens(config, grant.userId, { grantId: grant.id });
+  const ended = await endToolLogin(config, login);
   if (!ended.success) {
     httpLogger.error(
-      { err: ended.error, grantId: grant.id },
-      "Couldn't end a tool grant's app tokens",
+      { err: ended.error, grantId: login.id },
+      "Couldn't end a tool's login",
     );
   }
 }
 
-const expired = (d: Date | string | undefined) =>
-  d == null || new Date(d).getTime() <= Date.now();
-
-/** Token endpoint: `authorization_code` and `refresh_token` grants */
+/**
+ * Token endpoint: the `authorization_code` grant. Its token is used until
+ * it's left unused for the idle time; there is no refresh token.
+ */
 export const toolToken =
   (config: ServerConfig) =>
   async (req: Request, res: Response): Promise<void> => {
@@ -256,21 +239,22 @@ export const toolToken =
         oauthError(res, "invalid_request", "code and code_verifier required");
         return;
       }
-      const found = await stores.toolGrants.byHash(
-        "codeHash",
-        hashSecret(code),
-      );
+      const found = await stores.sessions.byCodeHash(hashSecret(code));
       if (!found.success) {
         oauthError(res, "server_error", found.error.message, 500);
         return;
       }
       const grant = found.value;
-      if (grant == null || grant.clientId !== clientId) {
+      if (
+        !isToolLogin(grant) ||
+        grant.clientId !== clientId ||
+        (grant.accessTokenHash ?? "") !== ""
+      ) {
         oauthError(res, "invalid_grant", "Unknown code");
         return;
       }
-      if (expired(grant.expiresAt)) {
-        await stores.toolGrants.delete(grant);
+      if (expired(grant.accessTokenExpiresAt)) {
+        await stores.sessions.delete(grant);
         oauthError(res, "invalid_grant", "Code expired");
         return;
       }
@@ -282,98 +266,81 @@ export const toolToken =
         oauthError(res, "invalid_grant", "code_verifier does not match");
         return;
       }
-      await issueTokens(config, req, res, grant, {
+      const now = Date.now();
+      const idleMs = sessionIdleMs(config.env === envType.prod);
+      const access = newSecret("access");
+      const updated = await stores.sessions.update({
+        id: grant.id,
+        userId: grant.userId,
         codeHash: "",
         codeChallenge: "",
-        expiresAt: new Date(Date.now() + GRANT_TTL_MS),
+        accessTokenHash: hashSecret(access),
+        accessTokenExpiresAt: new Date(now + idleMs),
+        userIp: req.ip,
+        lastUsedAt: new Date(now),
+        lastUsedIp: req.ip,
+      });
+      if (!updated.success) {
+        oauthError(res, "server_error", updated.error.message, 500);
+        return;
+      }
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        access_token: access,
+        token_type: "Bearer",
+        expires_in: Math.floor(idleMs / 1000),
+        scope: grant.scope.join(" "),
       });
       return;
     }
 
     if (body.grant_type === "refresh_token") {
-      const refresh = str(body.refresh_token);
-      if (refresh == null) {
-        oauthError(res, "invalid_request", "refresh_token required");
-        return;
-      }
-      const hash = hashSecret(refresh);
-      const current = await stores.toolGrants.byHash("refreshTokenHash", hash);
-      if (!current.success) {
-        oauthError(res, "server_error", current.error.message, 500);
-        return;
-      }
-      const grant = current.value;
-      if (grant == null) {
-        // An old refresh token again: a copy is out there, end the grant
-        const old = await stores.toolGrants.byHash(
-          "previousRefreshTokenHash",
-          hash,
-        );
-        if (old.success && old.value != null) {
-          await stores.toolGrants.delete(old.value);
-          await endQuietly(config, old.value);
-          oauthError(res, "invalid_grant", "Refresh token reused; revoked");
-          return;
-        }
-        oauthError(res, "invalid_grant", "Unknown refresh token");
-        return;
-      }
-      if (grant.clientId !== clientId) {
-        oauthError(res, "invalid_grant", "Unknown refresh token");
-        return;
-      }
-      if (expired(grant.expiresAt) || expired(grant.refreshTokenExpiresAt)) {
-        await stores.toolGrants.delete(grant);
-        oauthError(res, "invalid_grant", "Refresh token expired");
-        return;
-      }
-      await issueTokens(config, req, res, grant, {
-        previousRefreshTokenHash: hash,
-      });
+      // Issued before tool tokens became one token each: log in again
+      oauthError(
+        res,
+        "invalid_grant",
+        "Tool tokens aren't refreshed any more: log in again",
+      );
       return;
     }
 
-    oauthError(
-      res,
-      "unsupported_grant_type",
-      "authorization_code or refresh_token",
-    );
+    oauthError(res, "unsupported_grant_type", "authorization_code");
   };
 
-/** RFC 7009: ends the grant of an access or refresh token. Always 200 */
+/** RFC 7009: ends the tool login a token is of. Always 200 */
 export const revokeToolToken =
   (config: ServerConfig) =>
   async (req: Request, res: Response): Promise<void> => {
     const token = str((req.body as Record<string, unknown> | undefined)?.token);
     if (token != null) {
-      const hash = hashSecret(token);
-      for (const field of ["accessTokenHash", "refreshTokenHash"] as const) {
-        const found = await config.stores.toolGrants.byHash(field, hash);
-        if (found.success && found.value != null) {
-          await config.stores.toolGrants.delete(found.value);
-          await endQuietly(config, found.value);
-          break;
+      const found = await config.stores.sessions.byAccessTokenHash(
+        hashSecret(token),
+      );
+      if (found.success && isToolLogin(found.value)) {
+        const login = await config.stores.sessions.getById(found.value.id);
+        if (login.success && isToolLogin(login.value)) {
+          await endQuietly(config, login.value);
         }
       }
     }
     res.status(200).json({});
   };
 
-/** The user's grants in use (pending, run-out and idle-too-long ones left out) */
+/** The user's tool logins in use (pending and run-out ones left out) */
 export const listToolGrants = createRestHandler(
   {},
   async ({ userId, stores, res }) => {
-    const mine = sendResult(res, await stores.toolGrants.of(userId));
+    const mine = sendResult(res, await stores.sessions.of(userId));
     if (mine === null) return;
     res.json(
       mine.filter(inUse).map((g) => ({
         id: g.id,
         clientId: g.clientId,
         clientName: clientLabel(g.clientId),
-        scopes: g.scopes,
+        scopes: g.scope,
         apps: g.apps ?? { except: [] },
-        createdAt: g.createdAt,
-        expiresAt: g.expiresAt,
+        createdAt: g.created,
+        expiresAt: g.accessTokenExpiresAt,
         lastUsedAt: g.lastUsedAt,
         lastUsedIp: g.lastUsedIp,
       })),
@@ -381,23 +348,24 @@ export const listToolGrants = createRestHandler(
   },
 );
 
-/** The user's grant, or 404 */
+/** The user's tool login, or 404 */
 async function myGrant(
   config: ServerConfig,
   userId: string,
   res: Response,
   grantId: string,
-): Promise<ToolGrantRecord | null> {
-  const found = await config.stores.toolGrants.getById(grantId);
+): Promise<ToolLogin | null> {
+  const found = await config.stores.sessions.getById(grantId);
   if (!found.success) {
     res.status(500).json({ message: found.error.message });
     return null;
   }
-  if (found.value == null || found.value.userId !== userId) {
+  const login = found.value;
+  if (login == null || !inUse(login) || login.userId !== userId) {
     res.status(404).json({ message: "Grant does not exist" });
     return null;
   }
-  return found.value;
+  return login;
 }
 
 /** Which apps the grant reaches: `{ apps: { only } | { except } }` */
@@ -413,12 +381,14 @@ export const updateToolGrant = createRestHandler(
         .json({ message: "apps: { only: [ids] } or { except: [ids] }" });
       return;
     }
-    const updated = await config.stores.toolGrants.update({
+    const updated = await config.stores.sessions.update({
       id: grant.id,
       userId,
       apps,
     });
     if (sendResult(res, updated) === null) return;
+    // Its sockets connect again, checked against the apps it reaches now
+    await closeRevoked(config, { userId, sessionId: grant.id });
     const ended = await endAppTokens(config, userId, {
       grantId: grant.id,
       apps,
@@ -429,9 +399,10 @@ export const updateToolGrant = createRestHandler(
 );
 
 /**
+ * Deprecated: a tool's token connects to the socket itself (`auth.appId`).
  * A tool's token (a data scope) for an app token: as the user, in an app
- * they manage, for minutes, never refreshed. Each use checks the grant
- * (tools/grant-check.ts); `data:read` alone reads only (tools/events.ts).
+ * they manage, for minutes, never extended. Each use checks the tool's
+ * login (tools/grant-check.ts); `data:read` alone reads only (tools/events.ts).
  */
 export const toolAppToken = createRestHandler(
   {},
@@ -456,11 +427,11 @@ export const toolAppToken = createRestHandler(
       accessTokenExpiresAt: { $lt: new Date(now).toISOString() },
     });
     if (sendResult(res, swept) === null) return;
-    const write = grant.scopes.includes("data:write");
+    const write = grant.scope.includes("data:write");
     const accessToken = randomBytes(20).toString("hex");
     const expiresAt = Math.min(
       now + APP_TOKEN_TTL_MS,
-      new Date(grant.expiresAt).getTime(),
+      new Date(grant.accessTokenExpiresAt!).getTime(),
     );
     const inserted = await stores.sessions.insert({
       userId,
@@ -475,6 +446,8 @@ export const toolAppToken = createRestHandler(
     });
     if (sendResult(res, inserted) === null) return;
     res.setHeader("Cache-Control", "no-store");
+    // RFC 9745: connect to the socket with the tool token instead
+    res.setHeader("Deprecation", "true");
     res.json({
       access_token: accessToken,
       token_type: "Bearer",
@@ -488,14 +461,10 @@ export const toolAppToken = createRestHandler(
 
 export const deleteToolGrant = createRestHandler(
   {},
-  async ({ userId, stores, config, req, res }) => {
+  async ({ userId, config, req, res }) => {
     const grant = await myGrant(config, userId, res, req.params.grantId!);
     if (grant === null) return;
-    if (sendResult(res, await stores.toolGrants.delete(grant)) === null) {
-      return;
-    }
-    const ended = await endAppTokens(config, userId, { grantId: grant.id });
-    if (sendResult(res, ended) === null) return;
+    if (sendResult(res, await endToolLogin(config, grant)) === null) return;
     res.status(204).end();
   },
 );
@@ -511,7 +480,7 @@ export const toolAuthServerMetadata =
       token_endpoint: `${url}/api/v1/tools/token`,
       revocation_endpoint: `${url}/api/v1/tools/revoke`,
       response_types_supported: ["code"],
-      grant_types_supported: ["authorization_code", "refresh_token"],
+      grant_types_supported: ["authorization_code"],
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["none"],
       revocation_endpoint_auth_methods_supported: ["none"],

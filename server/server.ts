@@ -76,7 +76,10 @@ export function closeAtExpiry(
   sessions: SessionStore,
   idleMs: number,
 ): void {
-  const slides = socket.sessionId != null && socket.toolGrantId == null;
+  // An app's or a tool's own login; not an app token a tool swapped for
+  let slides =
+    socket.sessionId != null &&
+    (socket.toolGrantId == null || socket.toolGrantId === socket.sessionId);
   let timer: NodeJS.Timeout | undefined;
   let ended = false;
   // A socket told to disconnect wouldn't try again, and find out its token ended
@@ -87,6 +90,9 @@ export function closeAtExpiry(
     const session = found.success ? found.value : null;
     // Gone (revoked) or unreadable: reconnecting checks the token
     if (session == null) return close();
+    // The row decides: an app token a tool swapped for ends at its end. Else
+    // it'd never be extended, and asked again at once, starving the server
+    if (session.toolGrantId != null) slides = false;
     const ends =
       touchSession(sessions, session, idleMs) ?? session.accessTokenExpiresAt;
     if (ends == null || new Date(ends).getTime() <= Date.now()) return close();
@@ -287,6 +293,7 @@ export const server = function (config: ServerConfig): http.Server {
       config.stores,
       config.appData,
       getDbName,
+      idleMs,
     )(socket, next);
   });
   config.extensions?.socket?.(io);
@@ -311,7 +318,8 @@ export const server = function (config: ServerConfig): http.Server {
       ids.filter((id) => {
         const socket = io.sockets.sockets.get(id) as unknown as
           BazaarSocket | undefined;
-        if (socket?.appId !== appId) return false;
+        if (socket == null) return false;
+        if (appId !== undefined && socket.appId !== appId) return false;
         return sessionId === undefined || socket.sessionId === sessionId;
       }),
     );

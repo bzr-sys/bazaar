@@ -202,7 +202,7 @@ export const updateMyself = createRestHandler(
 /**
  * Log out everywhere: every login JWT issued so far stops working, this
  * one included (middleware/auth.ts compares `tokenVersion`), every tool
- * grant and app login ends, their sockets close, and pushes stop.
+ * and app login ends, their sockets close, and pushes stop.
  */
 export const logoutEverywhere = createRestHandler(
   {},
@@ -218,11 +218,6 @@ export const logoutEverywhere = createRestHandler(
       tokenVersion: (user.tokenVersion ?? 0) + 1,
     });
     if (sendResult(res, update) === null) return;
-    if (sendResult(res, await stores.toolGrants.deleteOf(userId)) === null) {
-      return;
-    }
-    const sessions = sendResult(res, await stores.sessions.of(userId));
-    if (sessions === null) return;
     // Pushes stop with the logins. First: a failure can be tried again
     if (
       sendResult(res, await stores.pushSubscriptions.deleteOf(userId)) === null
@@ -232,10 +227,8 @@ export const logoutEverywhere = createRestHandler(
     if (sendResult(res, await stores.sessions.deleteOf(userId)) === null) {
       return;
     }
-    const appIds = new Set(sessions.map((s) => s.appId));
-    await Promise.all(
-      [...appIds].map((appId) => closeRevoked(config, { userId, appId })),
-    );
+    // Every app's and tool's socket, here and on other servers
+    await closeRevoked(config, { userId });
     res.status(204).end();
   },
 );

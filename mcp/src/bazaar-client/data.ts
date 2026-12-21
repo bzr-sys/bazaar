@@ -44,14 +44,19 @@ export class DataClient {
     this.timeoutMs = timeoutMs;
   }
 
+  /** `appId`: with a tool's own token, the app it connects for. */
   static connect(session: {
     token: string;
     dataUri: string;
+    appId?: string;
   }): Promise<DataClient> {
     const dataUri = session.dataUri.replace(/\/+$/, "");
     return new Promise((resolve, reject) => {
       const socket = io(dataUri, {
-        auth: { token: session.token },
+        auth:
+          session.appId == null
+            ? { token: session.token }
+            : { token: session.token, appId: session.appId },
         reconnection: false,
       });
       let done = false;

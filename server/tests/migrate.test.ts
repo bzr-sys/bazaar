@@ -134,6 +134,19 @@ for (const t of testCases) {
         expect(columns?.map((c) => c.name)).toContain("lastLogin");
       });
 
+      it("drops the tool grants table: tools log in with sessions", async () => {
+        unwrap(
+          await dbs.bazaar.schema.createTable(collectionNames.tool_grants, [
+            { name: "userId", type: "string", required: true },
+          ]),
+        );
+        unwrap(await migrateBazaar(dbs.bazaar));
+        unwrap(await migrateBazaar(dbs.bazaar));
+        expect(unwrap(await dbs.bazaar.schema.listTables())).not.toContain(
+          collectionNames.tool_grants,
+        );
+      });
+
       it("hashes sessions' plain tokens and drops their columns", async () => {
         const table = collectionNames.sessions;
         unwrap(

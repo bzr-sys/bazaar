@@ -84,6 +84,9 @@ export async function migrateBazaar(
   }
   const hashed = await hashSessionTokens(db);
   if (!hashed.success) return hashed;
+  // Tools log in with sessions: their grants from before end, and they log in again
+  const dropped = await db.schema.dropTable(collectionNames.tool_grants);
+  if (!dropped.success) return dropped;
 
   for (const [name, indices] of Object.entries(tables.indices)) {
     for (const index of indices) {

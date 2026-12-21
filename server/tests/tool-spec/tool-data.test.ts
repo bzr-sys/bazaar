@@ -9,7 +9,11 @@ import { io, type Socket } from "socket.io-client";
 import { onTestFinished, vi } from "vitest";
 
 import { server } from "../../server.ts";
-import { toolRefusedMessage } from "../../middleware/auth.ts";
+import {
+  toolRefusedMessage,
+  toolSocketAppMessage,
+  toolTokenInvalidMessage,
+} from "../../middleware/auth.ts";
 import {
   toolAppMessage,
   toolDataMessage,
@@ -38,7 +42,7 @@ const REDIRECT = "http://127.0.0.1:53682/callback";
 const as = (t: string) => ({ Authorization: `Bearer ${t}` });
 const text = (s: string) => Buffer.from(s);
 
-type Tokens = { access_token: string; refresh_token: string };
+type Tokens = { access_token: string };
 type Reply = { data?: unknown; error?: { type: number; message: string } };
 
 it("every socket event is decided for tools", () => {
@@ -191,13 +195,15 @@ for (const { factory, name } of getDbCases()) {
           .post(`/api/v1/tools/apps/${appId}/token`)
           .set(as(tool));
 
+      /** A socket with `token`; a tool's own names the app (`appId`) */
       async function socketFor(
         token: string,
         at: http.Server = httpServer,
+        appId?: string,
       ): Promise<Socket> {
         const { port } = at.address() as AddressInfo;
         const s = io(`http://localhost:${port}`, {
-          auth: { token },
+          auth: appId == null ? { token } : { token, appId },
           transports: ["websocket"],
           reconnection: false,
         });
@@ -209,8 +215,28 @@ for (const { factory, name } of getDbCases()) {
         return s;
       }
 
-      const appSocket = async (tool: string, appId: string) =>
-        socketFor((await appToken(tool, appId)).body.access_token);
+      /** A tool's socket for an app, with its own token */
+      const appSocket = (
+        tool: string,
+        appId: string,
+        at: http.Server = httpServer,
+      ) => socketFor(tool, at, appId);
+      /** Why a socket was refused, or "connected" (closed again): a plain
+       * string, as printing a connected socket in a failure never ends */
+      const refusal = (opening: Promise<Socket>) =>
+        opening.then(
+          (s) => {
+            s.close();
+            return "connected";
+          },
+          (e: Error) => e.message,
+        );
+      /** One with an app token the tool swapped for (deprecated) */
+      const swappedSocket = async (
+        tool: string,
+        appId: string,
+        at: http.Server = httpServer,
+      ) => socketFor((await appToken(tool, appId)).body.access_token, at);
 
       const emit = (s: Socket, event: string, payload: unknown) =>
         new Promise<Reply>((resolve) =>
@@ -349,6 +375,7 @@ for (const { factory, name } of getDbCases()) {
         const got = await appToken(tool, mine);
         expect(got.status).toBe(200);
         expect(got.headers["cache-control"]).toBe("no-store");
+        expect(got.headers.deprecation).toBe("true");
         expect(got.body).toMatchObject({
           token_type: "Bearer",
           expires_in: 600,
@@ -362,13 +389,35 @@ for (const { factory, name } of getDbCases()) {
         expect(rest.status).toBe(401);
       });
 
+      it("its own token connects for one app: named, reached, the user's, with a data scope", async () => {
+        const jwt = await login("ownsocket@example.com");
+        const mine = await newApp(jwt, "Mine");
+        const other = await newApp(jwt, "Other");
+        const theirs = await newApp(await login("ownsocketother@example.com"));
+        const appsOnly = await connect(jwt);
+        expect(await refusal(appSocket(appsOnly, mine))).toBe(
+          toolGrantEndedMessage,
+        );
+        const tool = await connect(jwt, {
+          scope: "data:read",
+          apps: { except: [other] },
+        });
+        expect(await refusal(socketFor(tool))).toBe(toolSocketAppMessage);
+        expect(await refusal(appSocket(tool, other))).toBe(
+          toolGrantEndedMessage,
+        );
+        expect(await refusal(appSocket(tool, theirs))).toBe(toolDataMessage);
+        const s = await appSocket(tool, mine);
+        expect(
+          (await emit(s, "v1:collections:list", {})).error,
+        ).toBeUndefined();
+      });
+
       it("data:read reads; data:write writes; neither mails, notifies, subscribes to pushes or sells", async () => {
         const jwt = await login("data@example.com");
         const appId = await newApp(jwt, "Data");
         const writer = await connect(jwt, { scope: "data:write" });
-        const w = await socketFor(
-          (await appToken(writer, appId)).body.access_token,
-        );
+        const w = await appSocket(writer, appId);
         const made = await emit(w, "v1:collections:create", {
           collectionName: "notes",
         });
@@ -387,9 +436,7 @@ for (const { factory, name } of getDbCases()) {
         }
 
         const reader = await connect(jwt, { scope: "data:read" });
-        const r = await socketFor(
-          (await appToken(reader, appId)).body.access_token,
-        );
+        const r = await appSocket(reader, appId);
         const all = await emit(r, "v1:collection:getAll", {
           collectionName: "notes",
         });
@@ -508,27 +555,8 @@ for (const { factory, name } of getDbCases()) {
             request(httpServer)
               .post("/api/v1/tools/revoke")
               .type("form")
-              .send({ token: tokens.refresh_token })
+              .send({ token: tokens.access_token })
               .expect(200),
-        ],
-        [
-          "its refresh token reused",
-          async (_jwt, tokens) => {
-            const refresh = () =>
-              request(httpServer)
-                .post("/api/v1/tools/token")
-                .type("form")
-                .send({
-                  client_id: "bzr-cli",
-                  grant_type: "refresh_token",
-                  refresh_token: tokens.refresh_token,
-                });
-            await refresh().expect(200);
-            const reused = await refresh().expect(400);
-            expect(reused.body.error_description).toBe(
-              "Refresh token reused; revoked",
-            );
-          },
         ],
         [
           "logged out everywhere",
@@ -562,21 +590,28 @@ for (const { factory, name } of getDbCases()) {
           await emit(own, "v1:collections:create", { collectionName: "diary" });
 
           const tokens = await connectTokens(jwt, { scope: "data:read" });
-          const token = (await appToken(tokens.access_token, appId)).body
+          const tool = tokens.access_token;
+          const swapped = (await appToken(tool, appId)).body
             .access_token as string;
+          // Its own socket and a swapped token's, on each server
           const listening = await Promise.all(
-            [httpServer, other].map(async (at) => {
-              const s = await socketFor(token, at);
-              const got: unknown[] = [];
-              const sub = await emit(s, "v1:collection:subscribeAll", {
-                collectionName: "diary",
-              });
-              expect(sub.error).toBeUndefined();
-              s.on(sub.data as string, (c: { newDoc?: { text?: string } }) =>
-                got.push(c.newDoc?.text),
-              );
-              return { s, got };
-            }),
+            [httpServer, other]
+              .flatMap((at) => [
+                socketFor(tool, at, appId),
+                socketFor(swapped, at),
+              ])
+              .map(async (opened) => {
+                const s = await opened;
+                const got: unknown[] = [];
+                const sub = await emit(s, "v1:collection:subscribeAll", {
+                  collectionName: "diary",
+                });
+                expect(sub.error).toBeUndefined();
+                s.on(sub.data as string, (c: { newDoc?: { text?: string } }) =>
+                  got.push(c.newDoc?.text),
+                );
+                return { s, got };
+              }),
           );
           await emit(own, "v1:collection:insertOne", {
             collectionName: "diary",
@@ -590,7 +625,12 @@ for (const { factory, name } of getDbCases()) {
           for (const { s } of listening) {
             await vi.waitFor(() => expect(s.connected).toBe(false));
           }
-          await expect(socketFor(token, other)).rejects.toThrow();
+          expect(await refusal(socketFor(tool, other, appId))).not.toBe(
+            "connected",
+          );
+          expect(await refusal(socketFor(swapped, other))).not.toBe(
+            "connected",
+          );
           if (how === "logged out everywhere") {
             // The user's own app login ends too
             await vi.waitFor(() => expect(own.connected).toBe(false));
@@ -604,28 +644,37 @@ for (const { factory, name } of getDbCases()) {
           expect(after.error).toBeUndefined();
           for (const { got } of listening) expect(got).not.toContain("after");
           // Its app tokens are gone, the user's own session isn't
-          const left = unwrap(await ctx().stores.sessions.of(userId));
+          const left = unwrap(await ctx().stores.sessions.of(userId)).filter(
+            (x) => x.clientId == null,
+          );
           expect(left.map((x) => x.toolGrantId ?? null)).toEqual([null]);
         },
       );
 
-      it("taking an app out leaves the grant's other sockets open", async () => {
+      it("changing its apps closes its sockets: they connect again to the apps it reaches; swapped tokens of those stay", async () => {
         const jwt = await login("closing@example.com");
         const kept = await newApp(jwt, "Kept");
         const dropped = await newApp(jwt, "Dropped");
         const tool = await connect(jwt, { scope: "data:read" });
         const a = await appSocket(tool, kept);
         const b = await appSocket(tool, dropped);
+        const swapped = await swappedSocket(tool, kept);
         await request(httpServer)
           .patch(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
           .set(as(jwt))
           .send({ apps: { except: [dropped] } })
           .expect(200);
+        await vi.waitFor(() => expect(a.connected).toBe(false));
         await vi.waitFor(() => expect(b.connected).toBe(false));
-        const still = (await a
+        const again = await appSocket(tool, kept);
+        const still = (await again
           .timeout(2000)
           .emitWithAck("v1:collections:list", {})) as Reply;
         expect(still.error).toBeUndefined();
+        expect(await refusal(appSocket(tool, dropped))).toBe(
+          toolGrantEndedMessage,
+        );
+        expect(swapped.connected).toBe(true);
       });
 
       it("a server that wasn't told refuses an ended grant: on connecting, the first event, and later ones", async () => {
@@ -640,7 +689,10 @@ for (const { factory, name } of getDbCases()) {
 
         // Gone from the store alone, as when telling the server failed
         const { id } = await grantOf(jwt);
-        unwrap(await ctx().stores.toolGrants.delete({ id, userId }));
+        unwrap(await ctx().stores.sessions.delete({ id, userId }));
+        expect(await refusal(appSocket(tool, appId))).toBe(
+          toolTokenInvalidMessage,
+        );
         const ended = {
           type: ErrorTypes.NoPermission,
           message: toolGrantEndedMessage,
@@ -668,12 +720,12 @@ for (const { factory, name } of getDbCases()) {
             readOnly: false,
           }),
         );
-        await expect(socketFor(late)).rejects.toThrow(toolGrantEndedMessage);
+        expect(await refusal(socketFor(late))).toBe(toolGrantEndedMessage);
       });
 
-      /** `toolGrants.getById` counted, or failing */
+      /** `sessions.getById` (a tool's login) counted, or failing */
       function watchGrants() {
-        const spy = vi.spyOn(ctx().stores.toolGrants, "getById");
+        const spy = vi.spyOn(ctx().stores.sessions, "getById");
         onTestFinished(() => spy.mockRestore());
         return spy;
       }
@@ -687,9 +739,8 @@ for (const { factory, name } of getDbCases()) {
         const jwt = await login("cost@example.com");
         const appId = await newApp(jwt);
         const tool = await connect(jwt, { scope: "data:read" });
-        const token = (await appToken(tool, appId)).body.access_token;
         const spy = watchGrants();
-        const s = await socketFor(token);
+        const s = await appSocket(tool, appId);
         expect(spy).toHaveBeenCalledTimes(1);
         for (let i = 0; i < 20; i++) {
           const r = await emit(s, "v1:collections:list", {});
@@ -697,7 +748,7 @@ for (const { factory, name } of getDbCases()) {
         }
         expect(spy).toHaveBeenCalledTimes(2);
         // Connecting is never answered from memory
-        await socketFor(token);
+        await appSocket(tool, appId);
         expect(spy).toHaveBeenCalledTimes(3);
       });
 
@@ -705,15 +756,14 @@ for (const { factory, name } of getDbCases()) {
         const jwt = await login("storeerror@example.com");
         const appId = await newApp(jwt);
         const tool = await connect(jwt, { scope: "data:read" });
-        const token = (await appToken(tool, appId)).body.access_token;
-        const s = await socketFor(token);
+        const s = await appSocket(tool, appId);
         const spy = watchGrants().mockImplementation(down);
         const failed = await emit(s, "v1:collections:list", {});
         expect(failed.error).toEqual({
           type: ErrorTypes.Unspecified,
           message: "Internal error",
         });
-        const refused = await socketFor(token).then(
+        const refused = await appSocket(tool, appId).then(
           () => null,
           (e: Error & { data?: unknown }) => e,
         );
@@ -824,7 +874,7 @@ for (const { factory, name } of getDbCases()) {
         expect(failed.body).toEqual({ message: "Internal error" });
         spy.mockRestore();
 
-        unwrap(await ctx().stores.toolGrants.deleteOf(userId));
+        unwrap(await ctx().stores.sessions.delete({ id, userId }));
         const ended = await upload();
         expect(ended.status).toBe(401);
         expect(ended.body).toEqual({ message: toolGrantEndedMessage });
@@ -988,8 +1038,8 @@ for (const { factory, name } of getDbCases()) {
         const leftIds = left.map((x) => x.id);
         expect(leftIds).not.toContain(old);
         expect(leftIds).toContain(another);
-        // Both new ones, and the user's own run-out session
-        expect(left).toHaveLength(4);
+        // Both new ones, the tool's login, and the user's own run-out session
+        expect(left).toHaveLength(5);
 
         const { watchdog } = ctx().serverConfig as unknown as ServerConfig;
         const inc = vi

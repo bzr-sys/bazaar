@@ -91,13 +91,9 @@ export async function runMcp(o: {
   });
   const connect = new BrowserConnect({
     // Not logged in yet: where bazaar_connect logs in
-    begin: async () => {
-      auth.forgetSessions();
-      return beginLogin(serverUrl(o.server));
-    },
+    begin: async () => beginLogin(serverUrl(o.server)),
     me: async () => (await auth.dashboard()).me(),
     forget: async () => {
-      auth.forgetSessions();
       await logout();
     },
   });

@@ -34,7 +34,6 @@ import type {
   PurchaseRecord,
   AppAuthRecord,
   SessionRecord,
-  ToolGrantRecord,
   ApiUsageRecord,
   BytesServedRecord,
   SentEmailRecord,
@@ -183,7 +182,6 @@ const grants = owned<GrantedPermissionRecord, "granteeId">(
 );
 const appAuths = owned<AppAuthRecord, "userId">("appAuths", "userId");
 const sessions = owned<SessionRecord, "userId">("sessions", "userId");
-const toolGrants = owned<ToolGrantRecord, "userId">("toolGrants", "userId");
 const links = owned<LinkRecord, "ownerId">("links", "ownerId");
 const domains = owned<DomainRecord, "orgId">("domains", "orgId");
 const apiUsage = owned<ApiUsageRecord, "userId">("apiUsage", "userId");
@@ -438,7 +436,8 @@ const defs = {
         if (!session.success || session.value == null) return session;
         const { id, userId, appId, scope, accessTokenExpiresAt } =
           session.value;
-        const { toolGrantId, readOnly } = session.value;
+        const { toolGrantId, readOnly, clientId, apps, lastUsedAt } =
+          session.value;
         return ok({
           id,
           userId,
@@ -446,6 +445,7 @@ const defs = {
           scope,
           accessTokenExpiresAt,
           ...(toolGrantId != null && { toolGrantId, readOnly }),
+          ...(clientId != null && { clientId, apps, lastUsedAt }),
         });
       },
       { cacheMs: 60_000, missMs: 15_000 },
@@ -453,30 +453,14 @@ const defs = {
     byRefreshTokenHash: found(async (ctx, refreshTokenHash: string) =>
       first(ctx.local.sessions.getAll({ filter: { refreshTokenHash } })),
     ),
+    /** A tool's pending login, by its code's hash */
+    byCodeHash: found(async (ctx, codeHash: string) =>
+      first(ctx.local.sessions.getAll({ filter: { codeHash } })),
+    ),
     insert: sessions.insert,
     update: sessions.update,
     delete: sessions.delete,
     deleteOf: sessions.deleteOf,
-  },
-  toolGrants: {
-    getById: toolGrants.getById,
-    of: toolGrants.of,
-    /** The grant a token or code hash belongs to. Grants stay in their user's home */
-    byHash: found(
-      async (
-        ctx,
-        field:
-          | "codeHash"
-          | "accessTokenHash"
-          | "refreshTokenHash"
-          | "previousRefreshTokenHash",
-        hash: string,
-      ) => first(ctx.local.toolGrants.getAll({ filter: { [field]: hash } })),
-    ),
-    insert: toolGrants.insert,
-    update: toolGrants.update,
-    delete: toolGrants.delete,
-    deleteOf: toolGrants.deleteOf,
   },
   links: {
     getById: links.getById,

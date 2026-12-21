@@ -4,7 +4,10 @@ import type { Me } from "../bazaar-client/types.ts";
 /** How the tools reach Bazaar as the user: the account API, and a session per app for its data. */
 export interface AuthProvider {
   dashboard(): Promise<DashboardClient>;
-  appSession(appId: string): Promise<{ token: string; dataUri: string }>;
+  /** `appId`: a tool's own token, which names the app it connects for. */
+  appSession(
+    appId: string,
+  ): Promise<{ token: string; dataUri: string; appId?: string }>;
   /** Drop the cached app token (call after the data API rejects it as expired); the next appSession re-authorizes. */
   invalidateAppSession(appId: string): Promise<void>;
 }
