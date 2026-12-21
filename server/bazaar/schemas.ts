@@ -11,6 +11,7 @@ import type {
   TeamRecord,
   Organization,
   HandleRecord,
+  SiteRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -98,6 +99,9 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   [n.handles]: columns<HandleRecord>({
     ownerId: req("string"),
     ownerType: req("string"),
+  }),
+  [n.sites]: columns<SiteRecord>({
+    appId: req("string"),
   }),
   [n.emails]: columns<EmailRecord>({
     userId: req("string"),
@@ -222,6 +226,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     deletedAt: opt("datetime"),
     originalOwner: opt("string"),
     listing: opt("json"),
+    site: opt("json"),
   }),
   [n.app_authorizations]: columns<AppAuthRecord>({
     appId: req("string"),

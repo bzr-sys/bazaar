@@ -71,7 +71,7 @@ async function ownerPays(
 }
 
 /** The app, when it exists and the caller manages it. Otherwise sends 404/400 */
-async function managedApp(
+export async function managedApp(
   stores: BazaarStores,
   appId: string,
   userId: string,

@@ -177,6 +177,8 @@ export async function runMock(options: {
     frontendDir: options.frontendDir ?? resolveFrontendDir(),
     version: options.version,
     blobStore: getFsBlobStore(".db/blobs/"),
+    // Sites at http://{name}.localhost:{port}
+    sitesDomain: "localhost",
     getDataLocation: async () => undefined,
   };
   await options.configure?.(config, stores, args);

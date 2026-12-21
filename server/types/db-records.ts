@@ -108,6 +108,36 @@ export interface App {
   originalOwner?: string;
   /** Shown on the owner's public profile while `listed` and the owner pays */
   listing?: AppListing;
+  /** Its static site, served at `{name}.{SITES_DOMAIN}` */
+  site?: AppSite;
+}
+
+export interface AppSite {
+  /** Claimed in `sites`: lowercase letters, digits and hyphens */
+  name: string;
+  /** Unknown paths serve `index.html` (single-page apps) */
+  spa?: boolean;
+  /** Set by operators: the site isn't served */
+  disabled?: boolean;
+  /** The deploy that is served */
+  deployId?: string;
+  /** Deploys whose files are kept, oldest first */
+  deploys?: SiteDeploy[];
+}
+
+export interface SiteDeploy {
+  id: string;
+  createdAt: string;
+  files: number;
+  bytes: number;
+  activatedAt?: string;
+}
+
+/** sites: one row per claimed site name */
+export interface SiteRecord {
+  /** The site name */
+  id: string;
+  appId: string;
 }
 
 export interface AppListing {

@@ -277,6 +277,10 @@ void (async () => {
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,
+    sitesDomain:
+      process.env.SITES_DOMAIN != null && process.env.SITES_DOMAIN !== ""
+        ? process.env.SITES_DOMAIN
+        : undefined,
     auditLog: auditLogConfig,
     auditBlobStore: blobStores.audit,
     auditLogger: auditLogger,

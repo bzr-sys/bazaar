@@ -3,6 +3,7 @@ import debug from "debug";
 import type { AppData } from "../appdata/index.ts";
 import { localStores, type BazaarStores } from "../bazaar/stores.ts";
 import type { LocalStores } from "../bazaar/local.ts";
+import type { AppSite } from "../types/db-records.ts";
 import { isDbOwner } from "../db/names.ts";
 import { debugPrefix } from "./names.ts";
 import { forgetWritten } from "../db/lifecycle/written.ts";
@@ -35,6 +36,11 @@ export async function measureOwner(
   let db: number | null = 0;
   let blob = 0;
   for (const teamId of teamIds) {
+    // An app team's ID is its app's: the app's site counts with its files
+    if (apps) {
+      const app = await stores.apps.getById(teamId);
+      if (app.success) blob += siteBytes(app.value?.site);
+    }
     for (const dbName of databases.filter((n) => isDbOwner(n, teamId))) {
       const appDb = await appData.open(dbName);
       if (!appDb.success) continue;
@@ -53,6 +59,11 @@ export async function measureOwner(
     }
   }
   return { db, blob };
+}
+
+/** Bytes of a site's kept deploys */
+export function siteBytes(site: AppSite | undefined): number {
+  return (site?.deploys ?? []).reduce((sum, d) => sum + d.bytes, 0);
 }
 
 /** Whether this server keeps the data of this user or org (default: every one) */

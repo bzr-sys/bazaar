@@ -19,6 +19,14 @@ import {
   putListingIcon,
   updateListing,
 } from "../controllers/listings.ts";
+import {
+  MAX_SITE_FILE_BYTES,
+  activateDeploy,
+  createDeploy,
+  deleteSite,
+  putDeployFile,
+  putSite,
+} from "../controllers/sites.ts";
 
 const iconUpload = multer({
   storage: multer.memoryStorage(),
@@ -35,6 +43,21 @@ export const appRouter = (config: ServerConfig): express.Router => {
   router.get("/:appId", read, getApp(config));
   router.put("/:appId", write, updateApp(config));
   router.delete("/:appId", write, deleteApp(config));
+  // Sites: tools (bzr deploy) may too
+  router.put("/:appId/site", write, putSite(config));
+  router.delete("/:appId/site", write, deleteSite(config));
+  router.post("/:appId/site/deploys", write, createDeploy(config));
+  router.put(
+    "/:appId/site/deploys/:deployId/files/*path",
+    write,
+    express.raw({ type: () => true, limit: MAX_SITE_FILE_BYTES }),
+    putDeployFile(config),
+  );
+  router.post(
+    "/:appId/site/deploys/:deployId/activate",
+    write,
+    activateDeploy(config),
+  );
   router.use(authenticate(config));
   router.get("/:appId/transfer", listAppTransferTargets(config));
   router.post("/:appId/transfer", transferApp(config));

@@ -1,6 +1,7 @@
 import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
+import { serveSites } from "./middleware/sites.ts";
 import history from "connect-history-api-fallback";
 import http from "http";
 import { Server } from "socket.io";
@@ -157,6 +158,9 @@ export const server = function (config: ServerConfig): http.Server {
     });
     next();
   });
+
+  // Apps' static sites, on their own hosts: before CORS, the API and the dashboard
+  if (config.sitesDomain != null) app.use(serveSites(config));
 
   app.use(cors());
 
