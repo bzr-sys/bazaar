@@ -70,6 +70,11 @@ for (const { factory, name } of getDbCases()) {
         `/apps/${appId}/site/deploys/${id}/activate`,
       );
       expect(activated.status).toBe(200);
+      expect((activated.body as { url: string }).url).toMatch(
+        new RegExp(
+          `^http://[a-z0-9-]+\\.${DOMAIN.replace(".", "\\.")}(:\\d+)?$`,
+        ),
+      );
       return id;
     }
 

@@ -882,7 +882,7 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 | `DELETE` | `/apps/:appId/site` | Login, or tool `apps:write` | Remove own app's site: frees the name, deletes every deploy |
 | `POST` | `/apps/:appId/site/deploys` | Login, or tool `apps:write` | Start a deploy: `{files: [{path, size, sha256}]}`. 201 `{id, createdAt, files, bytes}` |
 | `PUT` | `/apps/:appId/site/deploys/:deployId/files/*path` | Login, or tool `apps:write` | Upload one listed file as the raw body (`application/octet-stream`). 204 |
-| `POST` | `/apps/:appId/site/deploys/:deployId/activate` | Login, or tool `apps:write` | Serve this deploy (also to roll back). Answers the deploy with `activatedAt` |
+| `POST` | `/apps/:appId/site/deploys/:deployId/activate` | Login, or tool `apps:write` | Serve this deploy (also to roll back). Answers the deploy with `activatedAt` and `url` (`{scheme}://{name}.{SITES_DOMAIN}{:port}`, as the request came) |
 
 **Databases (REST):**
 

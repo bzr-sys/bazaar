@@ -3,9 +3,10 @@
  * (the test answers it, as the dashboard would), then apps, then logout.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, get as httpGet } from "node:http";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -259,6 +260,70 @@ test("a login ended elsewhere logs the CLI out", async () => {
   expect(existsSync(join(configHome, "bazaar", "credentials.json"))).toBe(
     false,
   );
+}, 30_000);
+
+test("site: claim, deploy, serve, roll back", async () => {
+  expect((await login(true)).code).toBe(0);
+  const created = await bzr([
+    "apps",
+    "create",
+    "--name",
+    "Site App",
+    "--url",
+    "http://localhost:5173",
+  ]);
+  const { id } = JSON.parse(created.out) as { id: string };
+  const name = `cli-${Date.now()}`;
+  expect((await bzr(["apps", "site", id, "--name", name, "--spa"])).code).toBe(
+    0,
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), "bzr-site-"));
+  mkdirSync(join(dir, "assets"));
+  mkdirSync(join(dir, ".git"));
+  writeFileSync(join(dir, "index.html"), "v1");
+  writeFileSync(join(dir, "assets", "app 1.js"), "js");
+  writeFileSync(join(dir, ".git", "HEAD"), "secret");
+  const first = await bzr(["apps", "deploy", id, dir]);
+  expect(first.err).toBe("");
+  const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
+  expect(firstDeploy.url).toBe(`http://${name}.localhost:3405`);
+
+  /** GET on the site's host: Node may not resolve *.localhost */
+  const get = (path: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      httpGet(
+        {
+          host: "127.0.0.1",
+          port: 3405,
+          path,
+          headers: { host: `${name}.localhost:3405` },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (c: Buffer) => (body += c.toString()));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+        },
+      ).on("error", reject);
+    });
+  expect(await get("/")).toEqual({ status: 200, body: "v1" });
+  expect(await get("/assets/app%201.js")).toEqual({ status: 200, body: "js" });
+  expect((await get("/.git/HEAD")).body).toBe("v1"); // not uploaded: the SPA's page
+
+  writeFileSync(join(dir, "index.html"), "v2");
+  expect((await bzr(["apps", "deploy", id, dir])).code).toBe(0);
+  expect((await get("/")).body).toBe("v2");
+  const back = await bzr(["apps", "rollback", id, firstDeploy.id]);
+  expect(back.code).toBe(0);
+  expect((await get("/")).body).toBe("v1");
+
+  const unsure = await bzr(["apps", "site", id, "--remove"]);
+  expect(unsure.code).toBe(2);
+  expect((await bzr(["apps", "site", id, "--remove", "--yes"])).code).toBe(0);
+  expect((await get("/")).status).toBe(404);
+  rmSync(dir, { recursive: true, force: true });
+  await bzr(["apps", "delete", id, "--yes"]);
+  await bzr(["logout"]);
 }, 30_000);
 
 test("consent answered by another server: the CLI swaps and calls there", async () => {

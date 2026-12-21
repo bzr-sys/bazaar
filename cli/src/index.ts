@@ -2,6 +2,9 @@
  * `bzr` commands for a real Bazaar server: log in, see who you are, manage
  * your apps (`bzr mock` is bzr.ts).
  */
+import { createHash } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import type { App } from "@bzr/bazaar-server/types/db-records.ts";
 import {
@@ -26,6 +29,10 @@ export const usage = `bzr: Bazaar from the terminal
   bzr apps update <id> [--name <name>] [--url <app url>]
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
   bzr apps delete <id> --yes
+  bzr apps site <id> --name <name> [--spa | --no-spa]   claim or rename the app's site
+  bzr apps site <id> --remove --yes            remove the site and every deploy
+  bzr apps deploy <id> <dir>                   publish <dir> as the app's site
+  bzr apps rollback <id> <deploy id>           serve an earlier deploy again
   bzr mcp [--server <url>] [--dev]            the Bazaar tools for an MCP client (stdio)
   bzr mock [options]                          start the mock server (bzr mock -h)
 
@@ -37,6 +44,7 @@ export const usage = `bzr: Bazaar from the terminal
                   ... after an option: give it once per value
   --org <id>      the org that owns the app, instead of you; you must be its admin.
                   Org IDs: bzr whoami
+  --spa           a single-page app: unknown paths serve index.html
   --json          print JSON (the default when the output isn't a terminal)
 
 Examples:
@@ -62,6 +70,36 @@ function showApp(app: App, print: Print): void {
   print(`  url            ${app.url}`);
   print(`  redirect URIs  ${app.redirectUris.join(", ") || "none"}`);
   print(`  owner          ${app.ownerType ?? "user"} ${app.ownerId}`);
+  if (app.site != null) {
+    print(
+      `  site           ${app.site.name}${app.site.spa === true ? " (spa)" : ""}`,
+    );
+    for (const d of app.site.deploys ?? []) {
+      const serving = d.id === app.site.deployId ? "  serving" : "";
+      print(`    deploy ${d.id}  ${d.createdAt}  ${d.files} files${serving}`);
+    }
+  }
+}
+
+/** Every file under `dir` but hidden ones (`.git`, `.env`), except `.well-known` */
+async function siteFiles(
+  dir: string,
+): Promise<{ path: string; file: string; size: number; sha256: string }[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const file = join(e.parentPath, e.name);
+    const path = relative(dir, file).split(sep).join("/");
+    const hidden = path
+      .split("/")
+      .some((s) => s.startsWith(".") && s !== ".well-known");
+    if (hidden) continue;
+    const data = await readFile(file);
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    files.push({ path, file, size: data.length, sha256 });
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Runs `argv` (no `bzr`); returns the exit code */
@@ -103,9 +141,12 @@ async function run(argv: string[], print: Print): Promise<number> {
       "remove-redirect-uri": { type: "string", multiple: true },
       yes: { type: "boolean" },
       dev: { type: "boolean" },
+      spa: { type: "boolean" },
+      remove: { type: "boolean" },
     },
+    allowNegative: true,
   });
-  const [command, sub, id] = positionals;
+  const [command, sub, id, arg] = positionals;
   if (o.help === true || command === "help" || command == null) {
     print(usage);
     return 0;
@@ -147,7 +188,7 @@ async function run(argv: string[], print: Print): Promise<number> {
       return 0;
     }
     case "apps":
-      return apps(sub, id, o, out, print);
+      return apps(sub, id, arg, o, out, print);
     case "mcp":
       // Serves until the MCP client closes stdin
       await runMcp({ dev: o.dev === true, server: o.server });
@@ -160,6 +201,7 @@ async function run(argv: string[], print: Print): Promise<number> {
 async function apps(
   sub: string | undefined,
   id: string | undefined,
+  arg: string | undefined,
   o: {
     name?: string;
     url?: string;
@@ -168,6 +210,8 @@ async function apps(
     "add-redirect-uri"?: string[];
     "remove-redirect-uri"?: string[];
     yes?: boolean;
+    spa?: boolean;
+    remove?: boolean;
   },
   out: (value: unknown, human: () => void) => void,
   print: Print,
@@ -239,7 +283,84 @@ async function apps(
       out({ id, deleted: true }, () => print(`Deleted ${id}`));
       return 0;
     }
+    case "site": {
+      const path = `/apps/${needId()}/site`;
+      if (o.remove === true) {
+        if (o.yes !== true) {
+          throw new CliError(
+            "Removing the site deletes every deploy. Add --yes to remove it.",
+            2,
+          );
+        }
+        await api("DELETE", path);
+        out({ id, site: null }, () => print(`Removed the site of ${id}`));
+        return 0;
+      }
+      if (o.name == null) {
+        throw new CliError("bzr apps site <id> --name <name> [--spa]", 2);
+      }
+      const app = await api<App>("PUT", path, {
+        name: o.name,
+        ...(o.spa !== undefined && { spa: o.spa }),
+      });
+      out(app, () => showApp(app, print));
+      return 0;
+    }
+    case "deploy": {
+      const appPath = `/apps/${needId()}`;
+      if (arg == null) throw new CliError("bzr apps deploy <id> <dir>", 2);
+      const files = await siteFiles(arg);
+      if (files.length === 0) throw new CliError(`No files in ${arg}`, 2);
+      const deploy = await api<{ id: string }>(
+        "POST",
+        `${appPath}/site/deploys`,
+        {
+          files: files.map(({ path, size, sha256 }) => ({
+            path,
+            size,
+            sha256,
+          })),
+        },
+      );
+      const base = `${appPath}/site/deploys/${deploy.id}`;
+      // A few uploads at once
+      const queue = [...files];
+      await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          for (let f = queue.shift(); f != null; f = queue.shift()) {
+            const route = f.path.split("/").map(encodeURIComponent).join("/");
+            await api("PUT", `${base}/files/${route}`, await readFile(f.file));
+          }
+        }),
+      );
+      const done = await api<{ id: string; url?: string }>(
+        "POST",
+        `${base}/activate`,
+      );
+      out(done, () =>
+        print(
+          `Deployed ${files.length} files (${deploy.id})${done.url != null ? ` to ${done.url}` : ""}`,
+        ),
+      );
+      return 0;
+    }
+    case "rollback": {
+      if (arg == null) {
+        throw new CliError("bzr apps rollback <id> <deploy id>", 2);
+      }
+      const done = await api<{ id: string; url?: string }>(
+        "POST",
+        `/apps/${needId()}/site/deploys/${encodeURIComponent(arg)}/activate`,
+      );
+      out(done, () =>
+        print(`Serving ${done.id}${done.url != null ? ` at ${done.url}` : ""}`),
+      );
+      return 0;
+    }
     default:
-      throw new CliError("bzr apps list|get|create|update|delete", 2);
+      throw new CliError(
+        "bzr apps list|get|create|update|delete|site|deploy|rollback",
+        2,
+      );
   }
 }

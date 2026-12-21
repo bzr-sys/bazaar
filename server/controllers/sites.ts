@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import Joi from "joi";
 import { uuidv7 } from "uuidv7";
-import type { Response, ServerConfig } from "../types/index.ts";
+import type { Request, Response, ServerConfig } from "../types/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { BlobStore } from "../blob/types.ts";
 import type { App, AppSite, SiteDeploy } from "../types/db-records.ts";
@@ -342,9 +342,20 @@ export const activateDeploy = createRestHandler(
       ),
     };
     if (sendResult(res, await saveSite(stores, app, site)) === null) return;
-    res.send(activated);
+    res.send({ ...activated, url: siteUrl(config, req, site.name) });
   },
 );
+
+/** Where the site is served, on this request's scheme and port */
+function siteUrl(
+  config: ServerConfig,
+  req: Request,
+  name: string,
+): string | undefined {
+  if (config.sitesDomain == null) return undefined;
+  const port = /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "";
+  return `${req.protocol}://${name}.${config.sitesDomain}${port}`;
+}
 
 /** Content types by extension; others are `application/octet-stream` */
 const contentTypes: Record<string, string> = {
