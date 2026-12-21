@@ -91,8 +91,8 @@ REST API only. No Socket.IO endpoints.
 |---|---|---|---|
 | `GET` | `/oauth2/app/:appId` | None | Get public app info (id, name) |
 | `GET` | `/oauth2/app_authorization/:appId` | JWT | Get user's existing authorization for an app |
-| `POST` | `/oauth2/authorize` | JWT | Authorize an app and receive an authorization code |
-| `POST` | `/oauth2/token` | Client credentials | Exchange authorization code for access token. A code works once: used again, 500 "Invalid grant: authorization code is invalid" |
+| `POST` | `/oauth2/authorize` | JWT | Authorize an app and receive an authorization code: `{ data: { authorizationCode }, redirectURL }` (`code`, and `state` when sent, added to the redirect URI). PKCE S256 required (`code_challenge`, `code_challenge_method: "S256"`), else "Invalid request: PKCE with S256 is required". Refusals `{ error: { message } }`, status 200 |
+| `POST` | `/oauth2/token` | None (code + PKCE verifier) | `authorization_code` grant: `{ access_token, token_type, api_uri? }`, no refresh token. A code lasts 5 min and works once, even when refused: used again, 400 "Invalid grant: authorization code is invalid"; another verifier, 400 "Invalid grant: code verifier is invalid". A `refresh_token` grant: 400 "App tokens aren't refreshed: log in again". Refusals `{ error: { message } }` |
 
 **App Authorizations:**
 
@@ -127,7 +127,7 @@ REST API only. No Socket.IO endpoints.
 - `/mcp` calls this server's API at the address the request came in on (socket local address and port), never at a URL from the request (`Host`), which would let a caller send the server, with the token, to any host it reaches
 
 - A dashboard JWT carries the user's `tokenVersion` (`ver`; none counts as 0). `POST /users/logout-everywhere` raises it, and a JWT with another version answers 401 `{ message: "Logged out. Log in again." }`. Checked on the user record `authenticate` already reads: no extra lookup. It also ends every app login (app tokens, their devices' push subscriptions) and every tool grant, and closes all the user's sockets on every server through `onRevoked` (`{ userId }`, no `appId`). There is no WorkOS unlink.
-- App tokens (`POST /oauth2/token`) are stored only as SHA-256 hashes (`sessions.accessTokenHash`, `refreshTokenHash`); sessions from before are hashed, and their plain columns dropped, when the server starts (`migrateBazaar`). An app login ends after 30 days unused (1 day outside production); each use (connecting, an SDK REST request, a socket staying open) extends it, written once a thirtieth of that has passed. A socket extends its login only while the session still exists: one that missed its revoke closes when next due. A tool's app token never extends.
+- App tokens (`POST /oauth2/token`) and their codes are stored only as SHA-256 hashes (`sessions.accessTokenHash`, `app_authorizations.authorizationCode`); sessions from before are hashed, and their plain columns dropped, when the server starts (`migrateBazaar`). An unknown or run-out app token: socket refused "Invalid token: unknown or expired", SDK REST 401 "Invalid or expired OAuth2 token". An app login ends after 30 days unused (1 day outside production); each use (connecting, an SDK REST request, a socket staying open) extends it, written once a thirtieth of that has passed. A socket extends its login only while the session still exists: one that missed its revoke closes when next due. A tool's app token never extends.
 - `/auth/dev-login` is mounted only outside production mode or when `DEV_LOGIN_SECRET` is set (only ever on test deployments). Otherwise it returns 404.
 - When `DEV_LOGIN_SECRET` is set, `/auth/dev-login` returns 401 unless the `X-Dev-Login-Secret` header matches (constant-time comparison). This applies in every env. Anyone with the secret can log in as any email, creating the user if needed.
 - `/auth/config` returns `workos` when WorkOS is configured, otherwise `dev` only when dev-login works without a secret, otherwise `none` (the dashboard then shows no login form). Empty `WORKOS_*` / `DEV_LOGIN_SECRET` values count as unset.
@@ -135,7 +135,7 @@ REST API only. No Socket.IO endpoints.
 - `/auth/callback` answers `logoutUrl` when WorkOS names the login's session (`sid` of its access token): WorkOS's logout URL for that session, returning to the dashboard root (`/` of `WORKOS_REDIRECT_URI`, an allowed sign-out redirect in WorkOS). The dashboard keeps it with the token and goes there on logout and after `POST /users/logout-everywhere`: dropping the JWT alone keeps the WorkOS session, and the next login is the same user, unasked. A deployment passes it to `workosLogin` on the `WorkOSUser` (`logoutUrl`).
 - A WorkOS user whose `emailVerified` is false is neither linked to the account with that email nor created: 403 "Email address not verified. Verify it when signing in, then try again." Checked in `workosLogin` too, for a deployment that logs the user in itself.
 - User CANNOT authorize an app with a redirect URI not registered to that app
-- Redirect URI match is exact except for one trailing `/` on the path: registered `https://app.example.com` accepts `https://app.example.com/` and vice versa. Scheme, host, port, rest of path, query stay exact (`validateRedirectUri` in `server/oauth2/model.ts`)
+- Redirect URI match is exact except for one trailing `/` on the path: registered `https://app.example.com` accepts `https://app.example.com/` and vice versa. Scheme, host, port, rest of path, query stay exact (`redirectUriMatches` in `server/controllers/oauth2.ts`)
 - An app's `url` and `redirectUris` are absolute `http(s)` URLs, on create and update. Rows from before that check: the dashboard won't navigate to anything else (`externalAppUrl`, `isHttpUrl`)
 - `/oauth2/token` refuses a code when `redirect_uri` differs from the one it was issued for, also on repeat logins
 - `/auth/callback` (`needsOnboarding`) and `/auth/dev-login` (`requiresHandle`, `requiresName`) use that same definition
@@ -151,7 +151,7 @@ A profile is complete when the user has a non-empty handle and name (`isProfileC
 |---|---|---|
 | JWT REST (`/api/v1/`, `authenticate`) | Refused, except routes mounted with `authenticate(config, { allowIncompleteProfile: true })`: `GET /users/` (the dashboard's onboarding guard reads it) and `POST /auth/complete-profile` | 403 `{ type: 31, message }` |
 | `POST /oauth2/authorize`, `GET /oauth2/app_authorization/:appId` | Refused by the same middleware: no code, no app authorization | 403 `{ type: 31, message }` |
-| `POST /oauth2/token` (authorization-code and refresh-token grants) | Refused when the code or refresh token belongs to an incomplete user, including ones issued before the check existed | 403 `{ error: { type: 31, message } }` |
+| `POST /oauth2/token` | Refused when the code belongs to an incomplete user, including ones issued before the check existed | 403 `{ error: { type: 31, message } }` |
 | `PUT /links/:linkId` (link activation) | Refused by the JWT middleware | 403 `{ type: 31, message }` |
 | SDK REST (`/sdk-api/v1/`) | Refused after the OAuth2 token is verified | 403 `{ type: 31, message }` |
 | Socket.IO connection | Refused before the app DB is acquired, so no event runs and no DB is created | `connect_error` with `data: { type: 31 }` |
@@ -178,7 +178,6 @@ A profile is complete when the user has a non-empty handle and name (`isProfileC
 - No endpoint to delete an account
 - No endpoint to change email address
 - No endpoint to refresh or revoke a JWT. A server remembers a JWT it verified until it expires (`middleware/auth.ts`); the user lookup still runs on every request
-- `POST /oauth2/token` accepts the refresh-token grant, but the SDK never uses it (an app login in use doesn't end)
 - Lookups by user ID (`GET /users/:userId`, `v1:users:get` with `userId`, contact lists, team member lists, email recipients) still return users who have not finished onboarding, with an empty handle or name. IDs only come from existing relationships, and hiding them could break apps that resolve stored IDs
 
 ---

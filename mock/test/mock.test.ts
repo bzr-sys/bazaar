@@ -1,6 +1,7 @@
 /** The public mock, started as `bzr mock` would be: its market and its config file */
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { io, type Socket } from "socket.io-client";
 
 const port = 3404;
@@ -64,6 +65,7 @@ async function post(path: string, body: unknown, token?: string) {
 }
 
 /** Dev login and the app's OAuth, as the SDK's login popup does */
+const verifier = "mock-verifier-".padEnd(43, "x");
 async function as(email: string): Promise<User> {
   const known = users.get(email);
   if (known) return known;
@@ -78,6 +80,8 @@ async function as(email: string): Promise<User> {
       response_type: "code",
       state: "s",
       scope: "openid",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256",
     },
     dashboard,
   );
@@ -90,6 +94,7 @@ async function as(email: string): Promise<User> {
         .authorizationCode,
       client_id: app,
       redirect_uri: redirect,
+      code_verifier: verifier,
     }).toString(),
   }).then((r) => r.json() as Promise<{ access_token: string }>);
   const me = await fetch(`${url}/api/v1/users/`, {

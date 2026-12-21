@@ -31,7 +31,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@node-oauth/oauth2-server": "^5.3.1",
     "@workos-inc/node": "^9.3.1",
     "async-mutex": "^0.5.0",
     "connect-history-api-fallback": "^2.0.0",
@@ -45,9 +44,9 @@
     "multer": "^2.5.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
-    "socket.io-client": "^4.8.4",
     "prom-client": "^15.1.3",
     "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4",
     "uuidv7": "^1.2.1",
     "zod": "^4.6.7"
   },

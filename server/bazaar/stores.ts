@@ -450,9 +450,6 @@ const defs = {
       },
       { cacheMs: 60_000, missMs: 15_000 },
     ),
-    byRefreshTokenHash: found(async (ctx, refreshTokenHash: string) =>
-      first(ctx.local.sessions.getAll({ filter: { refreshTokenHash } })),
-    ),
     /** A tool's pending login, by its code's hash */
     byCodeHash: found(async (ctx, codeHash: string) =>
       first(ctx.local.sessions.getAll({ filter: { codeHash } })),

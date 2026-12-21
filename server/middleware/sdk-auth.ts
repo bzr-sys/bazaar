@@ -1,5 +1,3 @@
-import { Request, Response } from "@node-oauth/oauth2-server";
-import type OAuth2Server from "@node-oauth/oauth2-server";
 import type {
   Request as ExpressRequest,
   Response as ExpressResponse,
@@ -13,6 +11,9 @@ import { ErrorTypes } from "../errors/api.ts";
 import { toolReadOnlyMessage } from "../tools/events.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
 import { getProfileStatus, profileIncompleteBody } from "./profile-gate.ts";
+import { appLogin, sessionIdleMs } from "../oauth2/model.ts";
+import { envType } from "../utils/names.ts";
+import { ok } from "../types/result.ts";
 
 /** Sets req.user and req.appId, unless the user can't make requests. */
 async function admit(
@@ -74,37 +75,31 @@ async function grantHolds(
  * and sets req.userId and req.appId on the request. A tool's app token only
  * while its grant holds, and only to read without data:write.
  */
-export const authenticateSdkRequest = function (
-  config: ServerConfig,
-  oauth2Server: OAuth2Server,
-) {
+export const authenticateSdkRequest = function (config: ServerConfig) {
+  const idleMs = sessionIdleMs(config.env === envType.prod);
   return async function (
     req: ExpressRequest,
     res: ExpressResponse,
     next: NextFunction,
   ) {
-    const oauthReq = new Request({
-      method: req.method,
-      query: {},
-      headers: { authorization: req.headers.authorization ?? "" },
-    });
-    const oauthResp = new Response();
-
-    let session;
-    try {
-      session = await oauth2Server.authenticate(oauthReq, oauthResp);
-    } catch (_e) {
+    const { stores } = config;
+    const header = req.headers.authorization ?? "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    const found =
+      token === "" ? ok(null) : await appLogin(stores.sessions, token, idleMs);
+    if (!found.success) {
+      res.status(500).json({ message: "Internal error" });
+      return;
+    }
+    const session = found.value;
+    if (session == null) {
       res.status(401).json({ message: "Invalid or expired OAuth2 token" });
       return;
     }
 
-    const { stores } = config;
-    const userId = session.user.id as string;
+    const userId = session.user.id;
     const appId = session.client.id;
-    const { toolGrantId, readOnly } = session as {
-      toolGrantId?: string;
-      readOnly?: boolean;
-    };
+    const { toolGrantId, readOnly } = session;
     if (toolGrantId != null) {
       if (readOnly === true && req.method !== "GET" && req.method !== "HEAD") {
         res.status(403).json({
@@ -129,12 +124,9 @@ export const authenticateSdkRequest = function (
  * while its grant reaches the app instead. What the user may read is the
  * handler's normal permission check, on every request.
  */
-export const authenticateFileRequest = function (
-  config: ServerConfig,
-  oauth2Server: OAuth2Server,
-) {
+export const authenticateFileRequest = function (config: ServerConfig) {
   const stores = config.stores;
-  const byHeader = authenticateSdkRequest(config, oauth2Server);
+  const byHeader = authenticateSdkRequest(config);
   const verify = jwtVerifier(config.jwtPublicKey);
   return async function (
     req: ExpressRequest,

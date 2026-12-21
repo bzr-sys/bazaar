@@ -15,6 +15,7 @@ import type { ServerConfig } from "../types/config.ts";
 import type { EnvType } from "../utils/names.ts";
 import type http from "http";
 import { bazaarDb } from "./helpers/bazaar-db.ts";
+import { challenge } from "./helpers/pkce.ts";
 
 for (const { factory, name } of getDbCases()) {
   describe(name, () => {
@@ -51,6 +52,7 @@ for (const { factory, name } of getDbCases()) {
           redirect_uri: "http://localhost:3000/callback",
           response_type: "code",
           state: "state-1",
+          ...challenge,
         });
     }
 

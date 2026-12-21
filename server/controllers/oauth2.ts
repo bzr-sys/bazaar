@@ -4,10 +4,11 @@ import type {
   ServerConfig,
 } from "../types/index.ts";
 
-import type OAuth2Server from "@node-oauth/oauth2-server";
-import { Request, Response } from "@node-oauth/oauth2-server";
-import { getErrorMessage } from "../errors/api.ts";
+import { randomBytes } from "node:crypto";
 import { hashSecret } from "../utils/secret-hash.ts";
+import { pkcePattern, s256 } from "../tools/index.ts";
+import { sessionIdleMs } from "../oauth2/model.ts";
+import { envType } from "../utils/names.ts";
 import {
   getProfileStatus,
   profileIncompleteBody,
@@ -61,144 +62,197 @@ export const getAppAuthorization = function (config: ServerConfig) {
   };
 };
 
-// Throws an error if authenticateHandler fails to return user
-export const authorize = (config: ServerConfig, oauth2Server: unknown) => {
+/** An app's code lives this long, unexchanged */
+export const APP_CODE_TTL_MS = 5 * 60_000;
+
+/**
+ * Exact match, except one trailing slash may differ:
+ * `https://app.example.com` and `https://app.example.com/` are the same app.
+ */
+export function redirectUriMatches(registered: string[], uri: string): boolean {
+  // Drops the slash ending the path, before any query or fragment
+  const strip = (u: string) => u.replace(/\/?([?#].*)?$/, "$1");
+  return registered.some((r) => strip(r) === strip(uri));
+}
+
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v !== "" ? v : undefined;
+
+/**
+ * The consent page's (or a returning user's) code for an app, at the app's
+ * redirect URI: `{ data: { authorizationCode }, redirectURL }`. Refusals as
+ * `{ error: { message } }`, status 200: the page shows them.
+ */
+export const authorize = (config: ServerConfig) => {
   const stores = config.stores;
   return async (req: ExpressRequest, res: ExpressResponse) => {
-    const userId = req.user;
-    const userIp = req.ip;
+    const userId = req.user!;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const refuse = (message: string) => res.send({ error: { message } });
 
-    const request = new Request(req);
-    const response = new Response(res);
-
-    try {
-      const code = await (oauth2Server as OAuth2Server).authorize(
-        request,
-        response,
-        {
-          authenticateHandler: {
-            handle: () => {
-              return {
-                id: userId,
-                ip: userIp,
-              };
-            },
-          },
-        },
-      );
-
-      const location = response.headers?.location;
-
-      return res.send({
-        data: code,
-        redirectURL: location,
-      });
-    } catch (e) {
-      if (
-        getErrorMessage(e) ===
-        "Invalid client: `redirect_uri` does not match client value"
-      ) {
-        const appResult = await stores.apps.getById(req.body.client_id);
-        const app = appResult.success ? appResult.value : null;
-        return res.send({
-          error: {
-            message:
-              getErrorMessage(e) +
-              `. Got ${req.body.redirect_uri}, valid is ${app?.redirectUris}`,
-          },
-        });
-      }
-      return res.send({
-        error: { message: getErrorMessage(e) },
-      });
+    const clientId = str(body.client_id);
+    if (clientId == null) return refuse("Missing parameter: `client_id`");
+    const found = await stores.apps.getById(clientId);
+    if (!found.success) {
+      return res.status(500).send({ error: { message: found.error.message } });
     }
+    const app = found.value;
+    if (app == null) {
+      return refuse("Invalid client: client credentials are invalid");
+    }
+    const redirectUri = str(body.redirect_uri);
+    if (
+      redirectUri == null ||
+      !redirectUriMatches(app.redirectUris, redirectUri)
+    ) {
+      return refuse(
+        "Invalid client: `redirect_uri` does not match client value" +
+          `. Got ${redirectUri}, valid is ${app.redirectUris}`,
+      );
+    }
+    if (body.response_type !== "code") {
+      return refuse(
+        "Unsupported response type: `response_type` must be `code`",
+      );
+    }
+    const challenge = str(body.code_challenge);
+    if (
+      body.code_challenge_method !== "S256" ||
+      challenge == null ||
+      !pkcePattern.test(challenge)
+    ) {
+      return refuse("Invalid request: PKCE with S256 is required");
+    }
+    const scope =
+      typeof body.scope === "string"
+        ? body.scope.split(" ").filter((x) => x !== "")
+        : [];
+
+    const code = randomBytes(32).toString("base64url");
+    const pending = {
+      userIp: req.ip,
+      authorizationCode: hashSecret(code),
+      expiresAt: new Date(Date.now() + APP_CODE_TTL_MS),
+      redirectUri,
+      scope,
+      codeChallenge: challenge,
+      codeChallengeMethod: "S256",
+    };
+    // One authorization per user and app: its latest code
+    const auths = await stores.appAuths.of(userId, {
+      filter: { appId: app.id },
+    });
+    if (!auths.success) {
+      return res.status(500).send({ error: { message: auths.error.message } });
+    }
+    const existing = auths.value[0];
+    const saved =
+      existing != null
+        ? await stores.appAuths.update({ id: existing.id, userId, ...pending })
+        : await stores.appAuths.insert({ userId, appId: app.id, ...pending });
+    if (!saved.success) {
+      return res.status(500).send({ error: { message: saved.error.message } });
+    }
+
+    const back = new URL(redirectUri);
+    back.searchParams.set("code", code);
+    const state = str(body.state);
+    if (state != null) back.searchParams.set("state", state);
+    return res.send({
+      data: { authorizationCode: code },
+      redirectURL: back.href,
+    });
   };
 };
 
 /**
- * The user an authorization-code or refresh-token grant would issue a token
- * for, or null when the code or token is unknown (the OAuth2 library then
- * rejects the grant itself).
+ * Token endpoint: an `authorization_code` grant with its PKCE verifier, for
+ * an app token used until it's left unused for the idle time. No refresh
+ * tokens. Refusals as `{ error: { message } }`.
  */
-async function grantUserId(
-  stores: ServerConfig["stores"],
-  body: Record<string, unknown>,
-): Promise<string | null | Error> {
-  if (body.grant_type === "authorization_code") {
-    if (typeof body.code !== "string" || body.code === "") return null;
-    const result = await stores.appAuths.byCode(body.code);
-    if (!result.success) return new Error(result.error.message);
-    return result.value?.userId ?? null;
-  }
-  if (body.grant_type === "refresh_token") {
-    if (typeof body.refresh_token !== "string" || body.refresh_token === "") {
-      return null;
-    }
-    const result = await stores.sessions.byRefreshTokenHash(
-      hashSecret(body.refresh_token),
-    );
-    if (!result.success) return new Error(result.error.message);
-    return result.value?.userId ?? null;
-  }
-  return null;
-}
-
-export const token = (config: ServerConfig, oauth2Server: unknown) => {
+export const token = (config: ServerConfig) => {
   const stores = config.stores;
   return async (req: ExpressRequest, res: ExpressResponse) => {
-    // No new or refreshed app token for a user who has not finished
-    // onboarding, including codes and refresh tokens issued before the check.
-    const userId = await grantUserId(
-      stores,
-      (req.body ?? {}) as Record<string, unknown>,
-    );
-    if (userId instanceof Error) {
-      return res.status(500).send({ error: { message: userId.message } });
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const refuse = (message: string, status = 400) =>
+      res.status(status).send({ error: { message } });
+
+    if (body.grant_type === "refresh_token") {
+      return refuse("App tokens aren't refreshed: log in again");
     }
-    if (userId != null) {
-      const status = await getProfileStatus(stores, userId);
-      if (status instanceof Error) {
-        return res.status(500).send({ error: { message: status.message } });
-      }
-      if (status === "incomplete") {
-        return res.status(403).send({ error: profileIncompleteBody });
-      }
+    if (body.grant_type !== "authorization_code") {
+      return refuse("Unsupported grant type: `grant_type` is invalid");
+    }
+    const code = str(body.code);
+    const clientId = str(body.client_id);
+    if (code == null || clientId == null) {
+      return refuse("Missing parameter: `code` and `client_id` are required");
+    }
+    const found = await stores.appAuths.byCode(hashSecret(code));
+    if (!found.success) return refuse(found.error.message, 500);
+    const auth = found.value;
+    if (auth == null || auth.appId !== clientId) {
+      return refuse("Invalid grant: authorization code is invalid");
+    }
+    // Used once, whatever the answer
+    const used = await stores.appAuths.update({
+      id: auth.id,
+      userId: auth.userId,
+      userIp: null,
+      authorizationCode: null,
+      expiresAt: null,
+      redirectUri: null,
+      codeChallenge: null,
+      codeChallengeMethod: null,
+    });
+    if (!used.success) return refuse(used.error.message, 500);
+    if (
+      auth.expiresAt == null ||
+      new Date(auth.expiresAt).getTime() <= Date.now()
+    ) {
+      return refuse("Invalid grant: authorization code has expired");
+    }
+    if (body.redirect_uri !== auth.redirectUri) {
+      return refuse("Invalid request: `redirect_uri` is invalid");
+    }
+    const verifier = str(body.code_verifier);
+    if (verifier == null || s256(verifier) !== auth.codeChallenge) {
+      return refuse("Invalid grant: code verifier is invalid");
+    }
+    const app = await stores.apps.getById(clientId);
+    if (!app.success) return refuse(app.error.message, 500);
+    if (app.value == null) {
+      return refuse("Invalid client: client credentials are invalid");
     }
 
-    const request = new Request(req);
-    const response = new Response(res);
-
-    try {
-      const token = await (oauth2Server as OAuth2Server).token(
-        request,
-        response,
-        {
-          requireClientAuthentication: {
-            // whether client needs to provide client_secret
-            authorization_code: false,
-            refresh_token: false,
-          },
-        },
-      );
-
-      const body = {
-        access_token: token.accessToken,
-        refresh_token: token.refreshToken,
-        // The API the app talks to with the token, when it isn't the one it asked
-        ...(config.publicUrl?.() != null && { api_uri: config.publicUrl() }),
-        /**
-         * expires_in
-         *
-         * The [oauth2-client]{@link https://github.com/badgateway/oauth2-client} used in the SDK (and the OAuth2 spec, as far as I can see) expects the token response body to optionally contain an `expires_in` property {@link https://github.com/badgateway/oauth2-client/blob/dc075038663cfe346e70c91ee4c81fccb185e65a/src/client.ts#L360}. However, our Token does not contain an equivalent property. The closest matching property is `accessTokenExpiresAt`.
-         *
-         * Intentionally exclude `expires_in` for now.
-         */
-      };
-      return res.send(body);
-    } catch (e) {
-      return res.status(500).send({
-        error: { message: getErrorMessage(e) },
-      });
+    // No app token for a user who has not finished onboarding, including
+    // codes issued before the check
+    const status = await getProfileStatus(stores, auth.userId);
+    if (status instanceof Error) return refuse(status.message, 500);
+    if (status === "incomplete") {
+      return res.status(403).send({ error: profileIncompleteBody });
     }
+
+    const accessToken = randomBytes(32).toString("base64url");
+    const now = Date.now();
+    const inserted = await stores.sessions.insert({
+      userId: auth.userId,
+      userIp: auth.userIp ?? undefined,
+      appId: clientId,
+      accessTokenHash: hashSecret(accessToken),
+      accessTokenExpiresAt: new Date(
+        now + sessionIdleMs(config.env === envType.prod),
+      ),
+      scope: auth.scope ?? [],
+      created: new Date(now),
+    });
+    if (!inserted.success) return refuse(inserted.error.message, 500);
+    res.setHeader("Cache-Control", "no-store");
+    return res.send({
+      access_token: accessToken,
+      token_type: "Bearer",
+      // The API the app talks to with the token, when it isn't the one it asked
+      ...(config.publicUrl?.() != null && { api_uri: config.publicUrl() }),
+    });
   };
 };

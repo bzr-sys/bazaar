@@ -303,9 +303,10 @@ export interface AppAuthRecord {
   /** The code's fields are null once the code is used */
   userIp?: string | null;
   scopes?: string[];
-  /** OAuth2 scopes (the library passes arrays) */
+  /** The app's OAuth scopes */
   scope?: string[];
   redirectUri?: string | null;
+  /** The pending code's hash (controllers/oauth2.ts) */
   authorizationCode?: string | null;
   codeChallenge?: string | null;
   codeChallengeMethod?: string | null;
@@ -325,6 +326,7 @@ export interface SessionRecord {
   userId: string;
   /** Absent while a tool's login waits for its code's exchange */
   accessTokenHash?: string;
+  /** Logins from before app tokens stopped being refreshed only */
   refreshTokenHash?: string;
   /** A tool's pending login: its code's expiry */
   accessTokenExpiresAt?: Date;

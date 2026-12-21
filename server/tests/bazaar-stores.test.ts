@@ -6,7 +6,6 @@ import { getTableDbCases } from "./helpers/db-cases.ts";
 import type { SubscriptionChange } from "../types/api.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { emailKey } from "../utils/email-key.ts";
-import { model } from "../oauth2/model.ts";
 
 for (const t of getTableDbCases()) {
   describe(`Bazaar stores - ${t.name}`, () => {
@@ -132,7 +131,7 @@ for (const t of getTableDbCases()) {
     });
 
     it("finds no authorization code once it is used", async () => {
-      const oauth = model(dbs.stores);
+      const { appAuths } = dbs.stores;
       unwrap(
         await dbs.stores.appAuths.insert({
           id: "a1",
@@ -144,14 +143,21 @@ for (const t of getTableDbCases()) {
           scope: [],
         }),
       );
-      expect(await oauth.getAuthorizationCode("code1")).toMatchObject({
-        authorizationCode: "code1",
+      expect(unwrap(await appAuths.byCode("code1"))).toMatchObject({
+        id: "a1",
       });
 
-      expect(
-        await oauth.revokeAuthorizationCode({ authorizationCode: "code1" }),
-      ).toBe(true);
-      expect(await oauth.getAuthorizationCode("code1")).toBe(false);
+      // As the token endpoint uses it: null clears a column
+      unwrap(
+        await appAuths.update({
+          id: "a1",
+          userId: "u1",
+          authorizationCode: null,
+          expiresAt: null,
+          redirectUri: null,
+        }),
+      );
+      expect(unwrap(await appAuths.byCode("code1"))).toBeNull();
       expect(unwrap(await dbs.stores.appAuths.getById("a1"))).toEqual({
         id: "a1",
         appId: "app1",

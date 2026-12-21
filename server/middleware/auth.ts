@@ -1,7 +1,6 @@
 import { ErrorTypes } from "../errors/api.ts";
 import { createPublicKey } from "node:crypto";
 import jwt from "jsonwebtoken";
-import { Request, Response } from "@node-oauth/oauth2-server";
 import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type {
@@ -12,7 +11,6 @@ import type {
   BazaarSocket,
 } from "../types/index.ts";
 import type { Socket } from "socket.io";
-import type OAuth2Server from "@node-oauth/oauth2-server";
 import { isProfileComplete } from "../utils/profile.ts";
 import {
   hashSecret,
@@ -23,7 +21,7 @@ import {
   type ToolScope,
 } from "../tools/index.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
-import { sessionIdleMs, touchSession } from "../oauth2/model.ts";
+import { appLogin, sessionIdleMs, touchSession } from "../oauth2/model.ts";
 import type { SessionStore, ToolGrant } from "../bazaar/types.ts";
 import { ok, type Result } from "../types/result.ts";
 import { envType } from "../utils/names.ts";
@@ -82,6 +80,9 @@ export type AuthenticateOptions = {
 
 export const toolRefusedMessage = "This route does not take tool tokens";
 export const toolTokenInvalidMessage = "Tool token invalid or expired";
+
+/** A socket's app token, unknown or run out: the app logs in again */
+export const appTokenInvalidMessage = "Invalid token: unknown or expired";
 
 /** Write a grant's last use at most this often */
 const LAST_USED_MS = 60_000;
@@ -274,7 +275,6 @@ type SocketSession = {
 };
 
 export const authenticateSocket = (
-  oauth2Server: OAuth2Server,
   stores: BazaarStores,
   appData: AppData,
   getDbName: (userId: string, appId: string) => string,
@@ -310,24 +310,11 @@ export const authenticateSocket = (
         readOnly: !write,
       };
     } else {
-      const req = new Request({
-        method: "GET",
-        query: {},
-        headers: { authorization: "Bearer " + token },
-      });
-      const resp = new Response();
-      try {
-        session = (await oauth2Server.authenticate(
-          req,
-          resp,
-        )) as unknown as SocketSession;
-      } catch (e) {
-        // The token is fine as far as anyone knows: the SDK tries again
-        if ((e as { code?: number }).code === 503) {
-          return next(serverSocketError(String(e)));
-        }
-        return next(new Error(String(e)));
-      }
+      const found = await appLogin(stores.sessions, token, idleMs);
+      // The token is fine as far as anyone knows: the SDK tries again
+      if (!found.success) return next(serverSocketError("Internal error"));
+      if (found.value == null) return next(new Error(appTokenInvalidMessage));
+      session = found.value;
     }
 
     // A tool's: its login still reaches an app the user manages
