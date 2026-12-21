@@ -7,20 +7,23 @@ import {
 
 export const listSessions = createRestHandler(
   {},
-  async ({ userId, stores, res }) => {
+  async ({ userId, stores, req, res }) => {
     const sessions = sendResult(res, await stores.sessions.of(userId));
     if (sessions === null) return;
 
-    // Apps' logins; tools' are Connected tools (`GET /tools/grants`)
+    // Apps' logins and the dashboard's (`appId` ""); tools' are Connected
+    // tools (`GET /tools/grants`)
     const sessionInfos = await Promise.all(
       sessions
-        .filter((s) => s.clientId == null && s.appId !== "")
+        .filter((s) => s.clientId == null)
         .map(async (session) => {
           const {
             accessTokenHash: _accessTokenHash,
             refreshTokenHash: _refreshTokenHash,
-            ...safe
+            ...rest
           } = session;
+          const safe = { ...rest, current: session.id === req.sessionId };
+          if (session.appId === "") return safe;
 
           const appResult = await stores.apps.getById(session.appId);
           const app = appResult.success ? appResult.value : null;
@@ -48,9 +51,8 @@ export const deleteSessions = createRestHandler(
       "Session does not exist",
     );
     if (session === null) return;
-    // A tool's login ends under Connected tools (`DELETE /tools/grants/:id`),
-    // a dashboard's by logging out
-    if (session.clientId != null || session.appId === "") {
+    // A tool's login ends under Connected tools (`DELETE /tools/grants/:id`)
+    if (session.clientId != null) {
       res.status(404).send({ message: "Session does not exist" });
       return;
     }

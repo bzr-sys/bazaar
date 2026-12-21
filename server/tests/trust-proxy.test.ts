@@ -10,7 +10,7 @@ import { migrateBazaar } from "../db/lifecycle/migrate.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { envType } from "../utils/names.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type { EnvType } from "../utils/names.ts";
 import type http from "http";
@@ -30,8 +30,7 @@ for (const { factory, name } of getDbCases()) {
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
         frontendDir: "./",
         getDataLocation: async () => undefined,
       } as unknown as ServerConfig;

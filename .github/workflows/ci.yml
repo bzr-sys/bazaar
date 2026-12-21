@@ -54,12 +54,10 @@ jobs:
       - name: Boot the server with plain Node
         run: |
           D=$(mktemp -d)
-          openssl genrsa -out $D/jwt.pem 2048
-          openssl rsa -in $D/jwt.pem -pubout -out $D/jwt.pub
           boot() {
             (cd $1 && PORT=3399 SQLITE_PATH=$D/$1/ BLOB_STORE_PATH=$D/$1/blob AUDIT_BLOB_STORE_PATH=$D/$1/audit \
               EMAIL_PROVIDER=mock \
-              JWT_PRIVATE_KEY="$(cat $D/jwt.pem)" JWT_PUBLIC_KEY="$(cat $D/jwt.pub)" \
+              FILE_URL_SECRET="$(openssl rand -hex 32)" \
               exec node app.ts > $D/$1/boot.log 2>&1) &
             pid=$!
             for i in $(seq 1 30); do

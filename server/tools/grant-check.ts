@@ -1,7 +1,6 @@
 /**
- * Whether a tool's login still reaches an app's data (its socket, an app
- * token it swapped for, a file URL): in use, with a data scope, reaching the
- * app. Checked on connecting, on a socket's events (routes/api.ts) and on a
+ * Whether a tool's login still reaches an app's data (its socket, a file
+ * URL): in use, with a data scope, reaching the app. Checked on connecting, on a socket's events (routes/api.ts) and on a
  * file URL's GET.
  */
 import type { BazaarStores } from "../bazaar/stores.ts";

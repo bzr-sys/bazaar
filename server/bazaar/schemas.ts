@@ -244,8 +244,6 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     scope: opt("json"),
     userIp: opt("string"),
     created: opt("datetime"),
-    toolGrantId: opt("string"),
-    readOnly: opt("boolean"),
     clientId: opt("string"),
     apps: opt("json"),
     resource: opt("string"),

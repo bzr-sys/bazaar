@@ -174,6 +174,42 @@ for (const t of testCases) {
         expect(rows.map((r) => r.id)).toEqual(["u1"]);
       });
 
+      it("deletes app tokens tools swapped for, then their columns", async () => {
+        const table = collectionNames.sessions;
+        unwrap(
+          await dbs.bazaar.schema.createTable(table, [
+            ...bazaarTableSchemas[table]!,
+            { name: "toolGrantId", type: "string" },
+            { name: "readOnly", type: "boolean" },
+          ]),
+        );
+        for (const row of [
+          { id: "app", appId: "app1", userId: "u1" },
+          {
+            id: "swapped",
+            appId: "app1",
+            userId: "u1",
+            toolGrantId: "g1",
+            readOnly: true,
+          },
+          { id: "tool", appId: "", userId: "u1", clientId: "bzr-cli" },
+        ]) {
+          unwrap(await dbs.bazaar.insert(table, row));
+        }
+
+        unwrap(await migrateBazaar(dbs.bazaar));
+        unwrap(await migrateBazaar(dbs.bazaar));
+
+        const columns = unwrap(await dbs.bazaar.schema.describeTable(table));
+        const names = columns?.map((c) => c.name);
+        expect(names).not.toContain("toolGrantId");
+        expect(names).not.toContain("readOnly");
+        const rows = unwrap(
+          await dbs.bazaar.query<Record<string, unknown>>(table),
+        );
+        expect(rows.map((r) => r.id).sort()).toEqual(["app", "tool"]);
+      });
+
       it("drops app authorizations' scopes: app logins have none", async () => {
         const table = collectionNames.app_authorizations;
         unwrap(

@@ -1,7 +1,7 @@
 /**
- * Tokens of file URLs (`files.getUrl`). Signed with the login key, so they
- * have an audience and no `sub`: nothing that reads a login takes one.
- * Permissions aren't in the token: each request checks them again.
+ * Tokens of file URLs (`files.getUrl`): JWTs signed with `FILE_URL_SECRET`
+ * (HS256), with an audience and no `sub`. Permissions aren't in the token:
+ * each request checks them again.
  */
 import jwt from "jsonwebtoken";
 
@@ -39,23 +39,32 @@ export function fileUrlExpiry(
 export function signFileToken(
   claims: FileUrlClaims,
   expiresIn: number,
-  privateKey: string,
+  secret: string,
 ): string {
   return jwt.sign(
     { ...claims, aud: AUDIENCE, exp: fileUrlExpiry(expiresIn) },
-    privateKey,
-    { algorithm: "RS256", noTimestamp: true },
+    secret,
+    { algorithm: "HS256", noTimestamp: true },
   );
 }
 
-/** The claims of a verified JWT, or null when it isn't a file URL's token */
-export function fileClaims(payload: jwt.JwtPayload): FileUrlClaims | null {
-  const { aud, user, app, owner, file, grant } = payload as Record<
-    string,
-    unknown
-  >;
+/** The claims of a file URL's token signed with `secret`, or null */
+export function verifyFileToken(
+  token: string,
+  secret: string,
+): FileUrlClaims | null {
+  let payload: string | jwt.JwtPayload;
+  try {
+    payload = jwt.verify(token, secret, {
+      algorithms: ["HS256"],
+      audience: AUDIENCE,
+    });
+  } catch {
+    return null;
+  }
+  if (typeof payload === "string") return null;
+  const { user, app, owner, file, grant } = payload as Record<string, unknown>;
   if (
-    aud !== AUDIENCE ||
     typeof user !== "string" ||
     typeof app !== "string" ||
     typeof owner !== "string" ||

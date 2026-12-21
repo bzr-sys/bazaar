@@ -20,15 +20,17 @@ import type { Result } from "../types/result.ts";
 
 const debugEmail = debug(debugPrefix + "email");
 
-/** A new dashboard login of `userId`: its token */
+/** A new dashboard login of `userId`, from `userIp`: its token */
 export function dashboardToken(
   config: ServerConfig,
   userId: string,
+  userIp?: string,
 ): Promise<Result<string, { message: string }>> {
   return startDashboardLogin(
     config.stores.sessions,
     userId,
     sessionIdleMs(config.env === envType.prod),
+    userIp,
   );
 }
 

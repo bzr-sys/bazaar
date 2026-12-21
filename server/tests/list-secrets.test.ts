@@ -92,8 +92,13 @@ for (const { factory, name } of getDbCases()) {
           );
 
         expect(res.status).toBe(200);
-        expect(res.body).toHaveLength(1);
-        expect(res.body[0]).toMatchObject({
+        // The app's login, and this dashboard login
+        expect(res.body).toHaveLength(2);
+        const [app, dashboard] = [...res.body].sort((a, b) =>
+          b.appId.localeCompare(a.appId),
+        );
+        expect(dashboard).toMatchObject({ appId: "", current: true });
+        expect(app).toMatchObject({
           id: "sess-1",
           appId,
           userId,
@@ -101,8 +106,10 @@ for (const { factory, name } of getDbCases()) {
           userIp: "203.0.113.8",
           appUrl: "http://localhost:8080",
         });
-        expect(res.body[0].accessTokenHash).toBeUndefined();
-        expect(res.body[0].refreshTokenHash).toBeUndefined();
+        for (const login of res.body) {
+          expect(login.accessTokenHash).toBeUndefined();
+          expect(login.refreshTokenHash).toBeUndefined();
+        }
         const body = JSON.stringify(res.body);
         expect(body).not.toContain(hashSecret("session-access-token"));
         expect(body).not.toContain(hashSecret("session-refresh-token"));

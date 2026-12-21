@@ -61,27 +61,15 @@ const port = process.env.PORT ?? 3377;
 // Unset: no /metrics. Deployments set it; Prometheus scrapes it internally.
 const metricsPort = process.env.METRICS_PORT;
 
-// PEM keys may arrive with escaped newlines (single-line .env files, CI secrets).
-// Some deploy tools' env file escaping doubles the backslash, so accept "\n" and "\\n".
-const jwtPublicKey = process.env.JWT_PUBLIC_KEY?.replace(/\\+n/g, "\n");
-const jwtPrivateKey = process.env.JWT_PRIVATE_KEY?.replace(/\\+n/g, "\n");
-if (
-  jwtPublicKey == null ||
-  jwtPublicKey === "" ||
-  jwtPrivateKey == null ||
-  jwtPrivateKey === ""
-) {
-  startupLogger.fatal(
-    "Please specify JWT_PUBLIC_KEY & JWT_PRIVATE_KEY environment variables",
-  );
+// Signs file URLs; every server of a deployment has the same
+const fileUrlSecret = process.env.FILE_URL_SECRET ?? "";
+if (fileUrlSecret.length < 32) {
+  startupLogger.fatal("Please set FILE_URL_SECRET, 32 or more characters");
   process.exit(1);
 }
 
 if (isProductionMode(process.env)) {
-  const published = devSecretSettings(process.env, {
-    jwtPublicKey,
-    jwtPrivateKey,
-  });
+  const published = devSecretSettings(process.env, { fileUrlSecret });
   if (published.length > 0) {
     startupLogger.fatal(
       `${published.join(", ")}: value published in the repo, refused in production mode. Set your own`,
@@ -278,8 +266,7 @@ void (async () => {
       process.env.SUPPORT_EMAIL != null && process.env.SUPPORT_EMAIL !== ""
         ? process.env.SUPPORT_EMAIL
         : undefined,
-    jwtPublicKey: jwtPublicKey,
-    jwtPrivateKey: jwtPrivateKey,
+    fileUrlSecret,
     frontendDir: args.f,
     // Empty when the image was built without it
     version:

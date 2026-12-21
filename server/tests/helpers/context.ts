@@ -23,7 +23,7 @@ import type { TableDB } from "../../db/table/types.ts";
 import { mockWatchdog } from "../../utils/watchdog.ts";
 import { envType } from "../../utils/names.ts";
 import { mockEmail } from "../../email/mock.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./test-keys.ts";
+import { fileUrlSecret } from "./test-keys.ts";
 import { bazaarDb, type BazaarTestDb } from "./bazaar-db.ts";
 import type { ServerConfig } from "../../types/config.ts";
 import type { DBFactory } from "../../db/factory/types.ts";
@@ -123,8 +123,7 @@ export function createTestContext(opts: TestContextOptions) {
       appData,
       watchdog: mockWatchdog(),
       email: mockEmail,
-      jwtPublicKey,
-      jwtPrivateKey,
+      fileUrlSecret,
     } as unknown as ServerConfig;
 
     ctx = { dbs, stores, appData, db, serverConfig };

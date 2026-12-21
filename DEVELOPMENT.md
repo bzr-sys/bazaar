@@ -13,7 +13,7 @@ pnpm --filter @bzr/bazaar-frontend run build
 cd server && node app.ts
 ```
 
-`server/.env` (gitignored): `NODE_ENV=development`, `EMAIL_PROVIDER=mock` and the dev `JWT_PUBLIC_KEY`/`JWT_PRIVATE_KEY` copied from `.env.local` (production refuses them). Not all of `.env.local`: it is the cloud's. Log in at `http://localhost:3377` with any email (dev login). Settings: `server/app.ts` (`SQLITE_PATH`, `BAZAAR_DB_TYPE`/`APP_DB_TYPE` = `postgres` with `POSTGRES_*`, `S3_*`, `WORKOS_*`, `EMAIL_PROVIDER`, `EMAIL_FROM`/`USER_EMAIL_FROM`, `DASHBOARD_URL`, `SUPPORT_EMAIL`; ARCHITECTURE → Deployment settings).
+`server/.env` (gitignored): `NODE_ENV=development`, `EMAIL_PROVIDER=mock` and the dev `FILE_URL_SECRET` copied from `.env.local` (production refuses it). Not all of `.env.local`: it is the cloud's. Log in at `http://localhost:3377` with any email (dev login). Settings: `server/app.ts` (`SQLITE_PATH`, `BAZAAR_DB_TYPE`/`APP_DB_TYPE` = `postgres` with `POSTGRES_*`, `S3_*`, `WORKOS_*`, `EMAIL_PROVIDER`, `EMAIL_FROM`/`USER_EMAIL_FROM`, `DASHBOARD_URL`, `SUPPORT_EMAIL`; ARCHITECTURE → Deployment settings).
 
 ## Docker Image
 
@@ -75,7 +75,6 @@ curl http://localhost:3377/health
 
 - Target port 3377. `trust proxy` = 1 in production only (one hop; in dev it would trust spoofed headers).
 - `/health` and `/version` report `APP_VERSION` (Docker build arg), `VERSION_PLACEHOLDER` when unset.
-- JWT PEM keys are one line with literal `\n`; some env writers double the backslash, `app.ts` normalizes it. They sign file URLs (logins are sessions, no JWT). Symptom: every file URL fails with "secretOrPrivateKey must be an asymmetric key".
 - pino-http logs all headers, the full URL and `req.query`: secrets in headers or queries (file URLs) need `redact.paths` in `logger.ts`, and the proxy must keep the raw query out of its own logs.
 - `connect-history-api-fallback` runs before the API and answers any `GET` accepting `*/*` with `index.html` (200), so a removed route doesn't 404. `/api/` and `/sdk-api/` are excluded; answer other paths that must not exist explicitly.
 - Metrics labels: `req.route` is unset for requests refused before routing, and `req.baseUrl` holds a mount's param values, not the template.

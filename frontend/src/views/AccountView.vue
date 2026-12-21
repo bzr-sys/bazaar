@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import BaseCard from "@/components/BaseCard.vue";
 import ConnectedTools from "@/components/ConnectedTools.vue";
+import TrashIconSVG from "@/components/TrashIconSVG.vue";
 import AppNotifications from "@/components/AppNotifications.vue";
 import ProfileLink from "@/components/ProfileLink.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import { useStateStore } from "@/stores/state";
-import { logoutUtil } from "@/utils";
+import { formatDate, logoutUtil } from "@/utils";
 import { extensions } from "@/extensions";
 import { getHttpErrorMessage, http } from "@/http";
-import { AlertType } from "@/types";
+import { AlertType, type Session } from "@/types";
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 
@@ -31,6 +32,31 @@ async function saveName() {
   } else {
     store.addAlert("Name saved", AlertType.SUCCESS);
   }
+}
+
+/** Dashboard logins, this device's first */
+const logins = ref<Session[]>([]);
+
+async function loadLogins() {
+  try {
+    const all: Session[] = (await http.get("/sessions")).data;
+    logins.value = all
+      .filter((s) => s.appId === "")
+      .sort((a, b) => Number(b.current === true) - Number(a.current === true));
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+}
+void loadLogins();
+
+/** Ends another device's login */
+async function logOutDevice(id: string) {
+  try {
+    await http.delete(`/sessions/${id}`);
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+  await loadLogins();
 }
 
 const loggingOut = ref(false);
@@ -130,6 +156,31 @@ async function logoutEverywhere() {
       <ConnectedTools />
 
       <BaseCard title="Logins" heading-level="h2">
+        <ul v-if="logins.length > 0" class="rows mb-3">
+          <li
+            v-for="l of logins"
+            :key="l.id"
+            class="flex items-center justify-between gap-3 py-2.5"
+          >
+            <div class="min-w-0">
+              <div class="text-sm">
+                Signed in {{ formatDate(l.created, true) }}
+                <span v-if="l.current" class="badge badge-sm ml-1"
+                  >This device</span
+                >
+              </div>
+              <div class="font-mono text-xs opacity-50">{{ l.userIp }}</div>
+            </div>
+            <button
+              v-if="!l.current"
+              class="btn btn-ghost btn-xs btn-square opacity-60 hover:text-error hover:opacity-100"
+              @click="logOutDevice(l.id)"
+            >
+              <span class="sr-only">Log out this device</span>
+              <TrashIconSVG size="14" />
+            </button>
+          </li>
+        </ul>
         <div class="flex flex-wrap items-center justify-between gap-3">
           <p class="text-sm opacity-80">
             Log out on every device, this one included, and end every connected

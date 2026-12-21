@@ -3,7 +3,12 @@ import type http from "http";
 import jwt from "jsonwebtoken";
 
 import { server } from "../server.ts";
-import { loggedOutMessage } from "../middleware/auth.ts";
+import {
+  appTokenInvalidMessage,
+  loggedOutMessage,
+} from "../middleware/auth.ts";
+import { io } from "socket.io-client";
+import type { AddressInfo } from "net";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
 import type { ServerConfig } from "../types/config.ts";
@@ -141,12 +146,50 @@ for (const { factory, name } of getDbCases()) {
         expect((await me(phone)).status).toBe(200);
       });
 
+      it("lists the dashboard's logins, this one marked, and ends another one", async () => {
+        const laptop = await login("devices@example.com");
+        const phone = await login("devices@example.com");
+        const other = await login("devicesother@example.com");
+        const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+        const list = async (token: string) =>
+          (await request(httpServer).get("/api/v1/sessions").set(as(token)))
+            .body as {
+            id: string;
+            appId: string;
+            current: boolean;
+            userIp?: string;
+          }[];
+        const mine = await list(phone);
+        expect(mine.map((s) => [s.appId, s.current]).sort()).toEqual([
+          ["", false],
+          ["", true],
+        ]);
+        expect(mine.every((s) => (s.userIp ?? "") !== "")).toBe(true);
+        const here = mine.find((s) => s.current)!.id;
+        const there = mine.find((s) => !s.current)!.id;
+
+        const end = (id: string, token: string) =>
+          request(httpServer).delete(`/api/v1/sessions/${id}`).set(as(token));
+        const theirs = await end(there, other);
+        expect(theirs.status).toBe(400);
+        expect(theirs.body).toEqual({ message: "You do not own this session" });
+        expect((await me(laptop)).status).toBe(200);
+
+        expect((await end(there, phone)).status).toBe(200);
+        const res = await me(laptop);
+        expect(res.status).toBe(401);
+        expect(res.body).toEqual({ message: loggedOutMessage });
+        expect((await me(phone)).status).toBe(200);
+        expect((await list(phone)).map((s) => s.id)).toEqual([here]);
+      });
+
       it("takes no JWT: dashboard logins from before log in again", async () => {
         const token = await login("oldtoken@example.com");
         const sub = (await me(token)).body.id as string;
-        const old = jwt.sign({ sub }, ctx().serverConfig.jwtPrivateKey, {
+        // Signed with what this server signs anything with
+        const old = jwt.sign({ sub }, ctx().serverConfig.fileUrlSecret, {
           expiresIn: "30d",
-          algorithm: "RS256",
+          algorithm: "HS256",
         });
         const res = await me(old);
         expect(res.status).toBe(401);
@@ -167,6 +210,34 @@ for (const { factory, name } of getDbCases()) {
         const res = await me("an-app-token");
         expect(res.status).toBe(401);
         expect(res.body).toEqual({ message: loggedOutMessage });
+      });
+
+      it("is no app token: SDK REST and the socket refuse it", async () => {
+        const token = await login("asapp@example.com");
+        const sdk = await request(httpServer)
+          .get("/sdk-api/v1/files/f1")
+          .set("Authorization", `Bearer ${token}`);
+        expect(sdk.status).toBe(401);
+        expect(sdk.body).toEqual({
+          message: "Invalid or expired OAuth2 token",
+        });
+
+        await new Promise<void>((r) => httpServer.listen(0, r));
+        onTestFinished(
+          () => new Promise<void>((r) => httpServer.close(() => r())),
+        );
+        const { port } = httpServer.address() as AddressInfo;
+        const s = io(`http://localhost:${port}`, {
+          auth: { token },
+          transports: ["websocket"],
+          reconnection: false,
+        });
+        const refused = await new Promise<string>((resolve) => {
+          s.once("connect", () => resolve("connected"));
+          s.once("connect_error", (e) => resolve(e.message));
+        });
+        s.close();
+        expect(refused).toBe(appTokenInvalidMessage);
       });
     });
   });

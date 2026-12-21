@@ -6,10 +6,7 @@
  * REST routes that name one of its scopes (`authenticate(config, { tool })`),
  * and only the apps the login includes; every other route refuses it. With a
  * data scope it connects to the socket for one app (`auth.appId`) and reaches
- * only the events in `toolEvents`. Swapping it for a short app token
- * (`POST /tools/apps/:appId/token`) is deprecated; such a token also reaches
- * the SDK REST file routes (download with `data:read`, upload and replace
- * with `data:write`). Only token hashes are stored.
+ * only the events in `toolEvents`. Only token hashes are stored.
  */
 import { createHash, randomBytes } from "node:crypto";
 import {
@@ -157,8 +154,6 @@ export function parseScopes(scope: unknown): ToolScope[] | undefined {
 }
 
 export const CODE_TTL_MS = 60_000;
-/** An app token a tool swapped its token for: short, never extended */
-export const APP_TOKEN_TTL_MS = 10 * 60_000;
 
 const prefixes = { code: "bzr_ac_", access: "bzr_at_" };
 

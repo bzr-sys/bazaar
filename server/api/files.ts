@@ -141,7 +141,7 @@ export const filesGetUrl = createHandler<FilesGetUrlPayload>(
         ...(socket.toolGrantId != null && { grant: socket.toolGrantId }),
       },
       expiresIn,
-      config.jwtPrivateKey,
+      config.fileUrlSecret,
     );
     const query = new URLSearchParams({ ownerId, token });
     callback({

@@ -19,8 +19,6 @@ export type SessionGrant = Pick<
   | "appId"
   | "scope"
   | "accessTokenExpiresAt"
-  | "toolGrantId"
-  | "readOnly"
   | "clientId"
   | "apps"
   | "lastUsedAt"

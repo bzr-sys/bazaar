@@ -1,9 +1,9 @@
 /**
- * The socket events an app token a tool swapped for (`data:read`,
- * `data:write`) may call: an app's data, its sharing and groups. `read`
- * events take either scope, `write` ones `data:write`. Not listed (email,
- * notifications, push, the market, the user's contacts): refused. Files'
- * contents go over SDK REST, by the same scopes (middleware/sdk-auth.ts).
+ * The socket events a tool's socket (`data:read`, `data:write`) may call:
+ * an app's data, its sharing and groups. `read` events take either scope,
+ * `write` ones `data:write`. Not listed (email, notifications, push, the
+ * market, the user's contacts): refused. Files' contents through file URLs
+ * (`files.getUrl`).
  * Every event the server has is in `toolEvents` or `notForTools`
  * (tests/tool-spec), so a new one is decided, not let through.
  */

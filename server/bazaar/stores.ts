@@ -436,15 +436,13 @@ const defs = {
         if (!session.success || session.value == null) return session;
         const { id, userId, appId, scope, accessTokenExpiresAt } =
           session.value;
-        const { toolGrantId, readOnly, clientId, apps, lastUsedAt } =
-          session.value;
+        const { clientId, apps, lastUsedAt } = session.value;
         return ok({
           id,
           userId,
           appId,
           scope,
           accessTokenExpiresAt,
-          ...(toolGrantId != null && { toolGrantId, readOnly }),
           ...(clientId != null && { clientId, apps, lastUsedAt }),
         });
       },

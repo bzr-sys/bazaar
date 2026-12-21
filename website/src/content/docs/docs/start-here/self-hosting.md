@@ -28,9 +28,8 @@ The image runs the server on port 3377 and serves the dashboard from the same ad
 The server reads `.env` from its working directory (`/app` in the image). Create one:
 
 ```bash
-# Sign-in tokens: your own RSA key pair, one line each with literal \n
-JWT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
-JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----\n"
+# Signs file URLs: your own random secret, 32+ characters
+FILE_URL_SECRET=...
 
 # Login
 WORKOS_API_KEY=...
@@ -61,16 +60,13 @@ node -e 'const e=require("crypto").createECDH("prime256v1");e.generateKeys();con
 
 Keep the pair: with a new one, devices subscribe again before they get pushes.
 
-Make the key pair with OpenSSL and turn each file into one line:
+Make the file URL secret with OpenSSL. Changing it ends the file URLs handed out so far:
 
 ```bash
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
-openssl pkey -in private.pem -pubout -out public.pem
-awk '{printf "%s\\n", $0}' private.pem
-awk '{printf "%s\\n", $0}' public.pem
+openssl rand -hex 32
 ```
 
-The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example keys and passwords published in the repo.
+The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example secrets and passwords published in the repo.
 
 ## Run
 

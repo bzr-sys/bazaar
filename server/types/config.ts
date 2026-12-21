@@ -109,8 +109,8 @@ export interface ServerConfig {
   email: EmailHandler;
   /** Sends Web Push to users' devices. No push without it */
   push?: PushSender;
-  jwtPublicKey: string;
-  jwtPrivateKey: string;
+  /** Signs file URLs (utils/file-url.ts): 32+ characters, the same on every server */
+  fileUrlSecret: string;
   frontendDir: string;
   version: string;
   workos?: WorkOSConfig;

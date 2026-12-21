@@ -10,7 +10,7 @@ import { envType } from "../utils/names.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { httpLogger } from "../logger.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import type { ServerConfig } from "../types/config.ts";
 
 const factory = getMockDbFactory();
@@ -28,8 +28,7 @@ function app(extensions?: ServerConfig["extensions"]) {
     appData: dbs.appData,
     watchdog: mockWatchdog(),
     email: mockEmail,
-    jwtPublicKey,
-    jwtPrivateKey,
+    fileUrlSecret,
     frontendDir,
     extensions,
   } as unknown as ServerConfig);
