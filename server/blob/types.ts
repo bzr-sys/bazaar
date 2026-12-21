@@ -23,6 +23,8 @@ export interface BlobStream {
   start: number;
   /** Last byte sent, inclusive. Below `start` when nothing is sent. */
   end: number;
+  /** Quoted, of the whole blob; changes when it's replaced */
+  etag: string;
 }
 
 /**

@@ -162,6 +162,7 @@ export function getS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
           size: total != null ? Number(total) : length,
           start,
           end: start + length - 1,
+          etag: resp.ETag ?? "",
         };
       } catch (e: unknown) {
         if ((e as { name?: string }).name === "NoSuchKey") return null;
@@ -180,6 +181,7 @@ export function getS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
             size: head.ContentLength ?? 0,
             start,
             end: start - 1,
+            etag: head.ETag ?? "",
           };
         }
         throw e;

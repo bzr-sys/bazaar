@@ -96,14 +96,15 @@ export function getFsBlobStore(basePath: string): BlobStore {
     async getStream(key, range) {
       const filePath = resolve(key);
       if (!fs.existsSync(filePath)) return null;
-      const size = fs.statSync(filePath).size;
+      const { size, mtimeMs } = fs.statSync(filePath);
+      const etag = `"${size.toString(36)}-${Math.floor(mtimeMs * 1000).toString(36)}"`;
       const start = range?.start ?? 0;
       const end = Math.min(range?.end ?? size - 1, size - 1);
       const body =
         start > end
           ? Readable.from([])
           : fs.createReadStream(filePath, { start, end });
-      return { body, contentType: contentTypeOf(key), size, start, end };
+      return { body, contentType: contentTypeOf(key), size, start, end, etag };
     },
 
     async delete(key: string): Promise<void> {

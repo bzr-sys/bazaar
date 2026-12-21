@@ -107,6 +107,23 @@ for (const c of cases) {
       expect(await text(s!.body)).toBe("");
     });
 
+    it("the etag is of the whole blob and changes on replace", async () => {
+      const whole = await store.getStream(`${p}db1/a`);
+      const part = await store.getStream(`${p}db1/a`, { start: 2, end: 4 });
+      whole!.body.destroy();
+      part!.body.destroy();
+      expect(whole!.etag).toMatch(/^".+"$/);
+      expect(part!.etag).toBe(whole!.etag);
+      await store.put(`${p}db10/c`, Buffer.from("c1"), "text/plain");
+      const before = await store.getStream(`${p}db10/c`);
+      before!.body.destroy();
+      await new Promise((r) => setTimeout(r, 5));
+      await store.put(`${p}db10/c`, Buffer.from("c2"), "text/plain");
+      const after = await store.getStream(`${p}db10/c`);
+      after!.body.destroy();
+      expect(after!.etag).not.toBe(before!.etag);
+    });
+
     it("missing key streams null", async () => {
       expect(await store.getStream(`${p}nope`)).toBeNull();
       expect(await store.getStream(`${p}nope`, { start: 5 })).toBeNull();
