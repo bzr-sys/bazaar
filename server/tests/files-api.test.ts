@@ -321,6 +321,53 @@ for (const t of testCases) {
         expect((meta as { data: unknown }).data).toBeNull();
       });
 
+      it("deletes the row before the blob", async () => {
+        await insertFile({
+          id: "del-2",
+          filename: "order.txt",
+          contentType: "text/plain",
+          data: Buffer.from("x"),
+        });
+        const dbName = getDbName(userIdOwner, appId);
+        const { stores } = unwrap(await ctx().appData.open(dbName));
+        let rowAtBlobDelete: unknown = "not called";
+        vi.spyOn(blobStore, "delete").mockImplementationOnce(async () => {
+          rowAtBlobDelete = await stores.files.getById("del-2");
+        });
+
+        const result = await callApi(
+          filesDelete(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-2" },
+        );
+
+        expect(result).toMatchObject({ message: "Deleted" });
+        expect(rowAtBlobDelete).toEqual({ success: true, value: null });
+      });
+
+      it("a blob that can't be deleted leaves the file deleted", async () => {
+        await insertFile({
+          id: "del-3",
+          filename: "stuck.txt",
+          contentType: "text/plain",
+          data: Buffer.from("x"),
+        });
+        vi.spyOn(blobStore, "delete").mockRejectedValueOnce(
+          new Error("storage down"),
+        );
+
+        const result = await callApi(
+          filesDelete(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-3" },
+        );
+
+        expect(result).toMatchObject({ message: "Deleted" });
+        const meta = await callApi(
+          filesGetMetadata(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-3" },
+        );
+        expect((meta as { data: unknown }).data).toBeNull();
+      });
+
       it("returns error for non-existent file", async () => {
         const result = await callApi(
           filesDelete(ctx().serverConfig).bind(socketOwner),

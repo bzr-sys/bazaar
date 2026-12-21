@@ -31,6 +31,7 @@ import { createBytesServed } from "./utils/bytes-served.ts";
 import { createApiUsage } from "./utils/api-usage.ts";
 import { migrateBazaar, migrateAuditDb } from "./db/lifecycle/migrate.ts";
 import { blobStoresFromEnv } from "./blob/from-env.ts";
+import { scheduleFileSweep } from "./blob/sweep.ts";
 import { createAuditLogger } from "./audit/logger.ts";
 import { offloadAuditLogs } from "./audit/offload.ts";
 import { cleanupAuditLogs } from "./audit/cleanup.ts";
@@ -228,6 +229,7 @@ void (async () => {
 
   // Blob storage
   const blobStores = blobStoresFromEnv();
+  scheduleFileSweep(appData, blobStores.files);
 
   // Audit logging setup
   const auditLogger = createAuditLogger(auditDb, auditLogConfig);

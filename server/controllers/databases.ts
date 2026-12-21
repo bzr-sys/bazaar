@@ -13,6 +13,7 @@ import { isAdmin } from "../utils/auth-checks.ts";
 import type { TeamRecord } from "../types/db-records.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { safeTry } from "../utils/safe-try.ts";
+import { filesLogger } from "../logger.ts";
 
 /** A DB as the dashboard lists it, null when it can't be opened */
 async function describe(
@@ -92,7 +93,7 @@ export const listDatabases = createRestHandler(
 
 export const deleteDatabase = createRestHandler(
   {},
-  async ({ userId, appData, req, res }) => {
+  async ({ userId, appData, blobStore, req, res }) => {
     const databaseName = req.params.databaseName!;
 
     // Make sure user is owner before deleting
@@ -102,6 +103,14 @@ export const deleteDatabase = createRestHandler(
     }
 
     await appData.drop(databaseName);
+    // After the DB: no upload adds a file. What's left, the sweep deletes
+    const [e] = await safeTry(blobStore.deletePrefix(`${databaseName}/`));
+    if (e) {
+      filesLogger.error(
+        { err: e, dbName: databaseName },
+        "Files of a deleted DB not deleted",
+      );
+    }
 
     res.status(200).send({ name: databaseName });
   },
