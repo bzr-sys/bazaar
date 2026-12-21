@@ -84,6 +84,9 @@ export async function migrateBazaar(
   }
   const hashed = await hashSessionTokens(db);
   if (!hashed.success) return hashed;
+  // Dashboard logins are sessions: logging out everywhere deletes them
+  const versions = await dropColumn(db, collectionNames.users, "tokenVersion");
+  if (!versions.success) return versions;
   // Tools log in with sessions: their grants from before end, and they log in again
   const dropped = await db.schema.dropTable(collectionNames.tool_grants);
   if (!dropped.success) return dropped;
@@ -139,6 +142,22 @@ async function hashSessionTokens(db: TableDB): Promise<Result<void, DbError>> {
     const removed = await db.schema.removeColumn(table, column);
     if (!removed.success) return err(tableError(table, removed.error));
   }
+  return ok(undefined);
+}
+
+/** Drop a column a table no longer has, if it's still there */
+async function dropColumn(
+  db: TableDB,
+  table: string,
+  column: string,
+): Promise<Result<void, DbError>> {
+  const described = await db.schema.describeTable(table);
+  if (!described.success) return described;
+  if (!(described.value ?? []).some((d) => d.name === column)) {
+    return ok(undefined);
+  }
+  const removed = await db.schema.removeColumn(table, column);
+  if (!removed.success) return err(tableError(table, removed.error));
   return ok(undefined);
 }
 

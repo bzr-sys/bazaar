@@ -31,8 +31,6 @@ export interface UserRecord extends UsageFields {
   lastLogin?: string | Date;
   workosUserId?: string;
   authProvider?: string;
-  /** Login JWTs carry it (`ver`); raising it logs out every one issued before */
-  tokenVersion?: number;
 }
 
 /** teams: a team owns an app, can be personal or can have multiple users */
@@ -313,15 +311,15 @@ export interface AppAuthRecord {
   expiresAt?: Date | null;
 }
 
-/** sessions: an app login. Tokens are never stored, only their SHA-256 */
 /**
- * A login: an app's (`appId`), or a tool's (`clientId`: the CLI, MCP
- * clients). Holds the hash of its token, never the token. Ends `idle` after
- * its last use (oauth2/model.ts `touchSession`), or when deleted.
+ * A login: an app's (`appId`), a tool's (`clientId`: the CLI, MCP clients),
+ * or the dashboard's (neither). Holds the hash of its token, never the
+ * token. Ends `idle` after its last use (oauth2/model.ts `touchSession`), or
+ * when deleted.
  */
 export interface SessionRecord {
   id: string;
-  /** The app; "" for a tool's login */
+  /** The app; "" for a tool's or the dashboard's login */
   appId: string;
   userId: string;
   /** Absent while a tool's login waits for its code's exchange */

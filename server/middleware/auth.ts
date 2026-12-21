@@ -21,7 +21,12 @@ import {
   type ToolScope,
 } from "../tools/index.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
-import { appLogin, sessionIdleMs, touchSession } from "../oauth2/model.ts";
+import {
+  appLogin,
+  dashboardLogin,
+  sessionIdleMs,
+  touchSession,
+} from "../oauth2/model.ts";
 import type { SessionStore, ToolGrant } from "../bazaar/types.ts";
 import { ok, type Result } from "../types/result.ts";
 import { envType } from "../utils/names.ts";
@@ -39,9 +44,9 @@ const MAX_VERIFIED = 10_000;
 const verifiers = new Map<string, (token: string) => jwt.JwtPayload>();
 
 /**
- * Verifies JWTs signed with this key. RSA-4096 verification dominates a REST
- * request: a token verified once is trusted until it expires. Logins are
- * revoked by the user's `tokenVersion`, checked in `authenticate`.
+ * Verifies JWTs signed with this key (file URLs, utils/file-url.ts). RSA-4096
+ * verification dominates a request: a token verified once is trusted until
+ * it expires.
  */
 export function jwtVerifier(
   publicKeyPem: string,
@@ -88,13 +93,15 @@ export const appTokenInvalidMessage = "Invalid token: unknown or expired";
 const LAST_USED_MS = 60_000;
 
 export const loggedOutMessage = "Logged out. Log in again.";
+export const noTokenMessage = "No login token: send Authorization: Bearer";
 
+/** A dashboard login's or a tool's token, by the route's options */
 export const authenticate = function (
   config: ServerConfig,
   options: AuthenticateOptions = {},
 ) {
   const stores = config.stores;
-  const verify = jwtVerifier(config.jwtPublicKey);
+  const idleMs = sessionIdleMs(config.env === envType.prod);
   return async function (
     req: ExpressRequest,
     res: ExpressResponse,
@@ -115,41 +122,41 @@ export const authenticate = function (
           return;
         }
         if (parts.length === 2 && parts[0] === "Bearer") {
-          try {
-            const payload = verify(parts[1]!);
-            // Signed with the same key, but no login (utils/file-url.ts)
-            if (typeof payload.sub !== "string") {
-              res.status(401).json({ message: "Not a login token" });
-              return;
-            }
-            const userResult = await stores.users.account(payload.sub);
-            if (!userResult.success || !userResult.value) {
-              res.status(401).json({ message: "User does not exist" });
-              return;
-            }
-            // Logged out everywhere since. No `ver`: issued before versions
-            if ((payload.ver ?? 0) !== (userResult.value.tokenVersion ?? 0)) {
-              res.status(401).json({ message: loggedOutMessage });
-              return;
-            }
-            if (
-              options.allowIncompleteProfile !== true &&
-              !isProfileComplete(userResult.value)
-            ) {
-              res.status(403).json(profileIncompleteBody);
-              return;
-            }
-            req["user"] = payload.sub as string;
-            next();
-            return;
-          } catch (err) {
-            res.status(401).json({ message: "Failed to verify JWT:", err });
+          const found = await dashboardLogin(
+            stores.sessions,
+            parts[1]!,
+            idleMs,
+          );
+          if (!found.success) {
+            res.status(500).json({ message: "Internal error" });
             return;
           }
+          // Unknown, run out, ended, or an app's token
+          const login = found.value;
+          if (login == null) {
+            res.status(401).json({ message: loggedOutMessage });
+            return;
+          }
+          const userResult = await stores.users.account(login.userId);
+          if (!userResult.success || !userResult.value) {
+            res.status(401).json({ message: "User does not exist" });
+            return;
+          }
+          if (
+            options.allowIncompleteProfile !== true &&
+            !isProfileComplete(userResult.value)
+          ) {
+            res.status(403).json(profileIncompleteBody);
+            return;
+          }
+          req["user"] = login.userId;
+          req["sessionId"] = login.id;
+          next();
+          return;
         }
       }
     }
-    return res.status(401).json({ message: "Cannot find JWT in header" });
+    return res.status(401).json({ message: noTokenMessage });
   };
 };
 

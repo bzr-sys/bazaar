@@ -4,7 +4,7 @@ import path from "node:path";
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { localStores } from "../bazaar/stores.ts";
@@ -31,17 +31,17 @@ for (const { factory, name } of getDbCases()) {
     const free = "a1b2c3d4-0000-4000-8000-000000000002";
     const org = "a1b2c3d4-0000-4000-8000-0000000000aa";
 
-    const token = (userId: string) =>
-      genAuthToken(userId, ctx().serverConfig.jwtPrivateKey);
-    const put = (userId: string, url: string, body: object) =>
+    const token = async (userId: string) =>
+      await loginToken(ctx().serverConfig.stores, userId);
+    const put = async (userId: string, url: string, body: object) =>
       request(app)
         .put(`/api/v1${url}`)
-        .set("Authorization", `Bearer ${token(userId)}`)
+        .set("Authorization", `Bearer ${await token(userId)}`)
         .send(body);
-    const putIcon = (userId: string, appId: string, data: Buffer) =>
+    const putIcon = async (userId: string, appId: string, data: Buffer) =>
       request(app)
         .put(`/api/v1/apps/${appId}/listing/icon`)
-        .set("Authorization", `Bearer ${token(userId)}`)
+        .set("Authorization", `Bearer ${await token(userId)}`)
         .attach("icon", data, "icon.png");
     const profile = (handle: string) =>
       request(app).get(`/api/v1/profiles/handle/${handle}`);
@@ -180,7 +180,7 @@ for (const { factory, name } of getDbCases()) {
 
       const removed = await request(app)
         .delete("/api/v1/apps/paid-app/listing/icon")
-        .set("Authorization", `Bearer ${token(payer)}`);
+        .set("Authorization", `Bearer ${await token(payer)}`);
       expect(removed.status).toBe(200);
       expect(removed.body.listing).toEqual({ listed: false });
       expect(
@@ -206,7 +206,7 @@ for (const { factory, name } of getDbCases()) {
 
         await request(app)
           .delete("/api/v1/apps/paid-app/listing/icon")
-          .set("Authorization", `Bearer ${token(payer)}`);
+          .set("Authorization", `Bearer ${await token(payer)}`);
         expect(fs.existsSync(path.join(publicDir, key))).toBe(false);
       } finally {
         fs.rmSync(publicDir, { recursive: true, force: true });

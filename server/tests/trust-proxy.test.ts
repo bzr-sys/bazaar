@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -40,12 +40,13 @@ for (const { factory, name } of getDbCases()) {
 
     async function authorize(
       httpServer: http.Server,
+      stores: ServerConfig["stores"],
       userId: string,
       appId: string,
     ) {
       return request(httpServer)
         .post("/api/v1/oauth2/authorize")
-        .set("Authorization", `Bearer ${genAuthToken(userId, jwtPrivateKey)}`)
+        .set("Authorization", `Bearer ${await loginToken(stores, userId)}`)
         .set("X-Forwarded-For", clientIp)
         .send({
           client_id: appId,
@@ -89,7 +90,7 @@ for (const { factory, name } of getDbCases()) {
           }),
         );
 
-        const res = await authorize(httpServer, userId, appId);
+        const res = await authorize(httpServer, dbs.stores, userId, appId);
         expect(res.status).toBe(200);
         expect(res.body.error).toBeUndefined();
 

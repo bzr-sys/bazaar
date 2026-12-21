@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -16,13 +16,13 @@ for (const { factory, name } of getDbCases()) {
     const userId = "nr-user";
     let httpServer: http.Server;
 
-    const jwt = () =>
-      `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+    const jwt = async () =>
+      `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
     const list = async () =>
       (
         await request(httpServer)
           .get("/api/v1/notifications")
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .expect(200)
       ).body.map((n: { id: string }) => n.id);
 
@@ -61,7 +61,7 @@ for (const { factory, name } of getDbCases()) {
 
       await request(httpServer)
         .put("/api/v1/notifications/n1")
-        .set("Authorization", jwt())
+        .set("Authorization", await jwt())
         .expect(204);
 
       expect(await list()).toEqual(["n2"]);
@@ -87,7 +87,7 @@ for (const { factory, name } of getDbCases()) {
 
       await request(httpServer)
         .put("/api/v1/notifications")
-        .set("Authorization", jwt())
+        .set("Authorization", await jwt())
         .send({ appId: "chat", until: "2026-01-01T10:00:00.123Z" })
         .expect(204);
 
@@ -97,7 +97,7 @@ for (const { factory, name } of getDbCases()) {
 
       await request(httpServer)
         .put("/api/v1/notifications")
-        .set("Authorization", jwt())
+        .set("Authorization", await jwt())
         .send({ appId: "chat" })
         .expect(400);
     });

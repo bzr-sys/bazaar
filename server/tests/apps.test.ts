@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -112,7 +112,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return all apps belonging to the logged in user", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
           );
           expect(res.status).toBe(200);
           expect(res.body.length).toBe(1);
@@ -141,7 +141,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 400 if `app name` is invalid", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             {
               name: invalidAppName,
               url: "http://new-app.com",
@@ -155,7 +155,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 400 if `redirect URIs` is invalid", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             {
               name: "New App Name",
               url: "http://new-app.com",
@@ -169,7 +169,7 @@ for (const { factory, name } of getDbCases()) {
         it.each(notHttpUrls)("refuses %j as url", async (url) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             { name: "Evil", url, redirectUris: ["https://new-app.com"] },
           );
 
@@ -180,7 +180,7 @@ for (const { factory, name } of getDbCases()) {
         it.each(notHttpUrls)("refuses %j as redirect URI", async (uri) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             { name: "Evil", url: "http://new-app.com", redirectUris: [uri] },
           );
 
@@ -195,7 +195,7 @@ for (const { factory, name } of getDbCases()) {
         ])("refuses %j as redirect URI: codes over TLS only", async (uri) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             { name: "Plain", url: "http://new-app.com", redirectUris: [uri] },
           );
 
@@ -214,7 +214,7 @@ for (const { factory, name } of getDbCases()) {
         ])("accepts %j", async (url) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             { name: "Fine", url, redirectUris: [url] },
           );
 
@@ -229,7 +229,7 @@ for (const { factory, name } of getDbCases()) {
             redirectUris: ["https://new-app.com"],
           };
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             body,
           );
 
@@ -257,7 +257,7 @@ for (const { factory, name } of getDbCases()) {
             redirectUris: ["https://new-app.com"],
           };
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             body,
           );
 
@@ -293,7 +293,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 404 if the app does not exist", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             nonExistentAppId,
           );
           expect(res.status).toBe(404);
@@ -302,7 +302,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return limited info if the app does not belong to the logged in user", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             notMe.appId,
           );
 
@@ -317,7 +317,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return the requested app", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
           );
 
@@ -353,7 +353,7 @@ for (const { factory, name } of getDbCases()) {
         it.each(notHttpUrls)("refuses %j as url", async (url) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
             { name: "Evil", url, redirectUris: me.redirectUris },
           );
@@ -365,7 +365,7 @@ for (const { factory, name } of getDbCases()) {
         it.each(notHttpUrls)("refuses %j as redirect URI", async (uri) => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
             { name: "Evil", url: me.appUrl, redirectUris: [uri] },
           );
@@ -377,7 +377,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 404 if the app does not exist", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             nonExistentAppId,
             {
               name: "Some App",
@@ -395,7 +395,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 400 if the app does not belong to the logged in user", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             notMe.appId,
             {
               redirectUris: [
@@ -411,7 +411,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 400 if `redirect URIs` is invalid", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
             {
               redirectUris: invalidRedirectUris,
@@ -432,7 +432,7 @@ for (const { factory, name } of getDbCases()) {
             ],
           };
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
             body,
           );
@@ -458,7 +458,7 @@ for (const { factory, name } of getDbCases()) {
             ],
           };
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
             body,
           );
@@ -490,7 +490,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 404 if the app does not exist", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             nonExistentAppId,
           );
           expect(res.status).toBe(404);
@@ -499,7 +499,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return 400 if the app does not belong to the logged in user", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             notMe.appId,
           );
           expect(res.status).toBe(400);
@@ -508,7 +508,7 @@ for (const { factory, name } of getDbCases()) {
         it("should return the deleted app ID", async () => {
           const { serverConfig } = ctx();
           const res = await exec(
-            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            await loginToken(serverConfig.stores, me.userId),
             me.appId,
           );
 

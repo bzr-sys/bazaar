@@ -72,7 +72,6 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     lastLogin: opt("datetime"),
     workosUserId: opt("string"),
     authProvider: opt("string"),
-    tokenVersion: opt("number"),
   }),
   [n.teams]: columns<TeamRecord>({
     name: req("string"),

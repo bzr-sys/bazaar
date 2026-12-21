@@ -1,4 +1,9 @@
-import { appLogin, touchStepMs } from "../oauth2/model.ts";
+import {
+  appLogin,
+  dashboardLogin,
+  startDashboardLogin,
+  touchStepMs,
+} from "../oauth2/model.ts";
 import { hashSecret } from "../utils/secret-hash.ts";
 
 type Sessions = Parameters<typeof appLogin>[0];
@@ -121,6 +126,12 @@ describe("app logins slide", () => {
     expect(updates).toEqual([]);
   });
 
+  it("a dashboard login is no app token", async () => {
+    const { login: use, updates } = modelOf(login(60_000, { appId: "" }));
+    expect(await use()).toBeNull();
+    expect(updates).toEqual([]);
+  });
+
   it("is looked up by the token's hash", async () => {
     const asked: unknown[] = [];
     const found = await appLogin(
@@ -135,5 +146,70 @@ describe("app logins slide", () => {
     );
     expect(found).toEqual({ success: true, value: null });
     expect(asked).toEqual([hashSecret("secret")]);
+  });
+});
+
+describe("a dashboard login by its token", () => {
+  const idle = 86_400_000;
+  const find = (record: Record<string, unknown> | null) => {
+    const asked: string[] = [];
+    const sessions = {
+      byAccessTokenHash: async (h: string) => {
+        asked.push(h);
+        return { success: true, value: record };
+      },
+      update: async () => ({ success: true, value: undefined }),
+    } as unknown as Sessions;
+    return { found: dashboardLogin(sessions, "t", idle), asked };
+  };
+  const row = (extra: Record<string, unknown> = {}) => ({
+    id: "s",
+    userId: "u",
+    appId: "",
+    accessTokenExpiresAt: new Date(Date.now() + 60_000),
+    ...extra,
+  });
+
+  it("is its login's user, looked up by the token's hash", async () => {
+    const { found, asked } = find(row());
+    expect(await found).toEqual({
+      success: true,
+      value: { id: "s", userId: "u" },
+    });
+    expect(asked).toEqual([hashSecret("t")]);
+  });
+
+  it.each([
+    ["an unknown token", null],
+    ["an app's", row({ appId: "a" })],
+    ["a tool's", row({ clientId: "bzr-cli" })],
+    ["a run-out one", row({ accessTokenExpiresAt: new Date(0) })],
+    ["one with no end", row({ accessTokenExpiresAt: undefined })],
+  ])("none for %s", async (_, record) => {
+    expect(await find(record).found).toEqual({ success: true, value: null });
+  });
+
+  it("starts as a row with its token's hash only, for neither app nor tool", async () => {
+    const inserted: Record<string, unknown>[] = [];
+    const sessions = {
+      insert: async (doc: Record<string, unknown>) => {
+        inserted.push(doc);
+        return { success: true, value: { id: "s", ...doc } };
+      },
+    } as unknown as Sessions;
+    const started = await startDashboardLogin(sessions, "u", idle);
+    const token = started.success ? started.value : "";
+    expect(token).toMatch(/^bzr_dt_[\w-]{43}$/);
+    expect(inserted).toEqual([
+      {
+        userId: "u",
+        appId: "",
+        accessTokenHash: hashSecret(token),
+        accessTokenExpiresAt: expect.any(Date),
+        created: expect.any(Date),
+      },
+    ]);
+    const ends = (inserted[0]!.accessTokenExpiresAt as Date).getTime();
+    expect(Math.abs(ends - Date.now() - idle)).toBeLessThan(5000);
   });
 });

@@ -9,7 +9,7 @@ import * as fc from "fast-check";
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../../controllers/login.ts";
+import { loginToken } from "../helpers/login.ts";
 import { APP_CODE_TTL_MS } from "../../controllers/oauth2.ts";
 import { collectionNames } from "../../db/names.ts";
 import { server } from "../../server.ts";
@@ -133,7 +133,7 @@ for (const { factory, name } of getDbCases()) {
               handle: `prop_${run}`,
               email: `${userId}@prop.test`,
             });
-            const jwt = genAuthToken(userId, serverConfig.jwtPrivateKey);
+            const jwt = await loginToken(serverConfig.stores, userId);
 
             vi.useFakeTimers({ toFake: ["Date"] });
             let now = Date.now();

@@ -29,7 +29,7 @@ import {
 } from "../api/push.ts";
 import { notificationsCreate } from "../api/notifications.ts";
 import { permissionsCreate } from "../api/permissions.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -843,8 +843,8 @@ for (const t of getDbCases()) {
 
     describe("settings over REST", () => {
       let httpServer: http.Server;
-      const jwt = () =>
-        `Bearer ${genAuthToken(recipientId, config.jwtPrivateKey)}`;
+      const jwt = async () =>
+        `Bearer ${await loginToken(config.stores, recipientId)}`;
 
       beforeEach(() => {
         const c = config as unknown as Record<string, unknown>;
@@ -863,7 +863,7 @@ for (const t of getDbCases()) {
           (
             await request(httpServer)
               .get(path)
-              .set("Authorization", jwt())
+              .set("Authorization", await jwt())
               .expect(200)
           ).body;
         const all = {
@@ -876,7 +876,7 @@ for (const t of getDbCases()) {
         for (const push of [false, true]) {
           await request(httpServer)
             .put(path)
-            .set("Authorization", jwt())
+            .set("Authorization", await jwt())
             .send({ push })
             .expect(204);
           expect(await settings()).toEqual({ ...all, push, pushDevices: 1 });
@@ -888,19 +888,19 @@ for (const t of getDbCases()) {
           (
             await request(httpServer)
               .get(path)
-              .set("Authorization", jwt())
+              .set("Authorization", await jwt())
               .expect(200)
           ).body;
         const forAll = "/api/v1/notifications/settings";
         const forApp = `${forAll}/${appId}`;
         await request(httpServer)
           .put(forAll)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .send({ fromOthers: false })
           .expect(204);
         await request(httpServer)
           .put(forApp)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .send({ fromContacts: false, fromTeams: false })
           .expect(204);
         expect(await settings(forAll)).toEqual({
@@ -918,24 +918,25 @@ for (const t of getDbCases()) {
         });
         const bad = await request(httpServer)
           .put(forAll)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .send({ fromStrangers: false })
           .expect(400);
         expect(bad.body.message).toMatch(/"fromStrangers" is not allowed/);
       });
 
       test("blocking: list, block, unblock", async () => {
+        const auth = await jwt();
         const blocked = async () =>
           (
             await request(httpServer)
               .get("/api/v1/notifications/blocked")
-              .set("Authorization", jwt())
+              .set("Authorization", await jwt())
               .expect(200)
           ).body;
         const block = (id: string) =>
           request(httpServer)
             .put(`/api/v1/notifications/blocked/${id}`)
-            .set("Authorization", jwt());
+            .set("Authorization", auth);
         expect(await blocked()).toEqual([]);
         // Twice is once
         await block(senderId).expect(204);
@@ -952,17 +953,17 @@ for (const t of getDbCases()) {
         );
         await request(httpServer)
           .delete(`/api/v1/notifications/blocked/${senderId}`)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .expect(204);
         expect(await blocked()).toEqual([]);
       });
 
       test("changes at once all work", async () => {
         const replies = await Promise.all(
-          [false, false, false, false].map((push) =>
+          [false, false, false, false].map(async (push) =>
             request(httpServer)
               .put(`/api/v1/notifications/settings/${appId}`)
-              .set("Authorization", jwt())
+              .set("Authorization", await jwt())
               .send({ push }),
           ),
         );
@@ -1002,10 +1003,10 @@ for (const t of getDbCases()) {
           socket.close();
         }
         await subscribe(recipientId, 2, laptop);
-        const end = (id: string) =>
+        const end = async (id: string) =>
           request(httpServer)
             .delete(`/api/v1/sessions/${id}`)
-            .set("Authorization", jwt())
+            .set("Authorization", await jwt())
             .expect(200);
         await end(phone);
         await notify({ recipientId, message: "Hi" });
@@ -1023,13 +1024,13 @@ for (const t of getDbCases()) {
       test("refuses an unknown app and an empty change", async () => {
         const unknown = await request(httpServer)
           .put("/api/v1/notifications/settings/nope")
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .send({ push: false })
           .expect(404);
         expect(unknown.body.message).toBe("App does not exist");
         await request(httpServer)
           .put(`/api/v1/notifications/settings/${appId}`)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .send({})
           .expect(400);
       });
@@ -1038,7 +1039,7 @@ for (const t of getDbCases()) {
         await subscribe(recipientId, 1);
         await request(httpServer)
           .delete(`/api/v1/app_authorizations/${recipientAuthId}`)
-          .set("Authorization", jwt())
+          .set("Authorization", await jwt())
           .expect(200);
         expect(await devices(recipientId)).toEqual([]);
       });

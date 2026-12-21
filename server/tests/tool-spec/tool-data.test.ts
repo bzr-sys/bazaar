@@ -643,9 +643,9 @@ for (const { factory, name } of getDbCases()) {
           });
           expect(after.error).toBeUndefined();
           for (const { got } of listening) expect(got).not.toContain("after");
-          // Its app tokens are gone, the user's own session isn't
+          // Its app tokens are gone, the user's own app session isn't
           const left = unwrap(await ctx().stores.sessions.of(userId)).filter(
-            (x) => x.clientId == null,
+            (x) => x.clientId == null && x.appId !== "",
           );
           expect(left.map((x) => x.toolGrantId ?? null)).toEqual([null]);
         },
@@ -1038,8 +1038,9 @@ for (const { factory, name } of getDbCases()) {
         const leftIds = left.map((x) => x.id);
         expect(leftIds).not.toContain(old);
         expect(leftIds).toContain(another);
-        // Both new ones, the tool's login, and the user's own run-out session
-        expect(left).toHaveLength(5);
+        // Both new ones, the tool's login, the user's own run-out session,
+        // and their dashboard login
+        expect(left).toHaveLength(6);
 
         const { watchdog } = ctx().serverConfig as unknown as ServerConfig;
         const inc = vi

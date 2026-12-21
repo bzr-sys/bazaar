@@ -1,7 +1,7 @@
 import request from "supertest";
 import type http from "http";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames } from "../db/names.ts";
 import { ErrorTypes } from "../errors/api.ts";
@@ -27,8 +27,8 @@ for (const { factory, name } of getDbCases()) {
       const onboardingId = "gate-onboarding";
       let httpServer: http.Server;
 
-      const jwtFor = (userId: string) =>
-        `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`;
+      const jwtFor = async (userId: string) =>
+        `Bearer ${await loginToken(ctx().serverConfig.stores, userId)}`;
 
       beforeAll(async () => {
         const { dbs, serverConfig } = ctx();
@@ -89,7 +89,7 @@ for (const { factory, name } of getDbCases()) {
         it("allows reading yourself", async () => {
           const res = await request(httpServer)
             .get(`${api}/users`)
-            .set("Authorization", jwtFor(incompleteId));
+            .set("Authorization", await jwtFor(incompleteId));
           expect(res.status).toBe(200);
         });
       });
@@ -119,14 +119,14 @@ for (const { factory, name } of getDbCases()) {
         ] as const)("refuses %s %s", async (method, path, body) => {
           const req = request(httpServer)
             [method](`${api}${path}`)
-            .set("Authorization", jwtFor(incompleteId));
+            .set("Authorization", await jwtFor(incompleteId));
           expectProfileIncomplete(await (body ? req.send(body) : req));
         });
 
         it("lets a complete profile through", async () => {
           const res = await request(httpServer)
             .get(`${api}/organizations`)
-            .set("Authorization", jwtFor(completeId));
+            .set("Authorization", await jwtFor(completeId));
           expect(res.status).toBe(200);
         });
       });
@@ -135,14 +135,14 @@ for (const { factory, name } of getDbCases()) {
         it("leaves users without a handle or name out of search", async () => {
           const byEmail = await request(httpServer)
             .post(`${api}/users/find`)
-            .set("Authorization", jwtFor(completeId))
+            .set("Authorization", await jwtFor(completeId))
             .send({ query: `${incompleteId}@gate.test` });
           expect(byEmail.status).toBe(200);
           expect(byEmail.body).toEqual([]);
 
           const found = await request(httpServer)
             .post(`${api}/users/find`)
-            .set("Authorization", jwtFor(completeId))
+            .set("Authorization", await jwtFor(completeId))
             .send({ query: `${completeId}@gate.test` });
           expect(found.body.map((u: { id: string }) => u.id)).toEqual([
             completeId,
@@ -168,7 +168,7 @@ for (const { factory, name } of getDbCases()) {
 
       describe("onboarding", () => {
         it("works end to end and then unlocks the rest of the API", async () => {
-          const auth = jwtFor(onboardingId);
+          const auth = await jwtFor(onboardingId);
 
           const me = await request(httpServer)
             .get(`${api}/users`)

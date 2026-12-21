@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -129,7 +129,7 @@ for (const { factory, name } of getDbCases()) {
 
       test("User B redeems link and gets granted permission", async () => {
         const { dbs, serverConfig } = ctx();
-        const token = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const token = await loginToken(serverConfig.stores, userB);
 
         const res = await request(app)
           .put(`/api/v1/links/${linkId}`)
@@ -164,7 +164,7 @@ for (const { factory, name } of getDbCases()) {
 
       test("User B can read data after redeeming link", async () => {
         const { serverConfig } = ctx();
-        const token = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const token = await loginToken(serverConfig.stores, userB);
 
         // Redeem the link
         await request(app)
@@ -189,14 +189,14 @@ for (const { factory, name } of getDbCases()) {
       test("User C redeems same link successfully", async () => {
         const { dbs, serverConfig } = ctx();
         // User B redeems first
-        const tokenB = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const tokenB = await loginToken(serverConfig.stores, userB);
         await request(app)
           .put(`/api/v1/links/${linkId}`)
           .set("Authorization", `Bearer ${tokenB}`)
           .expect(200);
 
         // User C redeems second
-        const tokenC = genAuthToken(userC, serverConfig.jwtPrivateKey);
+        const tokenC = await loginToken(serverConfig.stores, userC);
         const res = await request(app)
           .put(`/api/v1/links/${linkId}`)
           .set("Authorization", `Bearer ${tokenC}`)
@@ -216,20 +216,20 @@ for (const { factory, name } of getDbCases()) {
       test("User D cannot redeem link after limit reached", async () => {
         const { serverConfig } = ctx();
         // User B and C redeem first
-        const tokenB = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const tokenB = await loginToken(serverConfig.stores, userB);
         await request(app)
           .put(`/api/v1/links/${linkId}`)
           .set("Authorization", `Bearer ${tokenB}`)
           .expect(200);
 
-        const tokenC = genAuthToken(userC, serverConfig.jwtPrivateKey);
+        const tokenC = await loginToken(serverConfig.stores, userC);
         await request(app)
           .put(`/api/v1/links/${linkId}`)
           .set("Authorization", `Bearer ${tokenC}`)
           .expect(200);
 
         // User D tries to redeem — should fail (limit: 2 reached)
-        const tokenD = genAuthToken(userD, serverConfig.jwtPrivateKey);
+        const tokenD = await loginToken(serverConfig.stores, userD);
         const res = await request(app)
           .put(`/api/v1/links/${linkId}`)
           .set("Authorization", `Bearer ${tokenD}`)
@@ -241,7 +241,7 @@ for (const { factory, name } of getDbCases()) {
 
       test("User B cannot redeem same link twice", async () => {
         const { serverConfig } = ctx();
-        const tokenB = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const tokenB = await loginToken(serverConfig.stores, userB);
 
         // First redemption succeeds
         await request(app)
@@ -261,7 +261,7 @@ for (const { factory, name } of getDbCases()) {
 
       test("Redeeming non-existent link returns error", async () => {
         const { serverConfig } = ctx();
-        const tokenB = genAuthToken(userB, serverConfig.jwtPrivateKey);
+        const tokenB = await loginToken(serverConfig.stores, userB);
 
         const res = await request(app)
           .put(`/api/v1/links/non-existent-id`)

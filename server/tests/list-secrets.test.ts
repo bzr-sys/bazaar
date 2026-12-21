@@ -1,6 +1,6 @@
 import request from "supertest";
 
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { unwrap } from "../types/result.ts";
@@ -89,7 +89,7 @@ for (const { factory, name } of getDbCases()) {
           .get("/api/v1/sessions")
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(serverConfig.stores, userId)}`,
           );
 
         expect(res.status).toBe(200);
@@ -116,7 +116,7 @@ for (const { factory, name } of getDbCases()) {
           .get("/api/v1/app_authorizations")
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(serverConfig.stores, userId)}`,
           );
 
         expect(res.status).toBe(200);
@@ -142,7 +142,7 @@ for (const { factory, name } of getDbCases()) {
           .get("/api/v1/databases")
           .set(
             "Authorization",
-            `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            `Bearer ${await loginToken(serverConfig.stores, userId)}`,
           );
 
         expect(res.status).toBe(200);

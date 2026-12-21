@@ -7,7 +7,6 @@ import type {
 import type { EmailHandler } from "../types/config.ts";
 
 import Joi from "joi";
-import jwt from "jsonwebtoken";
 import debug from "debug";
 
 import { toErrorString } from "../errors/validation.ts";
@@ -15,27 +14,38 @@ import { debugPrefix } from "../utils/names.ts";
 import { isHandleFree } from "../utils/handles.ts";
 import { isReservedHandle } from "../utils/reserved-handles.ts";
 import { usersCreatedTotal } from "../metrics.ts";
+import { sessionIdleMs, startDashboardLogin } from "../oauth2/model.ts";
+import { envType } from "../utils/names.ts";
+import type { Result } from "../types/result.ts";
 
 const debugEmail = debug(debugPrefix + "email");
 
-/**
- * Generate a JWT auth token
- * Note: exported for integration tests
- */
-/** A dashboard login. `tokenVersion`: the user's, see UserRecord */
-export function genAuthToken(userId: string, key: string, tokenVersion = 0) {
-  return jwt.sign(
-    {
-      sub: userId,
-      ver: tokenVersion,
-    },
-    key,
-    {
-      expiresIn: "30d",
-      algorithm: "RS256",
-    },
+/** A new dashboard login of `userId`: its token */
+export function dashboardToken(
+  config: ServerConfig,
+  userId: string,
+): Promise<Result<string, { message: string }>> {
+  return startDashboardLogin(
+    config.stores.sessions,
+    userId,
+    sessionIdleMs(config.env === envType.prod),
   );
 }
+
+/** Ends the dashboard login that sent the request */
+export const logout = function (config: ServerConfig) {
+  return async (req: Request, res: Response) => {
+    const deleted = await config.stores.sessions.delete({
+      id: req.sessionId!,
+      userId: req.user!,
+    });
+    if (!deleted.success) {
+      res.status(500).json({ message: deleted.error.message });
+      return;
+    }
+    res.status(204).end();
+  };
+};
 
 export const checkHandle = function (config: ServerConfig) {
   const stores = config.stores;

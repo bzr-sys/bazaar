@@ -11,7 +11,7 @@ Generated from the executable specs (`server/tests/*-spec/rules.ts`, `ARCHITECTU
 ## Global Invariants
 
 - **All Socket.IO connections require OAuth2 authentication.** Token is validated on connection via middleware.
-- **All frontend REST endpoints (`/api/v1/`) (except login, OAuth2 token, profiles, listing icons, and link metadata) require JWT authentication.**
+- **All frontend REST endpoints (`/api/v1/`) (except login, OAuth2 token, profiles, listing icons, and link metadata) require a dashboard login** ("Login" in the tables below): `Authorization: Bearer <token>`, a `sessions` row (see Authentication → Constraints).
 - **All SDK REST endpoints (`/sdk-api/v1/`) require OAuth2 Bearer token authentication** (same as Socket.IO). A file's `GET` also takes the token of its URL (`v1:files:getUrl`, see Files).
 - **A filter or orderBy key is at most 256 characters.** Longer: a socket event answers `BadRequest`, `filter: a key can be at most 256 characters` (or `orderBy: …`).
 - **A filter in a payload has at most 200 terms** (`maxFilterTerms`): keys, operators and `$containsAny` values; `$in` values and the IDs a token stands for don't count. More: `BadRequest`, `filter can have at most 200 terms`.
@@ -80,26 +80,27 @@ REST API only. No Socket.IO endpoints.
 |---|---|---|---|
 | `GET` | `/auth/config` | None | Get the auth method for the dashboard (`workos`, `dev` or `none`) |
 | `GET` | `/auth/workos` | None | Get WorkOS authorization URL and `nonce` (only when WorkOS is configured) |
-| `POST` | `/auth/callback` | None | Exchange WorkOS authorization `code` for JWT, with the URL's `state` and the browser's `nonce` (only when WorkOS is configured) |
+| `POST` | `/auth/callback` | None | Exchange WorkOS authorization `code` for a dashboard login token, with the URL's `state` and the browser's `nonce` (only when WorkOS is configured) |
 | `POST` | `/auth/dev-login` | None, or `X-Dev-Login-Secret` | Log in by email without a code (non-production, or when `DEV_LOGIN_SECRET` is set) |
 | `POST` | `/auth/check-handle` | None | Check if a handle is available |
-| `POST` | `/auth/complete-profile` | JWT | Complete profile (handle + name) after first login |
+| `POST` | `/auth/complete-profile` | Login | Complete profile (handle + name) after first login |
+| `POST` | `/auth/logout` | Login | End this login: 204, its token stops working |
 
 **OAuth2:**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/oauth2/app/:appId` | None | Get public app info (id, name) |
-| `GET` | `/oauth2/app_authorization/:appId` | JWT | Get user's existing authorization for an app |
-| `POST` | `/oauth2/authorize` | JWT | Authorize an app and receive an authorization code: `{ data: { authorizationCode }, redirectURL }` (`code`, and `state` when sent, added to the redirect URI). PKCE S256 required (`code_challenge`, `code_challenge_method: "S256"`), else "Invalid request: PKCE with S256 is required". Refusals `{ error: { message } }`, status 200 |
+| `GET` | `/oauth2/app_authorization/:appId` | Login | Get user's existing authorization for an app |
+| `POST` | `/oauth2/authorize` | Login | Authorize an app and receive an authorization code: `{ data: { authorizationCode }, redirectURL }` (`code`, and `state` when sent, added to the redirect URI). PKCE S256 required (`code_challenge`, `code_challenge_method: "S256"`), else "Invalid request: PKCE with S256 is required". Refusals `{ error: { message } }`, status 200 |
 | `POST` | `/oauth2/token` | None (code + PKCE verifier) | `authorization_code` grant: `{ access_token, token_type, api_uri? }`, no refresh token. A code lasts 5 min and works once, even when refused: used again, 400 "Invalid grant: authorization code is invalid"; another verifier, 400 "Invalid grant: code verifier is invalid". A `refresh_token` grant: 400 "App tokens aren't refreshed: log in again". Refusals `{ error: { message } }` |
 
 **App Authorizations:**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/app_authorizations/` | JWT | List apps the user has authorized |
-| `DELETE` | `/app_authorizations/:id` | JWT | Revoke an app authorization |
+| `GET` | `/app_authorizations/` | Login | List apps the user has authorized |
+| `DELETE` | `/app_authorizations/:id` | Login | Revoke an app authorization |
 
 **Tool grants** (OAuth 2.1 for tools: the CLI, MCP clients; `server/controllers/tools.ts`):
 
@@ -107,26 +108,27 @@ REST API only. No Socket.IO endpoints.
 |---|---|---|---|
 | `GET` | `/.well-known/oauth-authorization-server` (root, not `/api/v1`) | None | RFC 8414 metadata: the dashboard's `/connect` page is the authorization endpoint |
 | `GET` | `/.well-known/oauth-protected-resource/mcp` (root) | None | RFC 9728 metadata for `/mcp`: `resource` `<server>/mcp`, this server as its authorization server, the tool scopes |
-| `GET` | `/tools/clients/:clientId?redirect_uri=` | JWT | The client's name, and for a client with a metadata document the `host` its client ID is on, if it may receive codes at `redirect_uri` (the consent page asks). Logged in only: it may fetch the document |
-| `POST` | `/tools/authorize` | JWT | The consent page's answer: a pending grant and `{ redirectURL }` with `code`, `state` and `iss` (this server, RFC 9207), or `error=access_denied` with `deny: true`. `apps`: `{ only: [ids] }` or `{ except: [ids] }` (absent: all the user's apps, new ones too); malformed: `error=invalid_request` |
+| `GET` | `/tools/clients/:clientId?redirect_uri=` | Login | The client's name, and for a client with a metadata document the `host` its client ID is on, if it may receive codes at `redirect_uri` (the consent page asks). Logged in only: it may fetch the document |
+| `POST` | `/tools/authorize` | Login | The consent page's answer: a pending grant and `{ redirectURL }` with `code`, `state` and `iss` (this server, RFC 9207), or `error=access_denied` with `deny: true`. `apps`: `{ only: [ids] }` or `{ except: [ids] }` (absent: all the user's apps, new ones too); malformed: `error=invalid_request` |
 | `POST` | `/tools/token` | None (code + PKCE verifier) | `authorization_code` grant: `{ access_token, token_type, expires_in, scope }`, no refresh token. A `refresh_token` grant: 400 `invalid_grant` "Tool tokens aren't refreshed any more: log in again"; RFC 6749 answers and errors |
 | `POST` | `/tools/revoke` | None (the token) | RFC 7009: ends the grant of a tool token; always 200 |
 | `POST` | `/tools/apps/:appId/token` | Tool token (`data:read` or `data:write`) | Deprecated (`Deprecation: true`): a tool's socket takes its own token. An app token for an app the user owns or administers (else 403 "Tools reach the data of apps you own or administer") and the grant reaches: `{ access_token, token_type, expires_in, scope, api_uri? }`, 10 min (never past the grant), no refresh token. 60 per minute per user and app, then 429. Deletes the grant's run-out app tokens |
-| `GET` | `/tools/grants` | JWT | The user's grants in use (no hashes), each with `apps` (`{ except: [] }`: all) |
-| `PATCH` | `/tools/grants/:grantId` | JWT | Change which apps it reaches: `{ apps: { only } \| { except } }`; malformed: 400; another user's: 404 "Grant does not exist" |
-| `DELETE` | `/tools/grants/:grantId` | JWT | End a grant; another user's: 404 "Grant does not exist" |
+| `GET` | `/tools/grants` | Login | The user's grants in use (no hashes), each with `apps` (`{ except: [] }`: all) |
+| `PATCH` | `/tools/grants/:grantId` | Login | Change which apps it reaches: `{ apps: { only } \| { except } }`; malformed: 400; another user's: 404 "Grant does not exist" |
+| `DELETE` | `/tools/grants/:grantId` | Login | End a grant; another user's: 404 "Grant does not exist" |
 
 **MCP** (`server/routes/mcp.ts`, the tools from `mcp/`):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `POST` | `/mcp` (root) | Tool token | MCP over Streamable HTTP, stateless, JSON answers. No token or a bad one: 401 with `WWW-Authenticate: Bearer resource_metadata="<server>/.well-known/oauth-protected-resource/mcp"`; a dashboard JWT: 401 "/mcp takes tool tokens only". The tools call this server's REST and data APIs with the caller's token, so its scopes, apps and read-only limits hold |
+| `POST` | `/mcp` (root) | Tool token | MCP over Streamable HTTP, stateless, JSON answers. No token or a bad one: 401 with `WWW-Authenticate: Bearer resource_metadata="<server>/.well-known/oauth-protected-resource/mcp"`; a dashboard login token: 401 "/mcp takes tool tokens only". The tools call this server's REST and data APIs with the caller's token, so its scopes, apps and read-only limits hold |
 | `GET`, `DELETE`, others | `/mcp` | — | 405, `Allow: POST`: no stream, no session |
 
 ### Constraints
 - `/mcp` calls this server's API at the address the request came in on (socket local address and port), never at a URL from the request (`Host`), which would let a caller send the server, with the token, to any host it reaches
 
-- A dashboard JWT carries the user's `tokenVersion` (`ver`; none counts as 0). `POST /users/logout-everywhere` raises it, and a JWT with another version answers 401 `{ message: "Logged out. Log in again." }`. Checked on the user record `authenticate` already reads: no extra lookup. It also ends every app login (app tokens, their devices' push subscriptions) and every tool grant, and closes all the user's sockets on every server through `onRevoked` (`{ userId }`, no `appId`). There is no WorkOS unlink.
+- A dashboard login (`/auth/callback`, `/auth/dev-login`) is a `sessions` row with neither an app (`appId` "") nor a tool (`clientId`), its token `bzr_dt_…`, stored as its SHA-256 only (`startDashboardLogin`, `dashboardLogin` in `server/oauth2/model.ts`). It ends as app logins do: 30 days unused (1 day outside production), each request extending it. An unknown, run-out or ended token, an app's token, and a JWT (dashboard logins before they were sessions: those users log in again) answer 401 `{ message: "Logged out. Log in again." }`; no token, 401 "No login token: send Authorization: Bearer". A dashboard token is no app token: sockets and SDK REST refuse it as an unknown one.
+- `POST /auth/logout` deletes the login that sent it; the dashboard's Log out sends it before dropping the token (and drops it anyway when the request fails). `POST /users/logout-everywhere` deletes every login of the user: dashboard (this one included), app (and their devices' push subscriptions) and tool, and closes all the user's sockets on every server through `onRevoked` (`{ userId }`, no `appId`). `users.tokenVersion`, which once did this for JWTs, is dropped when the server starts. There is no WorkOS unlink.
 - App tokens (`POST /oauth2/token`) and their codes are stored only as SHA-256 hashes (`sessions.accessTokenHash`, `app_authorizations.authorizationCode`); sessions from before are hashed, and their plain columns dropped, when the server starts (`migrateBazaar`). An unknown or run-out app token: socket refused "Invalid token: unknown or expired", SDK REST 401 "Invalid or expired OAuth2 token". An app login ends after 30 days unused (1 day outside production); each use (connecting, an SDK REST request, a socket staying open) extends it, written once a thirtieth of that has passed. A socket extends its login only while the session still exists: one that missed its revoke closes when next due. A tool's app token never extends.
 - `/auth/dev-login` is mounted only outside production mode or when `DEV_LOGIN_SECRET` is set (only ever on test deployments). Otherwise it returns 404.
 - When `DEV_LOGIN_SECRET` is set, `/auth/dev-login` returns 401 unless the `X-Dev-Login-Secret` header matches (constant-time comparison). This applies in every env. Anyone with the secret can log in as any email, creating the user if needed.
@@ -164,7 +166,7 @@ REST API only. No Socket.IO endpoints.
 | Codes in Referer and history (§4.2, §4.3) | The consent page's URL holds no code; a code in the app's URL works once, for 5 min | As code injection |
 | 307 redirects (§4.12) | None: `authorize` is a `POST` answering JSON, the page then navigates | By construction |
 | Clickjacking (§4.16) | `X-Frame-Options: DENY` on every dashboard page | `server/tests/dashboard-csp.test.ts`; "another site may frame the consent page" |
-| No CORS at the authorization endpoint (§2.6) | `cors()` on all routes, without credentials. The consent page is static; `POST /oauth2/authorize` takes the dashboard JWT from a header, which no other site can read | By construction |
+| No CORS at the authorization endpoint (§2.6) | `cors()` on all routes, without credentials. The consent page is static; `POST /oauth2/authorize` takes the dashboard login token from a header, which no other site can read | By construction |
 | `http` redirect URIs only for loopback (§2.6, MUST) | https, or http on `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`: checked when an app is saved and again at authorize, for URIs stored before | Tests; "an app registers a redirect URI over http off localhost", "a code goes over http to a redirect URI stored before the check" |
 | Mix-up (§4.4) | Not applicable: apps log in only here, no other authorization servers | — |
 | Authorization server metadata (§2.6, RECOMMENDED) | Not for apps: the SDK knows the endpoints. Tool logins publish it | — |
@@ -178,10 +180,10 @@ A profile is complete when the user has a non-empty handle and name (`isProfileC
 
 | Surface | Incomplete user | Response |
 |---|---|---|
-| JWT REST (`/api/v1/`, `authenticate`) | Refused, except routes mounted with `authenticate(config, { allowIncompleteProfile: true })`: `GET /users/` (the dashboard's onboarding guard reads it) and `POST /auth/complete-profile` | 403 `{ type: 31, message }` |
+| Dashboard REST (`/api/v1/`, `authenticate`) | Refused, except routes mounted with `authenticate(config, { allowIncompleteProfile: true })`: `GET /users/` (the dashboard's onboarding guard reads it) and `POST /auth/complete-profile` | 403 `{ type: 31, message }` |
 | `POST /oauth2/authorize`, `GET /oauth2/app_authorization/:appId` | Refused by the same middleware: no code, no app authorization | 403 `{ type: 31, message }` |
 | `POST /oauth2/token` | Refused when the code belongs to an incomplete user, including ones issued before the check existed | 403 `{ error: { type: 31, message } }` |
-| `PUT /links/:linkId` (link activation) | Refused by the JWT middleware | 403 `{ type: 31, message }` |
+| `PUT /links/:linkId` (link activation) | Refused by the login middleware | 403 `{ type: 31, message }` |
 | SDK REST (`/sdk-api/v1/`) | Refused after the OAuth2 token is verified | 403 `{ type: 31, message }` |
 | Socket.IO connection | Refused before the app DB is acquired, so no event runs and no DB is created | `connect_error` with `data: { type: 31 }` |
 | No-auth routes (`/auth/check-handle`, `/auth/config`, `/oauth2/app/:appId`, `GET /links/:linkId`, `/profiles/handle/:handle`) | Unchanged | — |
@@ -206,7 +208,7 @@ A profile is complete when the user has a non-empty handle and name (`isProfileC
 
 - No endpoint to delete an account
 - No endpoint to change email address
-- No endpoint to refresh or revoke a JWT. A server remembers a JWT it verified until it expires (`middleware/auth.ts`); the user lookup still runs on every request
+- A dashboard login isn't refreshed: it slides with use. Each request looks it up, and its user, on the server that issued it (not cached there)
 - Lookups by user ID (`GET /users/:userId`, `v1:users:get` with `userId`, contact lists, team member lists, email recipients) still return users who have not finished onboarding, with an empty handle or name. IDs only come from existing relationships, and hiding them could break apps that resolve stored IDs
 
 ---
@@ -433,7 +435,7 @@ Binary file storage with virtual directory structure. Permissions use `collectio
 
 `v1:files:getUrl` answers `<this server>/sdk-api/v1/files/<id>?ownerId=…&token=…`: the server that keeps the owner's data.
 
-- The token is a JWT signed with the login key: audience `bazaar-file`, user, app, owner and file, no `sub`. Dashboard routes refuse it (401 "Not a login token"); a login token isn't one (401 "Invalid or expired file URL")
+- The token is a JWT signed with the server's key (`JWT_PRIVATE_KEY`): audience `bazaar-file`, user, app, owner and file, no `sub`. Dashboard routes refuse it (401 "Logged out. Log in again."); a login token isn't one (401 "Invalid or expired file URL")
 - It's taken only on that `GET`, no other method, not even `HEAD`, and only without an `Authorization` header, which wins. Another file or owner: 403 "This URL is for another file". Expired: 401 "Invalid or expired file URL". The user removed the app: 401 "The app no longer has access". One a tool asked for names its grant, and holds while that grant reaches the app and the user manages it, not by the user's own authorization: else 401 "The tool's connection ended" or "Tools reach the data of apps you own or administer". Logging out of the app (deleting the session) doesn't stop it
 - Every request runs the normal permission check: a removed grant or cancelled purchase is refused at once, as `403` with the permission's message
 - Expiry is rounded up, to a quarter of `expiresIn` and at most 15 minutes, so repeat calls answer the same URL. It's at least `expiresIn` later and never over 24 hours: at the maximum it's rounded down, up to 15 minutes short
@@ -483,7 +485,7 @@ Binary file storage with virtual directory structure. Permissions use `collectio
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/links/:linkId` | None | Get link metadata (owner, app, type) |
-| `PUT` | `/links/:linkId` | JWT | Activate/redeem a sharing link |
+| `PUT` | `/links/:linkId` | Login | Activate/redeem a sharing link |
 
 **Groups (Socket.IO):**
 
@@ -598,29 +600,29 @@ A new DB's grants (`<owner>`: its owner):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/users/` | JWT | Get current user's own profile |
-| `PUT` | `/users/` | JWT | Update current user's name |
-| `GET` | `/users/:userId` | JWT | Get another user's profile |
-| `POST` | `/users/logout-everywhere` | JWT | Log out everywhere: every dashboard login issued so far, this one included, answers 401 from now on; every app login and tool grant ends. 204 |
-| `POST` | `/users/find` | JWT | Search for users by handle or email |
-| `GET` | `/users/api-usage` | JWT | Your API calls and downloaded file bytes in `?month=YYYY-MM` (default this month), per app and app DB (`count`, `downloadBytes`), your allowance, your monthly download limit (`downloadLimitBytes`), and every month's totals. The month's and this month's `downloadBytes` include bytes not yet flushed; the per-app ones don't |
+| `GET` | `/users/` | Login | Get current user's own profile |
+| `PUT` | `/users/` | Login | Update current user's name |
+| `GET` | `/users/:userId` | Login | Get another user's profile |
+| `POST` | `/users/logout-everywhere` | Login | Log out everywhere: every dashboard login issued so far, this one included, answers 401 from now on; every app login and tool grant ends. 204 |
+| `POST` | `/users/find` | Login | Search for users by handle or email |
+| `GET` | `/users/api-usage` | Login | Your API calls and downloaded file bytes in `?month=YYYY-MM` (default this month), per app and app DB (`count`, `downloadBytes`), your allowance, your monthly download limit (`downloadLimitBytes`), and every month's totals. The month's and this month's `downloadBytes` include bytes not yet flushed; the per-app ones don't |
 
 **Contacts (REST):**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/contacts/` | JWT | List own contacts |
-| `POST` | `/contacts/` | JWT | Add a contact |
-| `POST` | `/contacts/connect` | JWT | Request a connection |
-| `PUT` | `/contacts/:contactUserId` | JWT | Disconnect from a contact |
-| `DELETE` | `/contacts/:contactUserId` | JWT | Delete a contact |
+| `GET` | `/contacts/` | Login | List own contacts |
+| `POST` | `/contacts/` | Login | Add a contact |
+| `POST` | `/contacts/connect` | Login | Request a connection |
+| `PUT` | `/contacts/:contactUserId` | Login | Disconnect from a contact |
+| `DELETE` | `/contacts/:contactUserId` | Login | Delete a contact |
 
 **Connection Requests (REST):**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/connection_requests/` | JWT | List incoming connection requests |
-| `DELETE` | `/connection_requests/:requestId` | JWT | Reject a connection request |
+| `GET` | `/connection_requests/` | Login | List incoming connection requests |
+| `DELETE` | `/connection_requests/:requestId` | Login | Reject a connection request |
 
 **Profiles (REST):**
 
@@ -666,37 +668,37 @@ A new DB's grants (`<owner>`: its owner):
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/organizations/` | JWT | List user's orgs |
-| `POST` | `/organizations/` | JWT | Create a new org |
-| `POST` | `/organizations/find` | JWT | Search orgs by id or handle |
-| `GET` | `/organizations/:orgId` | JWT | Get org details |
-| `PUT` | `/organizations/:orgId/addAdmin` | JWT | Add a user as org admin |
-| `PUT` | `/organizations/:orgId/removeAdmin` | JWT | Remove an org admin |
+| `GET` | `/organizations/` | Login | List user's orgs |
+| `POST` | `/organizations/` | Login | Create a new org |
+| `POST` | `/organizations/find` | Login | Search orgs by id or handle |
+| `GET` | `/organizations/:orgId` | Login | Get org details |
+| `PUT` | `/organizations/:orgId/addAdmin` | Login | Add a user as org admin |
+| `PUT` | `/organizations/:orgId/removeAdmin` | Login | Remove an org admin |
 
 **Teams (REST):**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/teams/` | JWT | List user's teams |
-| `POST` | `/teams/` | JWT | Create a sub-team (org admin only) |
-| `PUT` | `/teams/:teamId/promoteAdmin` | JWT | Promote member to admin |
-| `PUT` | `/teams/:teamId/demoteAdmin` | JWT | Demote admin to member |
-| `PUT` | `/teams/:teamId/inviteMember` | JWT | Invite user to team |
-| `PUT` | `/teams/:teamId/rescindInvite` | JWT | Rescind a sent invite |
-| `PUT` | `/teams/:teamId/acceptRequest` | JWT | Accept a membership request |
-| `PUT` | `/teams/:teamId/removeMember` | JWT | Remove a member |
-| `PUT` | `/teams/:teamId/acceptInvite` | JWT | Accept a team invite |
-| `PUT` | `/teams/:teamId/requestMembership` | JWT | Request to join a team |
-| `PUT` | `/teams/:teamId/leaveMembership` | JWT | Leave a team |
+| `GET` | `/teams/` | Login | List user's teams |
+| `POST` | `/teams/` | Login | Create a sub-team (org admin only) |
+| `PUT` | `/teams/:teamId/promoteAdmin` | Login | Promote member to admin |
+| `PUT` | `/teams/:teamId/demoteAdmin` | Login | Demote admin to member |
+| `PUT` | `/teams/:teamId/inviteMember` | Login | Invite user to team |
+| `PUT` | `/teams/:teamId/rescindInvite` | Login | Rescind a sent invite |
+| `PUT` | `/teams/:teamId/acceptRequest` | Login | Accept a membership request |
+| `PUT` | `/teams/:teamId/removeMember` | Login | Remove a member |
+| `PUT` | `/teams/:teamId/acceptInvite` | Login | Accept a team invite |
+| `PUT` | `/teams/:teamId/requestMembership` | Login | Request to join a team |
+| `PUT` | `/teams/:teamId/leaveMembership` | Login | Leave a team |
 
 **Team Permission Management (REST, admin only, bypasses `_permissions` check):** An app team's DB only exists in its own app; another `appId` is refused (`400`), as on the socket.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/teams/:teamId/permissions?appId=X` | JWT | List all permissions in team's app DB |
-| `GET` | `/teams/:teamId/permissions/defaults?appId=X` | JWT | Get the 5 default permission templates |
-| `POST` | `/teams/:teamId/permissions` | JWT | Create a permission in team's app DB |
-| `DELETE` | `/teams/:teamId/permissions/:permissionId?appId=X` | JWT | Delete a permission from team's app DB |
+| `GET` | `/teams/:teamId/permissions?appId=X` | Login | List all permissions in team's app DB |
+| `GET` | `/teams/:teamId/permissions/defaults?appId=X` | Login | Get the 5 default permission templates |
+| `POST` | `/teams/:teamId/permissions` | Login | Create a permission in team's app DB |
+| `DELETE` | `/teams/:teamId/permissions/:permissionId?appId=X` | Login | Delete a permission from team's app DB |
 
 ### Team routes
 
@@ -819,10 +821,10 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/organizations/:orgId/domains` | JWT | List domains for an org |
-| `POST` | `/organizations/:orgId/domains` | JWT | Add a domain for verification |
-| `GET` | `/organizations/:orgId/domains/:domainId` | JWT | Check domain verification status |
-| `DELETE` | `/organizations/:orgId/domains/:domainId` | JWT | Remove a domain |
+| `GET` | `/organizations/:orgId/domains` | Login | List domains for an org |
+| `POST` | `/organizations/:orgId/domains` | Login | Add a domain for verification |
+| `GET` | `/organizations/:orgId/domains/:domainId` | Login | Check domain verification status |
+| `DELETE` | `/organizations/:orgId/domains/:domainId` | Login | Remove a domain |
 
 - Only org admins can add, check, or remove domains
 - Domain verification requires DNS records (DKIM, DMARC, provider-specific TXT)
@@ -831,16 +833,16 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/notifications/` | JWT | List own notifications, without hidden ones |
-| `PUT` | `/notifications/:notificationId` | JWT | Hide a notification |
-| `PUT` | `/notifications` | JWT | Hide own notifications of an app up to a time, `{appId, until}`; later ones stay |
-| `GET` | `/notifications/settings` | JWT | Own settings for all apps, `{push, fromContacts, fromTeams, fromOthers}` |
-| `PUT` | `/notifications/settings` | JWT | Change them: any of `{push, fromContacts, fromTeams, fromOthers}`, at least one |
-| `GET` | `/notifications/settings/:appId` | JWT | Own settings for the app, `{push, fromContacts, fromTeams, fromOthers, pushDevices}` |
-| `PUT` | `/notifications/settings/:appId` | JWT | Change them, as above. 404 "App does not exist" |
-| `GET` | `/notifications/blocked` | JWT | Users you blocked, `[{id, handle, name}]` |
-| `PUT` | `/notifications/blocked/:userId` | JWT | Block a user; again: no change. 400 "You can't block yourself", 404 "User does not exist" |
-| `DELETE` | `/notifications/blocked/:userId` | JWT | Unblock a user |
+| `GET` | `/notifications/` | Login | List own notifications, without hidden ones |
+| `PUT` | `/notifications/:notificationId` | Login | Hide a notification |
+| `PUT` | `/notifications` | Login | Hide own notifications of an app up to a time, `{appId, until}`; later ones stay |
+| `GET` | `/notifications/settings` | Login | Own settings for all apps, `{push, fromContacts, fromTeams, fromOthers}` |
+| `PUT` | `/notifications/settings` | Login | Change them: any of `{push, fromContacts, fromTeams, fromOthers}`, at least one |
+| `GET` | `/notifications/settings/:appId` | Login | Own settings for the app, `{push, fromContacts, fromTeams, fromOthers, pushDevices}` |
+| `PUT` | `/notifications/settings/:appId` | Login | Change them, as above. 404 "App does not exist" |
+| `GET` | `/notifications/blocked` | Login | Users you blocked, `[{id, handle, name}]` |
+| `PUT` | `/notifications/blocked/:userId` | Login | Block a user; again: no change. 400 "You can't block yourself", 404 "User does not exist" |
+| `DELETE` | `/notifications/blocked/:userId` | Login | Unblock a user |
 
 ### Constraints
 
@@ -864,34 +866,34 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/apps/` | JWT | List own apps and apps of orgs you administer |
-| `POST` | `/apps/` | JWT | Create a new app; `orgId` creates it for that org (org admins only) |
-| `GET` | `/apps/:appId` | JWT | Get app details (full if owner, limited if other) |
-| `PUT` | `/apps/:appId` | JWT | Update own app (`feePercent` 0 to `MARKET_MAX_APP_FEE_PERCENT`, default 5; omitted keeps it) |
-| `DELETE` | `/apps/:appId` | JWT | Soft-delete own app |
-| `GET` | `/apps/:appId/transfer` | JWT | Where you can move own app: you and orgs you administer, each with `refusal` when it can't move there |
-| `POST` | `/apps/:appId/transfer` | JWT | Move own app to an org you administer (`orgId`), or to yourself (no `orgId`) |
-| `PUT` | `/apps/:appId/listing` | JWT | Show own app on its owner's profile, or not: `{listed, tagline?}` (tagline trimmed, ≤ 80; empty or omitted clears it) |
-| `PUT` | `/apps/:appId/listing/icon` | JWT | Set own app's icon: multipart `icon`, PNG/JPEG/WebP by content, ≤ 256 KB. Stored on this server, `listing.iconUrl` on its public URL (`publicUrl`) |
-| `DELETE` | `/apps/:appId/listing/icon` | JWT | Remove own app's icon |
+| `GET` | `/apps/` | Login | List own apps and apps of orgs you administer |
+| `POST` | `/apps/` | Login | Create a new app; `orgId` creates it for that org (org admins only) |
+| `GET` | `/apps/:appId` | Login | Get app details (full if owner, limited if other) |
+| `PUT` | `/apps/:appId` | Login | Update own app (`feePercent` 0 to `MARKET_MAX_APP_FEE_PERCENT`, default 5; omitted keeps it) |
+| `DELETE` | `/apps/:appId` | Login | Soft-delete own app |
+| `GET` | `/apps/:appId/transfer` | Login | Where you can move own app: you and orgs you administer, each with `refusal` when it can't move there |
+| `POST` | `/apps/:appId/transfer` | Login | Move own app to an org you administer (`orgId`), or to yourself (no `orgId`) |
+| `PUT` | `/apps/:appId/listing` | Login | Show own app on its owner's profile, or not: `{listed, tagline?}` (tagline trimmed, ≤ 80; empty or omitted clears it) |
+| `PUT` | `/apps/:appId/listing/icon` | Login | Set own app's icon: multipart `icon`, PNG/JPEG/WebP by content, ≤ 256 KB. Stored on this server, `listing.iconUrl` on its public URL (`publicUrl`) |
+| `DELETE` | `/apps/:appId/listing/icon` | Login | Remove own app's icon |
 | `GET` | `/listings/:appId/:sha` | None | An app's icon. `immutable`, `nosniff`, `Content-Security-Policy: default-src 'none'` |
 
 **Databases (REST):**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/databases/` | JWT | List databases the user owns |
-| `GET` | `/databases/:databaseName` | JWT | Download the database as a SQLite file |
-| `DELETE` | `/databases/:databaseName` | JWT | Delete a database |
-| `GET` | `/organizations/:orgId/databases` | JWT | List the org's databases (org admins) |
-| `GET` | `/organizations/:orgId/databases/:databaseName` | JWT | Download one of them as a SQLite file (org admins) |
+| `GET` | `/databases/` | Login | List databases the user owns |
+| `GET` | `/databases/:databaseName` | Login | Download the database as a SQLite file |
+| `DELETE` | `/databases/:databaseName` | Login | Delete a database |
+| `GET` | `/organizations/:orgId/databases` | Login | List the org's databases (org admins) |
+| `GET` | `/organizations/:orgId/databases/:databaseName` | Login | Download one of them as a SQLite file (org admins) |
 
 **Sessions (REST):**
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/sessions/` | JWT | List active sessions |
-| `DELETE` | `/sessions/:sessionId` | JWT | Terminate a session |
+| `GET` | `/sessions/` | Login | List active sessions |
+| `DELETE` | `/sessions/:sessionId` | Login | Terminate a session |
 
 ### Constraints
 
@@ -922,7 +924,7 @@ Configurable audit logging with two sinks (internal for bazaar support, user/org
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
-| `GET` | `/audit-logs/org/:orgId` | JWT | List audit logs for an organization |
+| `GET` | `/audit-logs/org/:orgId` | Login | List audit logs for an organization |
 
 Query parameters: `startOffset`, `endOffset`, `category`, `actorId`, `event`.
 

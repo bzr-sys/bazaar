@@ -1,3 +1,4 @@
+import { loggedOutMessage } from "../middleware/auth.ts";
 import { Writable } from "node:stream";
 import type http from "http";
 import express from "express";
@@ -7,7 +8,7 @@ import { pinoHttp } from "pino-http";
 import request from "supertest";
 import { filesGetUrl } from "../api/files.ts";
 import { permissionsCreate, permissionsDelete } from "../api/permissions.ts";
-import { genAuthToken } from "../controllers/login.ts";
+import { loginToken } from "./helpers/login.ts";
 import { collectionNames, getDbName } from "../db/names.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { httpLogSerializers, logRedact } from "../logger.ts";
@@ -394,7 +395,7 @@ for (const { factory, name } of getDbCases()) {
       });
 
       it("takes no login token as one", async () => {
-        const login = genAuthToken(ownerId, ctx().serverConfig.jwtPrivateKey);
+        const login = await loginToken(ctx().serverConfig.stores, ownerId);
         const res = await request(httpServer).get(
           `/sdk-api/v1/files/f1?ownerId=${ownerId}&token=${login}`,
         );
@@ -410,7 +411,7 @@ for (const { factory, name } of getDbCases()) {
           .get("/api/v1/users/")
           .set("Authorization", `Bearer ${token}`);
         expect(dashboard.status).toBe(401);
-        expect(dashboard.body.message).toBe("Not a login token");
+        expect(dashboard.body.message).toBe(loggedOutMessage);
 
         const sdk = await request(httpServer)
           .get(`/sdk-api/v1/files/f1?ownerId=${ownerId}`)

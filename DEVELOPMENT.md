@@ -75,7 +75,7 @@ curl http://localhost:3377/health
 
 - Target port 3377. `trust proxy` = 1 in production only (one hop; in dev it would trust spoofed headers).
 - `/health` and `/version` report `APP_VERSION` (Docker build arg), `VERSION_PLACEHOLDER` when unset.
-- JWT PEM keys are one line with literal `\n`; some env writers double the backslash, `app.ts` normalizes it. Symptom: every login fails with "secretOrPrivateKey must be an asymmetric key".
+- JWT PEM keys are one line with literal `\n`; some env writers double the backslash, `app.ts` normalizes it. They sign file URLs (logins are sessions, no JWT). Symptom: every file URL fails with "secretOrPrivateKey must be an asymmetric key".
 - pino-http logs all headers, the full URL and `req.query`: secrets in headers or queries (file URLs) need `redact.paths` in `logger.ts`, and the proxy must keep the raw query out of its own logs.
 - `connect-history-api-fallback` runs before the API and answers any `GET` accepting `*/*` with `index.html` (200), so a removed route doesn't 404. `/api/` and `/sdk-api/` are excluded; answer other paths that must not exist explicitly.
 - Metrics labels: `req.route` is unset for requests refused before routing, and `req.baseUrl` holds a mount's param values, not the template.

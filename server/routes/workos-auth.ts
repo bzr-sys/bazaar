@@ -8,7 +8,7 @@ import {
   completeProfile,
   devLogin,
 } from "../controllers/workos-auth.ts";
-import { checkHandle } from "../controllers/login.ts";
+import { checkHandle, logout } from "../controllers/login.ts";
 
 export const workosAuthRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
@@ -36,6 +36,11 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
     completeProfile(config),
   );
   router.post("/check-handle", checkHandle(config));
+  router.post(
+    "/logout",
+    authenticate(config, { allowIncompleteProfile: true }),
+    logout(config),
+  );
 
   // Dev login (non-production, or anywhere a secret is configured)
   if (config.env !== envType.prod || config.devLoginSecret !== undefined) {

@@ -147,6 +147,33 @@ for (const t of testCases) {
         );
       });
 
+      it("drops users' tokenVersion: dashboard logins are sessions", async () => {
+        const table = collectionNames.users;
+        unwrap(
+          await dbs.bazaar.schema.createTable(table, [
+            ...bazaarTableSchemas[table]!,
+            { name: "tokenVersion", type: "number" },
+          ]),
+        );
+        unwrap(
+          await dbs.bazaar.insert(table, {
+            id: "u1",
+            email: "u1@example.com",
+            tokenVersion: 3,
+          }),
+        );
+
+        unwrap(await migrateBazaar(dbs.bazaar));
+        unwrap(await migrateBazaar(dbs.bazaar));
+
+        const columns = unwrap(await dbs.bazaar.schema.describeTable(table));
+        expect(columns?.map((c) => c.name)).not.toContain("tokenVersion");
+        const rows = unwrap(
+          await dbs.bazaar.query<Record<string, unknown>>(table),
+        );
+        expect(rows.map((r) => r.id)).toEqual(["u1"]);
+      });
+
       it("hashes sessions' plain tokens and drops their columns", async () => {
         const table = collectionNames.sessions;
         unwrap(
