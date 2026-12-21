@@ -94,16 +94,24 @@ export function getFsBlobStore(basePath: string): BlobStore {
     },
 
     async getStream(key, range) {
-      const filePath = resolve(key);
-      if (!fs.existsSync(filePath)) return null;
-      const { size, mtimeMs } = fs.statSync(filePath);
+      let fd: number;
+      try {
+        // Opened now: the bytes sent are of the file stated, a delete later
+        // doesn't fail the stream
+        fd = fs.openSync(resolve(key), "r");
+      } catch (e: unknown) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw e;
+      }
+      const { size, mtimeMs } = fs.fstatSync(fd);
       const etag = `"${size.toString(36)}-${Math.floor(mtimeMs * 1000).toString(36)}"`;
       const start = range?.start ?? 0;
       const end = Math.min(range?.end ?? size - 1, size - 1);
+      if (start > end) fs.closeSync(fd);
       const body =
         start > end
           ? Readable.from([])
-          : fs.createReadStream(filePath, { start, end });
+          : fs.createReadStream("", { fd, start, end });
       return { body, contentType: contentTypeOf(key), size, start, end, etag };
     },
 
