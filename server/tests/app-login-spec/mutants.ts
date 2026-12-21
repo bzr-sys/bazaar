@@ -15,6 +15,7 @@ export const runs: Run[] = [
       "tests/auth.test.ts",
       "tests/app-login-spec/exchange.test.ts",
       "tests/dashboard-csp.test.ts",
+      "tests/apps.test.ts",
     ],
     ".",
   ],
@@ -32,6 +33,18 @@ export const mutants: Mutant[] = [
     "controllers/oauth2.ts",
     "!redirectUriMatches(app.redirectUris, redirectUri)",
     "false",
+  ],
+  [
+    "an app registers a redirect URI over http off localhost",
+    "controllers/apps.ts",
+    'secureRedirect(uri) ? uri : helpers.error("string.insecure")',
+    "uri",
+  ],
+  [
+    "a code goes over http to a redirect URI stored before the check",
+    "controllers/oauth2.ts",
+    "if (!secureRedirect(redirectUri)) {",
+    "if (false) {",
   ],
   [
     "a token is issued straight to the redirect URI (implicit grant)",

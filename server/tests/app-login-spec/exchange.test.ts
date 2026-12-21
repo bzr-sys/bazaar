@@ -25,7 +25,7 @@ const RUNS = Number(process.env.SPEC_RUNS) || 100;
 const oauth2Url = "/api/v1/oauth2";
 
 const apps = ["prop-app-a", "prop-app-b"];
-const registered = ["http://a.test/cb", "http://b.test/cb"];
+const registered = ["https://a.test/cb", "https://b.test/cb"];
 const verifiers = [
   "verifier-one-".padEnd(43, "1"),
   "verifier-two-".padEnd(43, "2"),

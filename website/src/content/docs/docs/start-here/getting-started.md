@@ -17,7 +17,7 @@ Next, click **Create App**.
 - Give your app a name.
 - If you administer an organization, choose the owner: you or the org.
 - Add your app's URL.
-- Optionally, add one or more redirect URIs (defaults to your app URL).
+- Optionally, add one or more redirect URIs (defaults to your app URL). They use https, or http on `localhost`, `*.localhost`, `127.0.0.1` or `[::1]`.
 
 Click **Create** to get an app ID.
 
@@ -44,7 +44,7 @@ import { BazaarApp } from "@bzr/bazaar";
 
 const bzr = new BazaarApp({
   appId: "example-app-id",
-  loginRedirectUri: "http://example.com",
+  loginRedirectUri: "https://example.com",
 });
 ```
 

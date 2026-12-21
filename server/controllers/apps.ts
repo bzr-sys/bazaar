@@ -13,6 +13,7 @@ import { ok } from "../types/result.ts";
 import { appAdmins, ensureAppTeam } from "../utils/app-team.ts";
 import { limits } from "../limits/hooks.ts";
 import { reaches, toolNewAppMessage } from "../tools/index.ts";
+import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
 
 /**
  * The dashboard navigates to these, so `javascript:` would run in its origin.
@@ -25,7 +26,13 @@ const httpUrl = Joi.string()
 const appSchema = Joi.object({
   name: Joi.string().required(),
   url: httpUrl.required(),
-  redirectUris: Joi.array().items(httpUrl),
+  redirectUris: Joi.array().items(
+    httpUrl
+      .custom((uri: string, helpers) =>
+        secureRedirect(uri) ? uri : helpers.error("string.insecure"),
+      )
+      .messages({ "string.insecure": `{{#label}} ${insecureRedirectMessage}` }),
+  ),
   feePercent: Joi.number().integer().min(0),
 });
 

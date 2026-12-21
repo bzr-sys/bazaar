@@ -137,6 +137,7 @@ REST API only. No Socket.IO endpoints.
 - User CANNOT authorize an app with a redirect URI not registered to that app
 - Redirect URI match is exact except for one trailing `/` on the path: registered `https://app.example.com` accepts `https://app.example.com/` and vice versa. Scheme, host, port, rest of path, query stay exact (`redirectUriMatches` in `server/controllers/oauth2.ts`)
 - An app's `url` and `redirectUris` are absolute `http(s)` URLs, on create and update. Rows from before that check: the dashboard won't navigate to anything else (`externalAppUrl`, `isHttpUrl`)
+- An app's redirect URIs use https, or http on loopback (`localhost`, `*.localhost`, `127.0.0.1`, `[::1]`; `secureRedirect` in `server/controllers/oauth2.ts`): another on create or update, 400 `"redirectUris[<i>]" must use https, or http on localhost`. One stored before: `/oauth2/authorize` refuses it, "Invalid client: \`redirect_uri\` must use https, or http on localhost". The app's `url` may stay http
 - `/oauth2/token` refuses a code when `redirect_uri` differs from the one it was issued for, also on repeat logins
 - `/auth/callback` (`needsOnboarding`) and `/auth/dev-login` (`requiresHandle`, `requiresName`) use that same definition
 - Users and orgs share one handle namespace, held by the `handles` table (keyed by handle, `server/utils/handles.ts`). Taking a handle inserts its row, so of two requests for the same handle only one wins: `/auth/complete-profile`, `/auth/callback`'s profile step, `/auth/dev-login` and `POST /organizations` all claim this way. A failed org creation frees its handle again. Each start claims the handles and emails of users and orgs that have none claimed (`fillClaims`); a handle a user and an org both had goes to the first one found.
@@ -164,7 +165,7 @@ REST API only. No Socket.IO endpoints.
 | 307 redirects (§4.12) | None: `authorize` is a `POST` answering JSON, the page then navigates | By construction |
 | Clickjacking (§4.16) | `X-Frame-Options: DENY` on every dashboard page | `server/tests/dashboard-csp.test.ts`; "another site may frame the consent page" |
 | No CORS at the authorization endpoint (§2.6) | `cors()` on all routes, without credentials. The consent page is static; `POST /oauth2/authorize` takes the dashboard JWT from a header, which no other site can read | By construction |
-| `http` redirect URIs only for loopback (§2.6, MUST) | **Not done**: an app may register any `http(s)` URI. A code seen in transit is useless without its verifier, which never leaves the app | — |
+| `http` redirect URIs only for loopback (§2.6, MUST) | https, or http on `localhost`, `*.localhost`, `127.0.0.1`, `[::1]`: checked when an app is saved and again at authorize, for URIs stored before | Tests; "an app registers a redirect URI over http off localhost", "a code goes over http to a redirect URI stored before the check" |
 | Mix-up (§4.4) | Not applicable: apps log in only here, no other authorization servers | — |
 | Authorization server metadata (§2.6, RECOMMENDED) | Not for apps: the SDK knows the endpoints. Tool logins publish it | — |
 | Repeat authorization without the user (RFC 6749 §10.2, SHOULD NOT unless the client is ensured) | A returning user gets a code without a click: it goes only to a registered URI and needs the verifier | `frontend/src/views/OAuth2LoginView.test.ts` |

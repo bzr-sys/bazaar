@@ -189,6 +189,36 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body.error.message).toContain("redirect_uri");
         });
 
+        it("refuses a redirect URI over http off localhost, stored before the check", async () => {
+          const { dbs, serverConfig } = ctx();
+          await bazaarDb(dbs).insertOne(collectionNames.apps, {
+            id: "oauth2-plain-http-app",
+            ownerId: userId,
+            name: "Plain",
+            redirectUris: ["http://plain.example/cb"],
+            url: "http://plain.example",
+          });
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/authorize`)
+            .set(
+              "Authorization",
+              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            )
+            .send({
+              client_id: "oauth2-plain-http-app",
+              redirect_uri: "http://plain.example/cb",
+              response_type: "code",
+              ...challenge,
+            });
+
+          expect(res.body).toEqual({
+            error: {
+              message:
+                "Invalid client: `redirect_uri` must use https, or http on localhost",
+            },
+          });
+        });
+
         it.each([
           ["registered without, sent with", "http://localhost:8080/"],
           ["registered with, sent without", "http://localhost:4000"],

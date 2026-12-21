@@ -75,6 +75,32 @@ export function redirectUriMatches(registered: string[], uri: string): boolean {
   return registered.some((r) => strip(r) === strip(uri));
 }
 
+/** Refusal for a redirect URI over plain http off the machine */
+export const insecureRedirectMessage = "must use https, or http on localhost";
+
+/**
+ * Codes travel only over TLS, or stay on the machine (RFC 9700 §2.6):
+ * https, or http on loopback. `*.localhost` is loopback too (RFC 6761,
+ * browsers never ask DNS): the dev tools give each person one.
+ */
+export function secureRedirect(uri: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(uri);
+  } catch {
+    return false;
+  }
+  const host = url.hostname;
+  return (
+    url.protocol === "https:" ||
+    (url.protocol === "http:" &&
+      (host === "localhost" ||
+        host.endsWith(".localhost") ||
+        host === "127.0.0.1" ||
+        host === "[::1]"))
+  );
+}
+
 const str = (v: unknown): string | undefined =>
   typeof v === "string" && v !== "" ? v : undefined;
 
@@ -108,6 +134,12 @@ export const authorize = (config: ServerConfig) => {
       return refuse(
         "Invalid client: `redirect_uri` does not match client value" +
           `. Got ${redirectUri}, valid is ${app.redirectUris}`,
+      );
+    }
+    // Also for URIs stored before apps had to register https
+    if (!secureRedirect(redirectUri)) {
+      return refuse(
+        `Invalid client: \`redirect_uri\` ${insecureRedirectMessage}`,
       );
     }
     if (body.response_type !== "code") {
