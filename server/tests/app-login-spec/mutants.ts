@@ -13,6 +13,8 @@ export const runs: Run[] = [
       "tests/oauth2.test.ts",
       "tests/oauth2-model.test.ts",
       "tests/auth.test.ts",
+      "tests/app-login-spec/exchange.test.ts",
+      "tests/dashboard-csp.test.ts",
     ],
     ".",
   ],
@@ -30,6 +32,24 @@ export const mutants: Mutant[] = [
     "controllers/oauth2.ts",
     "!redirectUriMatches(app.redirectUris, redirectUri)",
     "false",
+  ],
+  [
+    "a token is issued straight to the redirect URI (implicit grant)",
+    "controllers/oauth2.ts",
+    'if (body.response_type !== "code") {',
+    "if (false) {",
+  ],
+  [
+    "an older code still works after a newer one",
+    "controllers/oauth2.ts",
+    "existing != null",
+    "false",
+  ],
+  [
+    "another site may frame the consent page",
+    "server.ts",
+    'res.setHeader("X-Frame-Options", "DENY");',
+    "",
   ],
   [
     "a code is stored as is",
@@ -72,6 +92,18 @@ export const mutants: Mutant[] = [
     "controllers/oauth2.ts",
     'if (body.grant_type === "refresh_token") {',
     "if (false) {",
+  ],
+  [
+    "a grant other than a code is taken",
+    "controllers/oauth2.ts",
+    'if (body.grant_type !== "authorization_code") {',
+    "if (false) {",
+  ],
+  [
+    "a token answer may be cached",
+    "controllers/oauth2.ts",
+    'res.setHeader("Cache-Control", "no-store");',
+    "",
   ],
   [
     "a run-out app token works",

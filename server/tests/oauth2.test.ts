@@ -251,10 +251,14 @@ for (const { factory, name } of getDbCases()) {
               response_type: "code",
             });
 
-          expect(res.body.error.message).toBe(
-            "Invalid client: `redirect_uri` does not match client value" +
-              `. Got ${uri}, valid is ${redirectUri},http://localhost:8080,http://localhost:4000/`,
-          );
+          // Shown on the consent page, never a redirect (no open redirector)
+          expect(res.body).toEqual({
+            error: {
+              message:
+                "Invalid client: `redirect_uri` does not match client value" +
+                `. Got ${uri}, valid is ${redirectUri},http://localhost:8080,http://localhost:4000/`,
+            },
+          });
         });
 
         it("returns authorization code for valid request", async () => {
@@ -321,6 +325,32 @@ for (const { factory, name } of getDbCases()) {
             error: { message: "Invalid request: PKCE with S256 is required" },
           });
         });
+
+        it.each(["token", "code token", ""])(
+          "issues codes only: refuses response_type %j (no implicit grant)",
+          async (responseType) => {
+            const { serverConfig } = ctx();
+            const res = await request(serverWithConfig)
+              .post(`${oauth2Url}/authorize`)
+              .set(
+                "Authorization",
+                `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              )
+              .send({
+                client_id: appId,
+                redirect_uri: redirectUri,
+                response_type: responseType,
+                ...challenge,
+              });
+
+            expect(res.body).toEqual({
+              error: {
+                message:
+                  "Unsupported response type: `response_type` must be `code`",
+              },
+            });
+          },
+        );
 
         it("issues a code to a user with a handle and name", async () => {
           const { serverConfig } = ctx();
@@ -424,6 +454,8 @@ for (const { factory, name } of getDbCases()) {
             });
 
           expect(res.status).toBe(200);
+          // Never cached on the way
+          expect(res.headers["cache-control"]).toBe("no-store");
           // One token, no refresh token
           const { access_token } = res.body;
           expect(res.body).toEqual({ access_token, token_type: "Bearer" });
@@ -515,22 +547,27 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body.access_token).toBeDefined();
         });
 
-        it("returns error for invalid grant_type", async () => {
-          const res = await request(serverWithConfig)
-            .post(`${oauth2Url}/token`)
-            .type("form")
-            .send({
-              grant_type: "invalid_grant",
-              code: "some-code",
-              client_id: appId,
-              redirect_uri: redirectUri,
-            });
+        it.each(["password", "client_credentials", "invalid_grant", ""])(
+          "refuses grant_type %j: codes only",
+          async (grantType) => {
+            const res = await request(serverWithConfig)
+              .post(`${oauth2Url}/token`)
+              .type("form")
+              .send({
+                grant_type: grantType,
+                username: "test@oauth2.test",
+                password: "any",
+                code: "some-code",
+                client_id: appId,
+                redirect_uri: redirectUri,
+              });
 
-          expect(res.status).toBe(400);
-          expect(res.body.error.message).toBe(
-            "Unsupported grant type: `grant_type` is invalid",
-          );
-        });
+            expect(res.status).toBe(400);
+            expect(res.body.error.message).toBe(
+              "Unsupported grant type: `grant_type` is invalid",
+            );
+          },
+        );
 
         it("returns error for expired/invalid authorization code", async () => {
           const res = await request(serverWithConfig)

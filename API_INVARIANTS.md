@@ -143,6 +143,34 @@ REST API only. No Socket.IO endpoints.
 - A handle is 4–15 characters: letters, digits and underscores, stored lowercase (`handleValidation`, `server/controllers/login.ts`). An underscore is never first, last or doubled. Names in `server/utils/reserved-handles.ts` are refused, compared without underscores (`a_dmin` = `admin`) and in any case, as are handles that start with `bazaar` or `bzr`, or contain one of them and a role word (`official_bazaar`). Lookups by handle (`byHandle`, `users.find`) lowercase their input. Handles claimed before these rules may be longer than 15 and stay valid
 - `/auth/complete-profile` refuses a different handle once the user has one ("Handle can't be changed")
 
+### App logins against RFC 9700
+
+[RFC 9700](https://www.rfc-editor.org/rfc/rfc9700) (OAuth 2.0 Security Best Current Practice), for `/oauth2/authorize` and `/oauth2/token`. Proof: tests in `server/tests/oauth2.test.ts`; the property test `server/tests/app-login-spec/exchange.test.ts` (random authorize, swap, wait sequences against a model); mutants in `server/tests/app-login-spec/mutants.ts` (`pnpm spec:mutants app-login`), named here in quotes.
+
+| RFC 9700 | Here | Proof |
+|---|---|---|
+| Redirect URIs matched exactly, no patterns (§2.1, §4.1.3) | Exact except one trailing `/` on the path, on purpose: the same page on the same server. Plain string comparison: no parsing, prefixes or patterns | Tests, property; "a code is issued to a redirect URI the app didn't register" |
+| Authorization server not an open redirector (§4.11.2, §4.18) | `authorize` refusals are JSON the consent page shows, never a redirect; the page goes only to the server's `redirectURL`, and only to `http(s)` | Tests (whole answer), property, `frontend/src/views/OAuth2LoginView.test.ts` |
+| PKCE, `S256` (§2.1.1) | Required for every code; `plain` and none refused | Tests; "a code is issued without PKCE S256" |
+| PKCE downgrade (§4.8) | No code without a challenge, so no swap without its verifier | Tests, property; "a code is swapped without its verifier" |
+| Code injection (§4.5) | A code works once (also when refused), 5 min, for its app, at the URI it went to, with its verifier; a newer code replaces the older | Tests, property; "…swapped twice", "…for another app", "…after its 5 minutes", "…at another redirect URI", "an older code still works after a newer one" |
+| CSRF (§4.7) | PKCE; `state` passed back when sent | Tests |
+| No implicit grant (§2.1.2) | `response_type` `code` only | Tests; "a token is issued straight to the redirect URI (implicit grant)" |
+| No password grant (§2.4) | `grant_type` `authorization_code` only | Tests; "a grant other than a code is taken" |
+| Refresh tokens rotated or sender-constrained (§2.2.2, §4.14) | No refresh tokens | Tests; "a refresh token is taken" |
+| Access tokens sender-constrained (§2.2.1, SHOULD) | **Not done**: bearer tokens, as DPoP would need a key in every app. Instead: one app per token, stored as a hash, ends after the idle time, revocable | "a run-out app token works", "an app token is looked up as is", "an unknown app token connects" |
+| Token answers not cached (RFC 6749 §5.1) | `Cache-Control: no-store` | Tests; "a token answer may be cached" |
+| Codes in Referer and history (§4.2, §4.3) | The consent page's URL holds no code; a code in the app's URL works once, for 5 min | As code injection |
+| 307 redirects (§4.12) | None: `authorize` is a `POST` answering JSON, the page then navigates | By construction |
+| Clickjacking (§4.16) | `X-Frame-Options: DENY` on every dashboard page | `server/tests/dashboard-csp.test.ts`; "another site may frame the consent page" |
+| No CORS at the authorization endpoint (§2.6) | `cors()` on all routes, without credentials. The consent page is static; `POST /oauth2/authorize` takes the dashboard JWT from a header, which no other site can read | By construction |
+| `http` redirect URIs only for loopback (§2.6, MUST) | **Not done**: an app may register any `http(s)` URI. A code seen in transit is useless without its verifier, which never leaves the app | — |
+| Mix-up (§4.4) | Not applicable: apps log in only here, no other authorization servers | — |
+| Authorization server metadata (§2.6, RECOMMENDED) | Not for apps: the SDK knows the endpoints. Tool logins publish it | — |
+| Repeat authorization without the user (RFC 6749 §10.2, SHOULD NOT unless the client is ensured) | A returning user gets a code without a click: it goes only to a registered URI and needs the verifier | `frontend/src/views/OAuth2LoginView.test.ts` |
+| Code reuse revokes its tokens (RFC 6749 §4.1.2, SHOULD) | **Not done**: a used code's hash is gone, so a replay is an unknown code, refused. PKCE keeps a stolen code useless | — |
+
+
 ### Incomplete profiles
 
 A profile is complete when the user has a non-empty handle and name (`isProfileComplete` in `server/utils/profile.ts`). A complete profile cannot become incomplete again: `PUT /users/` rejects an empty name, and the handle cannot be changed. Until then the user can only read their own profile and finish it. Refusals use `ErrorTypes.ProfileIncomplete` (31) in each surface's own shape (`server/middleware/profile-gate.ts`):
