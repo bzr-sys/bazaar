@@ -629,7 +629,7 @@ for (const { factory, name } of getDbCases())
         .send({
           name: "Audit Test App",
           url: "http://audit-test.local",
-          redirectUris: ["http://audit-test.local"],
+          redirectUris: ["https://audit-test.local"],
         });
 
       expect(res.status).toBe(201);

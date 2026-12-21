@@ -268,30 +268,26 @@ for (const t of testCases) {
 }
 
 describe("authenticateSocket", () => {
-  // Mock OAuth2 server
-  const createMockOAuth2Server = (shouldSucceed, sessionData = {}) => ({
-    authenticate: vi.fn().mockImplementation(async () => {
-      if (shouldSucceed as boolean) {
-        return {
-          user: {
-            id:
-              (sessionData as Record<string, unknown>).userId ??
-              "socket-user-id",
-          },
-          client: {
-            id:
-              (sessionData as Record<string, unknown>).appId ?? "socket-app-id",
-          },
-          scope: (sessionData as Record<string, unknown>).scope ?? "read write",
-          accessTokenExpiresAt:
-            (sessionData as Record<string, unknown>).accessTokenExpiresAt ??
-            new Date(Date.now() + 3600000),
-        };
-      } else {
-        throw new Error("OAuth2 authentication failed");
-      }
-    }),
-  });
+  // App logins by token: the session a token is of, or none
+  const createMockSessions = (shouldSucceed, sessionData = {}) => {
+    const data = sessionData as Record<string, unknown>;
+    return {
+      byAccessTokenHash: vi.fn().mockImplementation(async () => ({
+        success: true,
+        value: (shouldSucceed as boolean)
+          ? {
+              id: "socket-session-id",
+              userId: data.userId ?? "socket-user-id",
+              appId: data.appId ?? "socket-app-id",
+              scope: String(data.scope ?? "read write").split(" "),
+              accessTokenExpiresAt:
+                data.accessTokenExpiresAt ?? new Date(Date.now() + 3600000),
+            }
+          : null,
+      })),
+      update: vi.fn().mockResolvedValue({ success: true, value: undefined }),
+    };
+  };
 
   // Mock stores and app data. Every user has a finished profile unless listed.
   const createMockDeps = (
@@ -348,16 +344,16 @@ describe("authenticateSocket", () => {
   });
 
   it("returns error when no token provided", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
+    const sessions = createMockSessions(true);
     const mockDeps = createMockDeps();
     const socket = createMockSocket(undefined);
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
@@ -365,55 +361,56 @@ describe("authenticateSocket", () => {
   });
 
   it("returns error when token is empty string", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
+    const sessions = createMockSessions(true);
     const mockDeps = createMockDeps();
     const socket = createMockSocket("");
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
     expect(next.mock.calls[0][0].message).toBe("No token provided");
   });
 
-  it("returns error when OAuth2 authentication fails", async () => {
-    const oauth2Server = createMockOAuth2Server(false);
+  it("refuses an unknown app token, saying so", async () => {
+    const sessions = createMockSessions(false);
     const mockDeps = createMockDeps();
     const socket = createMockSocket("valid-looking-token");
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
-    expect(next).toHaveBeenCalledWith(expect.any(Error));
-    expect(oauth2Server.authenticate).toHaveBeenCalled();
+    expect(next.mock.calls[0][0].message).toBe(
+      "Invalid token: unknown or expired",
+    );
+    expect(sessions.byAccessTokenHash).toHaveBeenCalled();
   });
 
   it("marks a failure on the server's side, so the SDK tries again", async () => {
-    const oauth2Server = {
-      authenticate: vi
-        .fn()
-        .mockRejectedValue(
-          Object.assign(new Error("ServerError: DB down"), { code: 503 }),
-        ),
+    const sessions = {
+      byAccessTokenHash: vi.fn().mockResolvedValue({
+        success: false,
+        error: { message: "DB down" },
+      }),
     };
     const mockDeps = createMockDeps();
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server as never,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0].data).toEqual({
@@ -430,10 +427,13 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      createMockOAuth2Server(true) as never,
-      mockDeps.stores as unknown as BazaarStores,
+      {
+        ...mockDeps.stores,
+        sessions: createMockSessions(true),
+      } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0]).toMatchObject({
@@ -447,17 +447,20 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      createMockOAuth2Server(false),
-      mockDeps.stores as unknown as BazaarStores,
+      {
+        ...mockDeps.stores,
+        sessions: createMockSessions(false),
+      } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("token"), next);
 
     expect(next.mock.calls[0][0].data).toBeUndefined();
   });
 
   it("calls appData.acquire for valid token", async () => {
-    const oauth2Server = createMockOAuth2Server(true, {
+    const sessions = createMockSessions(true, {
       userId: "user-123",
       appId: "app-456",
     });
@@ -466,10 +469,10 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(mockDeps.appData.acquire).toHaveBeenCalledWith(
@@ -480,8 +483,9 @@ describe("authenticateSocket", () => {
   });
 
   it("sets socket.userId, appId, scope, accessTokenExpiresAt for valid token", async () => {
-    const expiresAt = new Date(Date.now() + 3600000);
-    const oauth2Server = createMockOAuth2Server(true, {
+    // Not due for extending: the socket ends with the login
+    const expiresAt = new Date(Date.now() + 86_000_000);
+    const sessions = createMockSessions(true, {
       userId: "user-123",
       appId: "app-456",
       scope: "read write delete",
@@ -492,45 +496,45 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(socket.userId).toBe("user-123");
     expect(socket.appId).toBe("app-456");
     expect(socket.scope).toEqual(["read", "write", "delete"]);
-    expect(socket.accessTokenExpiresAt).toBe(expiresAt);
+    expect(socket.accessTokenExpiresAt).toEqual(expiresAt);
   });
 
   it("initializes socket.changefeeds as empty object", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
+    const sessions = createMockSessions(true);
     const mockDeps = createMockDeps();
     const socket = createMockSocket("valid-token");
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(socket.changefeeds).toEqual({});
   });
 
   it("calls next() without error for valid authentication", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
+    const sessions = createMockSessions(true);
     const mockDeps = createMockDeps();
     const socket = createMockSocket("valid-token");
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith();
@@ -538,7 +542,7 @@ describe("authenticateSocket", () => {
   });
 
   it("handles scope with single value", async () => {
-    const oauth2Server = createMockOAuth2Server(true, {
+    const sessions = createMockSessions(true, {
       userId: "user-123",
       appId: "app-456",
       scope: "read",
@@ -548,26 +552,26 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(socket.scope).toEqual(["read"]);
   });
 
   it("returns error when appData.acquire fails", async () => {
-    const oauth2Server = createMockOAuth2Server(true);
+    const sessions = createMockSessions(true);
     const mockDeps = createMockDeps(false);
     const socket = createMockSocket("valid-token");
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(socket, next);
 
     expect(next).toHaveBeenCalledWith(expect.any(Error));
@@ -586,27 +590,30 @@ describe("authenticateSocket", () => {
     const next = vi.fn();
 
     await authenticateSocket(
-      createMockOAuth2Server(true) as never,
-      mockDeps.stores as unknown as BazaarStores,
+      {
+        ...mockDeps.stores,
+        sessions: createMockSessions(true),
+      } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("valid-token"), next);
 
     expect(next).toHaveBeenCalledWith();
   });
 
   it("refuses an incomplete profile before acquiring a database", async () => {
-    const oauth2Server = createMockOAuth2Server(true, { userId: "user-new" });
+    const sessions = createMockSessions(true, { userId: "user-new" });
     const mockDeps = createMockDeps(true, {
       "user-new": { id: "user-new", name: "No Handle" },
     });
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("valid-token"), next);
 
     expect(next.mock.calls[0][0].data).toEqual({
@@ -616,15 +623,15 @@ describe("authenticateSocket", () => {
   });
 
   it("refuses a token whose user no longer exists", async () => {
-    const oauth2Server = createMockOAuth2Server(true, { userId: "user-gone" });
+    const sessions = createMockSessions(true, { userId: "user-gone" });
     const mockDeps = createMockDeps(true, { "user-gone": null });
     const next = vi.fn();
 
     await authenticateSocket(
-      oauth2Server,
-      mockDeps.stores as unknown as BazaarStores,
+      { ...mockDeps.stores, sessions } as unknown as BazaarStores,
       mockDeps.appData as unknown as AppData,
       mockGetDbName,
+      86_400_000,
     )(createMockSocket("valid-token"), next);
 
     expect(next.mock.calls[0][0].message).toBe("User does not exist");

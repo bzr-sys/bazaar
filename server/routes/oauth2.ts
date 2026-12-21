@@ -1,5 +1,4 @@
 import express from "express";
-import type OAuth2Server from "@node-oauth/oauth2-server";
 
 import {
   authorize,
@@ -10,10 +9,7 @@ import {
 import { authenticate } from "../middleware/auth.ts";
 import type { ServerConfig } from "../types/index.ts";
 
-export const oauth2Router = (
-  config: ServerConfig,
-  server: OAuth2Server,
-): express.Router => {
+export const oauth2Router = (config: ServerConfig): express.Router => {
   const router = express.Router();
 
   router.get("/app/:appId", getApp(config));
@@ -22,8 +18,8 @@ export const oauth2Router = (
     authenticate(config),
     getAppAuthorization(config),
   );
-  router.post("/authorize", authenticate(config), authorize(config, server));
-  router.post("/token", token(config, server)); // Sends back token, used by bazaar-js
+  router.post("/authorize", authenticate(config), authorize(config));
+  router.post("/token", token(config)); // Sends back token, used by bazaar-js
 
   return router;
 };

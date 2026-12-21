@@ -24,7 +24,7 @@ for (const { factory, name } of getDbCases()) {
         appId: "my-app-id",
         appName: "My App",
         appUrl: "http://localhost:8080",
-        redirectUris: ["http://localhost:8080", "http://myapp.com"],
+        redirectUris: ["http://localhost:8080", "https://myapp.com"],
       };
 
       const notMe = {
@@ -132,7 +132,7 @@ for (const { factory, name } of getDbCases()) {
           const res = await exec("", {
             name: "New App Name",
             url: "http://new-app.com",
-            redirectUris: ["http://new-app.com"],
+            redirectUris: ["https://new-app.com"],
           });
 
           expect(res.status).toBe(401);
@@ -145,7 +145,7 @@ for (const { factory, name } of getDbCases()) {
             {
               name: invalidAppName,
               url: "http://new-app.com",
-              redirectUris: ["http://new-app.com"],
+              redirectUris: ["https://new-app.com"],
             },
           );
 
@@ -170,7 +170,7 @@ for (const { factory, name } of getDbCases()) {
           const { serverConfig } = ctx();
           const res = await exec(
             genAuthToken(me.userId, serverConfig.jwtPrivateKey),
-            { name: "Evil", url, redirectUris: ["http://new-app.com"] },
+            { name: "Evil", url, redirectUris: ["https://new-app.com"] },
           );
 
           expect(res.status).toBe(400);
@@ -188,25 +188,45 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body.message).toMatch(/"redirectUris\[0\]" /);
         });
 
-        it.each(["https://new-app.com/a?b=c#d", "http://localhost:3000/"])(
-          "accepts %j",
-          async (url) => {
-            const { serverConfig } = ctx();
-            const res = await exec(
-              genAuthToken(me.userId, serverConfig.jwtPrivateKey),
-              { name: "Fine", url, redirectUris: [url] },
-            );
+        it.each([
+          "http://new-app.com/cb",
+          "http://192.168.1.5:5173/",
+          "http://localhost.evil.com/",
+        ])("refuses %j as redirect URI: codes over TLS only", async (uri) => {
+          const { serverConfig } = ctx();
+          const res = await exec(
+            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            { name: "Plain", url: "http://new-app.com", redirectUris: [uri] },
+          );
 
-            expect(res.status).toBe(201);
-          },
-        );
+          expect(res.status).toBe(400);
+          expect(res.body).toEqual({
+            message: '"redirectUris[0]" must use https, or http on localhost. ',
+          });
+        });
+
+        it.each([
+          "https://new-app.com/a?b=c#d",
+          "http://localhost:3000/",
+          "http://127.0.0.1:5173/cb",
+          "http://[::1]:5173/",
+          "http://dana.localhost:5173/",
+        ])("accepts %j", async (url) => {
+          const { serverConfig } = ctx();
+          const res = await exec(
+            genAuthToken(me.userId, serverConfig.jwtPrivateKey),
+            { name: "Fine", url, redirectUris: [url] },
+          );
+
+          expect(res.status).toBe(201);
+        });
 
         it("should create an app belonging to the user", async () => {
           const { dbs, serverConfig } = ctx();
           const body = {
             name: "New App Name",
             url: "http://new-app.com",
-            redirectUris: ["http://new-app.com"],
+            redirectUris: ["https://new-app.com"],
           };
           const res = await exec(
             genAuthToken(me.userId, serverConfig.jwtPrivateKey),
@@ -234,7 +254,7 @@ for (const { factory, name } of getDbCases()) {
           const body = {
             name: "New App Name",
             url: "http://new-app.com",
-            redirectUris: ["http://new-app.com"],
+            redirectUris: ["https://new-app.com"],
           };
           const res = await exec(
             genAuthToken(me.userId, serverConfig.jwtPrivateKey),
@@ -324,7 +344,7 @@ for (const { factory, name } of getDbCases()) {
           const res = await exec("", me.appId, {
             redirectUris: [
               "http://localhost:8080/updated",
-              "http://myapp.com/updated",
+              "https://myapp.com/updated",
             ],
           });
           expect(res.status).toBe(401);
@@ -364,7 +384,7 @@ for (const { factory, name } of getDbCases()) {
               url: "http://some-app.com",
               redirectUris: [
                 "http://localhost:8080/updated",
-                "http://myapp.com/updated",
+                "https://myapp.com/updated",
               ],
             },
           );
@@ -380,7 +400,7 @@ for (const { factory, name } of getDbCases()) {
             {
               redirectUris: [
                 "http://localhost:8080/updated",
-                "http://myapp.com/updated",
+                "https://myapp.com/updated",
               ],
             },
           );
@@ -408,7 +428,7 @@ for (const { factory, name } of getDbCases()) {
             url: me.appUrl,
             redirectUris: [
               "http://localhost:8080/updated",
-              "http://myapp.com/updated",
+              "https://myapp.com/updated",
             ],
           };
           const res = await exec(
@@ -434,7 +454,7 @@ for (const { factory, name } of getDbCases()) {
             url: me.appUrl,
             redirectUris: [
               "http://localhost:8080/updated",
-              "http://myapp.com/updated",
+              "https://myapp.com/updated",
             ],
           };
           const res = await exec(

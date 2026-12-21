@@ -16,7 +16,7 @@ This launches a mock Bazaar server on port 3377, with an app with ID "test" (her
 bzr mock [options]
   -i app ID. Default 'test'.
   -u app URL. Default 'http://localhost:8080'.
-  -r redirect URI. Can be given several times. Default: the app URL.
+  -r redirect URI: https, or http on localhost. Can be given several times. Default: the app URL.
   -n app name. Default 'Test App'.
   -o the app owner's email. Log in with it to manage the app. Default 'owner@example.com'.
   -p port. Default 3377.

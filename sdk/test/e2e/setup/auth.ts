@@ -1,8 +1,14 @@
+import { createHash } from "node:crypto";
 import { BAZAAR_URI, APP_ID, LOGIN_REDIRECT_URI } from "./constants";
+
+// PKCE, as the SDK's login does
+const codeVerifier = "e2e-verifier-".padEnd(43, "x");
+const codeChallenge = createHash("sha256")
+  .update(codeVerifier)
+  .digest("base64url");
 
 export interface AuthResult {
   accessToken: string;
-  refreshToken: string;
   userId: string;
   jwtToken: string;
 }
@@ -44,6 +50,8 @@ export async function authenticateUser(options: {
       response_type: "code",
       state: "test-state",
       scope: "openid profile email",
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
     }),
   });
   if (!authorizeRes.ok) {
@@ -64,6 +72,7 @@ export async function authenticateUser(options: {
     code: authorizationCode,
     client_id: APP_ID,
     redirect_uri: LOGIN_REDIRECT_URI,
+    code_verifier: codeVerifier,
   });
   const tokenRes = await fetch(`${BAZAAR_URI}/api/v1/oauth2/token`, {
     method: "POST",
@@ -79,7 +88,6 @@ export async function authenticateUser(options: {
 
   return {
     accessToken: tokenData.access_token,
-    refreshToken: tokenData.refresh_token,
     userId,
     jwtToken,
   };

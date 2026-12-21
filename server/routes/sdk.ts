@@ -1,6 +1,5 @@
 import express from "express";
 import multer from "multer";
-import type OAuth2Server from "@node-oauth/oauth2-server";
 import type { ServerConfig } from "../types/index.ts";
 import {
   authenticateFileRequest,
@@ -23,13 +22,10 @@ const upload = multer({
  * SDK-facing REST router mounted at /sdk-api/v1.
  * Uses OAuth2 token auth (same as Socket.IO).
  */
-export const sdkRouter = (
-  config: ServerConfig,
-  oauth2Server: OAuth2Server,
-): express.Router => {
+export const sdkRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
   router.use(auditMiddleware(config, "sdk-rest"));
-  const auth = authenticateSdkRequest(config, oauth2Server);
+  const auth = authenticateSdkRequest(config);
   // After auth, before the body is read
   const limit =
     (name: string): express.RequestHandler =>
@@ -60,7 +56,7 @@ export const sdkRouter = (
   );
   router.get(
     "/files/:fileId",
-    authenticateFileRequest(config, oauth2Server),
+    authenticateFileRequest(config),
     limit(rateLimitNames.download),
     downloadFile(config),
   );

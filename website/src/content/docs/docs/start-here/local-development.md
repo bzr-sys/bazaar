@@ -16,7 +16,7 @@ You can change these defaults with the following options.
 npx @bzr/bazaar-cli mock [options]
   -i specify app ID. It is optional and defaults to 'test'.
   -u specify app URL. It is optional and defaults to 'http://localhost:8080'.
-  -r specify redirect URI. Can be specified multiple times. It is optional and defaults to app URL.
+  -r specify redirect URI: https, or http on localhost. Can be specified multiple times. It is optional and defaults to app URL.
   -n specify app name. Default is 'Test App'.
   -o specify the app owner's email. Log in with it to manage the app. Default is 'owner@example.com'.
   -p specify port. Default is 3377.

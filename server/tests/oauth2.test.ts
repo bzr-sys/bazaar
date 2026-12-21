@@ -11,6 +11,8 @@ import type { ServerConfig } from "../types/config.ts";
 import type http from "http";
 import { bazaarDb } from "./helpers/bazaar-db.ts";
 import { hashSecret } from "../utils/secret-hash.ts";
+import { unwrap } from "../types/result.ts";
+import { challenge, codeVerifier } from "./helpers/pkce.ts";
 
 for (const { factory, name } of getDbCases()) {
   describe(name, () => {
@@ -187,6 +189,36 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body.error.message).toContain("redirect_uri");
         });
 
+        it("refuses a redirect URI over http off localhost, stored before the check", async () => {
+          const { dbs, serverConfig } = ctx();
+          await bazaarDb(dbs).insertOne(collectionNames.apps, {
+            id: "oauth2-plain-http-app",
+            ownerId: userId,
+            name: "Plain",
+            redirectUris: ["http://plain.example/cb"],
+            url: "http://plain.example",
+          });
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/authorize`)
+            .set(
+              "Authorization",
+              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            )
+            .send({
+              client_id: "oauth2-plain-http-app",
+              redirect_uri: "http://plain.example/cb",
+              response_type: "code",
+              ...challenge,
+            });
+
+          expect(res.body).toEqual({
+            error: {
+              message:
+                "Invalid client: `redirect_uri` must use https, or http on localhost",
+            },
+          });
+        });
+
         it.each([
           ["registered without, sent with", "http://localhost:8080/"],
           ["registered with, sent without", "http://localhost:4000"],
@@ -204,6 +236,7 @@ for (const { factory, name } of getDbCases()) {
               redirect_uri: uri,
               response_type: "code",
               state: "slash",
+              ...challenge,
             });
 
           expect(res.body.error).toBeUndefined();
@@ -220,6 +253,7 @@ for (const { factory, name } of getDbCases()) {
               code: res.body.data.authorizationCode,
               client_id: appId,
               redirect_uri: uri,
+              code_verifier: codeVerifier,
             });
           expect(token.status).toBe(200);
           expect(token.body.access_token).toBeDefined();
@@ -247,10 +281,14 @@ for (const { factory, name } of getDbCases()) {
               response_type: "code",
             });
 
-          expect(res.body.error.message).toBe(
-            "Invalid client: `redirect_uri` does not match client value" +
-              `. Got ${uri}, valid is ${redirectUri},http://localhost:8080,http://localhost:4000/`,
-          );
+          // Shown on the consent page, never a redirect (no open redirector)
+          expect(res.body).toEqual({
+            error: {
+              message:
+                "Invalid client: `redirect_uri` does not match client value" +
+                `. Got ${uri}, valid is ${redirectUri},http://localhost:8080,http://localhost:4000/`,
+            },
+          });
         });
 
         it("returns authorization code for valid request", async () => {
@@ -265,19 +303,84 @@ for (const { factory, name } of getDbCases()) {
               client_id: appId,
               redirect_uri: redirectUri,
               response_type: "code",
+              state: "s 1",
+              ...challenge,
             });
 
           expect(res.status).toBe(200);
-          // Either returns data with authorization code, or error
-          if (res.body.data != null) {
-            expect(res.body.data.authorizationCode).toBeDefined();
-            expect(res.body.redirectURL).toBeDefined();
-            expect(res.body.redirectURL).toContain(redirectUri);
-          } else {
-            // OAuth2 may return error if request is incomplete
-            expect(res.body.error).toBeDefined();
-          }
+          const code = res.body.data.authorizationCode as string;
+          expect(res.body).toEqual({
+            data: { authorizationCode: code },
+            redirectURL: `${redirectUri}?code=${code}&state=s+1`,
+          });
+          // Stored as its hash only
+          const auths = unwrap(await ctx().dbs.stores.appAuths.of(userId));
+          expect(auths[0]).toMatchObject({
+            authorizationCode: hashSecret(code),
+            codeChallenge: challenge.code_challenge,
+          });
+          expect(JSON.stringify(auths)).not.toContain(code);
         });
+
+        it.each([
+          ["no challenge", {}],
+          [
+            "a plain one",
+            {
+              code_challenge: codeVerifier,
+              code_challenge_method: "plain",
+            },
+          ],
+          ["no method", { code_challenge: challenge.code_challenge }],
+          [
+            "a malformed one",
+            { code_challenge: "short", code_challenge_method: "S256" },
+          ],
+        ])("refuses a code with %s (PKCE S256 required)", async (_, pkce) => {
+          const { serverConfig } = ctx();
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/authorize`)
+            .set(
+              "Authorization",
+              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+            )
+            .send({
+              client_id: appId,
+              redirect_uri: redirectUri,
+              response_type: "code",
+              ...pkce,
+            });
+
+          expect(res.body).toEqual({
+            error: { message: "Invalid request: PKCE with S256 is required" },
+          });
+        });
+
+        it.each(["token", "code token", ""])(
+          "issues codes only: refuses response_type %j (no implicit grant)",
+          async (responseType) => {
+            const { serverConfig } = ctx();
+            const res = await request(serverWithConfig)
+              .post(`${oauth2Url}/authorize`)
+              .set(
+                "Authorization",
+                `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              )
+              .send({
+                client_id: appId,
+                redirect_uri: redirectUri,
+                response_type: responseType,
+                ...challenge,
+              });
+
+            expect(res.body).toEqual({
+              error: {
+                message:
+                  "Unsupported response type: `response_type` must be `code`",
+              },
+            });
+          },
+        );
 
         it("issues a code to a user with a handle and name", async () => {
           const { serverConfig } = ctx();
@@ -292,6 +395,7 @@ for (const { factory, name } of getDbCases()) {
               redirect_uri: redirectUri,
               response_type: "code",
               state: "state-1",
+              ...challenge,
             });
 
           expect(res.status).toBe(200);
@@ -359,6 +463,7 @@ for (const { factory, name } of getDbCases()) {
               redirect_uri: redirectUri,
               response_type: "code",
               state: "state-1",
+              ...challenge,
             });
 
           authorizationCode = res.body.data?.authorizationCode;
@@ -375,24 +480,28 @@ for (const { factory, name } of getDbCases()) {
               code: authorizationCode,
               client_id: appId,
               redirect_uri: redirectUri,
+              code_verifier: codeVerifier,
             });
 
           expect(res.status).toBe(200);
-          expect(res.body.access_token).toBeDefined();
-          expect(res.body.refresh_token).toBeDefined();
+          // Never cached on the way
+          expect(res.headers["cache-control"]).toBe("no-store");
+          // One token, no refresh token
+          const { access_token } = res.body;
+          expect(res.body).toEqual({ access_token, token_type: "Bearer" });
 
-          // Stored as hashes only
-          const { access_token, refresh_token } = res.body;
-          const rows = (await ctx().serverConfig.stores.sessions.of(
-            userId,
-          )) as { success: true; value: Record<string, unknown>[] };
-          const row = rows.value.find(
+          // Stored as its hash only, ending after the idle time
+          const rows = unwrap(
+            await ctx().serverConfig.stores.sessions.of(userId),
+          );
+          const row = rows.find(
             (s) => s.accessTokenHash === hashSecret(access_token),
           );
-          expect(row?.refreshTokenHash).toBe(hashSecret(refresh_token));
-          const stored = JSON.stringify(rows.value);
-          expect(stored).not.toContain(access_token);
-          expect(stored).not.toContain(refresh_token);
+          expect(row).toMatchObject({ appId, scope: [] });
+          expect(row?.refreshTokenHash).toBeUndefined();
+          const ends = new Date(row!.accessTokenExpiresAt!).getTime();
+          expect(ends - Date.now()).toBeGreaterThan(86_400_000 - 60_000);
+          expect(JSON.stringify(rows)).not.toContain(access_token);
         });
 
         it("refuses an authorization code used before", async () => {
@@ -404,9 +513,10 @@ for (const { factory, name } of getDbCases()) {
               code: authorizationCode,
               client_id: appId,
               redirect_uri: redirectUri,
+              code_verifier: codeVerifier,
             });
 
-          expect(res.status).toBe(500);
+          expect(res.status).toBe(400);
           expect(res.body.error.message).toBe(
             "Invalid grant: authorization code is invalid",
           );
@@ -426,6 +536,7 @@ for (const { factory, name } of getDbCases()) {
                 redirect_uri: "http://localhost:8080",
                 response_type: "code",
                 state: "state-2",
+                ...challenge,
               });
           const token = (code: string, uri: string) =>
             request(serverWithConfig)
@@ -436,6 +547,7 @@ for (const { factory, name } of getDbCases()) {
                 code,
                 client_id: appId,
                 redirect_uri: uri,
+                code_verifier: codeVerifier,
               });
 
           const first = await authorize();
@@ -443,9 +555,17 @@ for (const { factory, name } of getDbCases()) {
             first.body.data.authorizationCode,
             redirectUri,
           );
-          expect(refused.status).toBe(500);
+          expect(refused.status).toBe(400);
           expect(refused.body.error.message).toBe(
             "Invalid request: `redirect_uri` is invalid",
+          );
+          // Used up all the same
+          const again = await token(
+            first.body.data.authorizationCode,
+            "http://localhost:8080",
+          );
+          expect(again.body.error.message).toBe(
+            "Invalid grant: authorization code is invalid",
           );
 
           const second = await authorize();
@@ -457,20 +577,27 @@ for (const { factory, name } of getDbCases()) {
           expect(res.body.access_token).toBeDefined();
         });
 
-        it("returns error for invalid grant_type", async () => {
-          const res = await request(serverWithConfig)
-            .post(`${oauth2Url}/token`)
-            .type("form")
-            .send({
-              grant_type: "invalid_grant",
-              code: "some-code",
-              client_id: appId,
-              redirect_uri: redirectUri,
-            });
+        it.each(["password", "client_credentials", "invalid_grant", ""])(
+          "refuses grant_type %j: codes only",
+          async (grantType) => {
+            const res = await request(serverWithConfig)
+              .post(`${oauth2Url}/token`)
+              .type("form")
+              .send({
+                grant_type: grantType,
+                username: "test@oauth2.test",
+                password: "any",
+                code: "some-code",
+                client_id: appId,
+                redirect_uri: redirectUri,
+              });
 
-          expect(res.status).toBe(500);
-          expect(res.body.error).toBeDefined();
-        });
+            expect(res.status).toBe(400);
+            expect(res.body.error.message).toBe(
+              "Unsupported grant type: `grant_type` is invalid",
+            );
+          },
+        );
 
         it("returns error for expired/invalid authorization code", async () => {
           const res = await request(serverWithConfig)
@@ -481,89 +608,113 @@ for (const { factory, name } of getDbCases()) {
               code: "invalid-or-expired-code",
               client_id: appId,
               redirect_uri: redirectUri,
+              code_verifier: codeVerifier,
             });
 
-          expect(res.status).toBe(500);
-          expect(res.body.error).toBeDefined();
+          expect(res.status).toBe(400);
+          expect(res.body.error.message).toBe(
+            "Invalid grant: authorization code is invalid",
+          );
         });
-      });
 
-      describe("POST /oauth2/token with refresh_token", () => {
-        let refreshToken;
-
-        beforeAll(async () => {
-          // Re-create TestDbs so the authorize endpoint has fresh state
-          const { serverConfig } = ctx();
-          const freshDbs = await openTestDbs(factory, factory);
-          (serverConfig as Record<string, unknown>).dbs = freshDbs;
-
-          // Generate tokens first
-          const authRes = await request(serverWithConfig)
+        async function freshCode(): Promise<string> {
+          const res = await request(serverWithConfig)
             .post(`${oauth2Url}/authorize`)
             .set(
               "Authorization",
-              `Bearer ${genAuthToken(userId, serverConfig.jwtPrivateKey)}`,
+              `Bearer ${genAuthToken(userId, ctx().serverConfig.jwtPrivateKey)}`,
             )
             .send({
               client_id: appId,
               redirect_uri: redirectUri,
               response_type: "code",
-              state: "state-1",
+              ...challenge,
+            });
+          return res.body.data.authorizationCode as string;
+        }
+
+        it.each([
+          ["no verifier", {}],
+          ["another verifier", { code_verifier: "y".repeat(43) }],
+        ])("refuses a code with %s", async (_, verifier) => {
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/token`)
+            .type("form")
+            .send({
+              grant_type: "authorization_code",
+              code: await freshCode(),
+              client_id: appId,
+              redirect_uri: redirectUri,
+              ...verifier,
             });
 
-          const authCode = authRes.body.data?.authorizationCode;
-          if (authCode != null) {
-            const tokenRes = await request(serverWithConfig)
+          expect(res.status).toBe(400);
+          expect(res.body.error.message).toBe(
+            "Invalid grant: code verifier is invalid",
+          );
+        });
+
+        it("refuses a code for another app", async () => {
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/token`)
+            .type("form")
+            .send({
+              grant_type: "authorization_code",
+              code: await freshCode(),
+              client_id: "another-app",
+              redirect_uri: redirectUri,
+              code_verifier: codeVerifier,
+            });
+
+          expect(res.body.error.message).toBe(
+            "Invalid grant: authorization code is invalid",
+          );
+        });
+
+        it("refuses a code past its 5 minutes", async () => {
+          const code = await freshCode();
+          vi.useFakeTimers({ toFake: ["Date"] });
+          vi.setSystemTime(Date.now() + 5 * 60_000 + 1000);
+          try {
+            const res = await request(serverWithConfig)
               .post(`${oauth2Url}/token`)
               .type("form")
               .send({
                 grant_type: "authorization_code",
-                code: authCode,
+                code,
                 client_id: appId,
                 redirect_uri: redirectUri,
+                code_verifier: codeVerifier,
               });
-
-            refreshToken = tokenRes.body.refresh_token;
+            expect(res.body.error.message).toBe(
+              "Invalid grant: authorization code has expired",
+            );
+          } finally {
+            vi.useRealTimers();
           }
         });
+      });
 
-        it("returns refreshed tokens for valid refresh token", async () => {
-          expect(refreshToken).toBeDefined();
+      it("refuses a refresh grant: app tokens aren't refreshed", async () => {
+        const res = await request(serverWithConfig)
+          .post(`${oauth2Url}/token`)
+          .type("form")
+          .send({
+            grant_type: "refresh_token",
+            refresh_token: "any",
+            client_id: appId,
+          });
 
-          const res = await request(serverWithConfig)
-            .post(`${oauth2Url}/token`)
-            .type("form")
-            .send({
-              grant_type: "refresh_token",
-              refresh_token: refreshToken,
-              client_id: appId,
-            });
-
-          expect(res.status).toBe(200);
-          expect(res.body.access_token).toBeDefined();
-          expect(res.body.refresh_token).toBeDefined();
-        });
-
-        it("returns error for invalid refresh token", async () => {
-          const res = await request(serverWithConfig)
-            .post(`${oauth2Url}/token`)
-            .type("form")
-            .send({
-              grant_type: "refresh_token",
-              refresh_token: "invalid-refresh-token",
-              client_id: appId,
-            });
-
-          expect(res.status).toBe(500);
-          expect(res.body.error).toBeDefined();
+        expect(res.status).toBe(400);
+        expect(res.body).toEqual({
+          error: { message: "App tokens aren't refreshed: log in again" },
         });
       });
 
       describe("POST /oauth2/token for a user who has not finished onboarding", () => {
-        // Codes and refresh tokens issued before authorize checked profiles.
+        // Codes issued before authorize checked profiles.
         const incompleteId = "oauth2-token-incomplete";
         const code = "code-for-incomplete-user";
-        const refresh = "refresh-for-incomplete-user";
 
         beforeAll(async () => {
           const { dbs } = ctx();
@@ -575,46 +726,25 @@ for (const { factory, name } of getDbCases()) {
           await dbs.stores.appAuths.insert({
             userId: incompleteId,
             appId,
-            authorizationCode: code,
+            authorizationCode: hashSecret(code),
             expiresAt: inTenMinutes,
             redirectUri,
-            scope: "openid",
-          });
-          await dbs.stores.sessions.insert({
-            userId: incompleteId,
-            appId,
-            accessTokenHash: hashSecret("access-for-incomplete-user"),
-            accessTokenExpiresAt: inTenMinutes,
-            refreshTokenHash: hashSecret(refresh),
-            refreshTokenExpiresAt: inTenMinutes,
-            scope: "openid",
-            created: new Date(),
+            scope: ["openid"],
+            codeChallenge: challenge.code_challenge,
           });
         });
 
-        it.each([
-          [
-            "an authorization code",
-            {
+        it("refuses to exchange an authorization code", async () => {
+          const res = await request(serverWithConfig)
+            .post(`${oauth2Url}/token`)
+            .type("form")
+            .send({
               grant_type: "authorization_code",
               code,
               client_id: appId,
               redirect_uri: redirectUri,
-            },
-          ],
-          [
-            "a refresh token",
-            {
-              grant_type: "refresh_token",
-              refresh_token: refresh,
-              client_id: appId,
-            },
-          ],
-        ])("refuses to exchange %s", async (_label, form) => {
-          const res = await request(serverWithConfig)
-            .post(`${oauth2Url}/token`)
-            .type("form")
-            .send(form);
+              code_verifier: codeVerifier,
+            });
 
           expect(res.status).toBe(403);
           expect(res.body.error.type).toBe(ErrorTypes.ProfileIncomplete);

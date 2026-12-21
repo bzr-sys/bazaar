@@ -2,16 +2,10 @@ import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
 import history from "connect-history-api-fallback";
-import OAuth2Server from "@node-oauth/oauth2-server";
 import http from "http";
 import { Server } from "socket.io";
 
-import {
-  model,
-  sessionIdleMs,
-  touchSession,
-  touchStepMs,
-} from "./oauth2/model.ts";
+import { sessionIdleMs, touchSession, touchStepMs } from "./oauth2/model.ts";
 import type { SessionStore } from "./bazaar/types.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
@@ -121,20 +115,6 @@ export function closeAtExpiry(
 
 export const server = function (config: ServerConfig): http.Server {
   const idleMs = sessionIdleMs(config.env === envType.prod);
-  /*
-   * OAuth2 Stuff
-   */
-  const oauth2Server = new OAuth2Server({
-    model: model(
-      config.stores,
-      idleMs,
-    ) as unknown as OAuth2Server.AuthorizationCodeModel,
-    // Seconds. Unused this long, a login ends; use extends it (model.ts)
-    accessTokenLifetime: idleMs / 1000,
-    // allowEmptyState: true,
-    // allowExtendedTokenAttributes: true,
-  });
-
   /*
    * Bazaar App
    */
@@ -253,7 +233,7 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/tools", toolRouter(config));
   api.use("/app_authorizations", appAuthorizationRouter(config));
   api.use("/links", linkRouter(config)); // Handle links
-  api.use("/oauth2", oauth2Router(config, oauth2Server));
+  api.use("/oauth2", oauth2Router(config));
   api.use("/profiles", profileRouter(config));
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
@@ -262,7 +242,7 @@ export const server = function (config: ServerConfig): http.Server {
 
   app.use(cspReportPath, cspReportRouter());
   app.use("/api/v1", api);
-  app.use("/sdk-api/v1", sdkRouter(config, oauth2Server));
+  app.use("/sdk-api/v1", sdkRouter(config));
   // After the API: static would stat the frontend dir for every API request
   const csp = dashboardCsp(config.extensions?.csp);
   app.use(
@@ -289,7 +269,6 @@ export const server = function (config: ServerConfig): http.Server {
   });
   io.use((socket, next) => {
     void authenticateSocket(
-      oauth2Server,
       config.stores,
       config.appData,
       getDbName,
