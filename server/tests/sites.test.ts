@@ -15,12 +15,7 @@ import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext } from "./helpers/context.ts";
 import { seedUserWithTeam } from "./helpers/seed.ts";
 import { noLimits, setLimits } from "../limits/hooks.ts";
-import {
-  KEPT_SITE_DEPLOYS,
-  claimNewSlug,
-  fillSlugs,
-  slugBase,
-} from "../controllers/sites.ts";
+import { claimNewSlug, fillSlugs, slugBase } from "../controllers/sites.ts";
 import { checkSpace, measureOwner } from "../utils/space.ts";
 
 const DOMAIN = "sites.test";
@@ -185,17 +180,36 @@ for (const { factory, name } of getDbCases()) {
       expect(back.status).toBe(200);
       expect((await site(`puzzles.${DOMAIN}`)).text).toBe("v1");
 
-      for (let i = 3; i < KEPT_SITE_DEPLOYS + 4; i++) {
-        await deploy({ "index.html": `v${i}` });
-      }
-      const app_ = unwrap(await ctx().serverConfig.stores.apps.getById(appId));
-      // The served deploy and the newest others
-      expect(app_?.site?.deploys).toHaveLength(KEPT_SITE_DEPLOYS + 1);
+      // The served deploy and the newest others, 6 in all by default
+      for (let i = 3; i < 10; i++) await deploy({ "index.html": `v${i}` });
+      const deploys = async () =>
+        unwrap(await ctx().serverConfig.stores.apps.getById(appId))?.site
+          ?.deploys ?? [];
+      expect(await deploys()).toHaveLength(6);
       const gone = await api(
         "post",
         `/apps/${appId}/site/deploys/${first}/activate`,
       );
       expect(gone.status).toBe(404);
+
+      // Fewer where the owner may keep fewer: the oldest go, files too
+      setLimits({ ...noLimits, siteDeploys: () => 3 });
+      const before = (await deploys()).map((d) => d.id);
+      await deploy({ "index.html": "v10" });
+      const after = (await deploys()).map((d) => d.id);
+      expect(after).toHaveLength(3);
+      expect(after.slice(0, 2)).toEqual(before.slice(-2));
+      const left = fs
+        .readdirSync(path.join(blobDir, "public", "sites", appId), {
+          recursive: true,
+          withFileTypes: true,
+        })
+        .filter((e) => e.isFile())
+        .map((e) => path.join(e.parentPath, e.name));
+      for (const id of before.slice(0, -2)) {
+        expect(left.filter((dir) => dir.includes(id))).toEqual([]);
+      }
+      expect((await site(`puzzles.${DOMAIN}`)).text).toBe("v10");
     });
 
     it("activates only once every file is uploaded, with the listed bytes", async () => {

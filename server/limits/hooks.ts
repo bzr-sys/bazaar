@@ -100,6 +100,8 @@ export interface Limits {
   maxAppFeePercent: number;
   /** Whether a user or org may list apps on its profile */
   mayList(entity: Account): boolean;
+  /** Deploys of a site of `owner`'s app kept, the served one included (at least 2) */
+  siteDeploys(owner: Account): number;
 }
 
 export const neutralRefusals: Refusals = {
@@ -129,6 +131,7 @@ export const noLimits: Limits = {
   auditRetention: async () => ({ shouldLog: true, userRetentionDays: 90 }),
   maxAppFeePercent: 0,
   mayList: () => true,
+  siteDeploys: () => 6,
 };
 
 let current: Limits = noLimits;

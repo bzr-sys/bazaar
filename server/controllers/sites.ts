@@ -8,21 +8,26 @@ import type {
   App,
   AppSite,
   SiteDeploy,
+  Organization,
   SiteRecord,
+  UserRecord,
 } from "../types/db-records.ts";
 import type { FullStore } from "../bazaar/store.ts";
 import type { DbError } from "../types/db-error.ts";
 import { keyGenFailed } from "../types/db-error.ts";
 import { err, ok, type Result } from "../types/result.ts";
 import { checkBlobStorageQuota } from "../db/lifecycle/quota.ts";
-import { createRestHandler, sendResult } from "./handler-factory.ts";
+import {
+  createRestHandler,
+  sendResult,
+  sendResultOr404,
+} from "./handler-factory.ts";
+import { limits } from "../limits/hooks.ts";
 import { managedApp } from "./listings.ts";
 
 /** As an app file upload */
 export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_SITE_FILES = 2000;
-/** Deploys kept besides the served one, for rollbacks */
-export const KEPT_SITE_DEPLOYS = 5;
 
 /** DNS label of 3 to 63 characters, no `--` (punycode's `xn--`) */
 export const siteSlugPattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -299,6 +304,12 @@ export const createDeploy = createRestHandler(
       }
       paths.add(file.path);
     }
+    const ownerResult: Result<UserRecord | Organization | null, DbError> =
+      app.ownerType === "org"
+        ? await stores.orgs.getById(app.ownerId)
+        : await stores.users.account(app.ownerId);
+    const owner = sendResultOr404(res, ownerResult, "Owner does not exist");
+    if (owner === null) return;
     const bytes = value.files.reduce((sum, f) => sum + f.size, 0);
     // The owner's own file storage (an org's: its primary team, of its ID)
     const room = await checkBlobStorageQuota(stores, userId, app.ownerId, {
@@ -324,14 +335,12 @@ export const createDeploy = createRestHandler(
       "application/json",
     );
 
-    // Keep the served deploy and the newest others
+    // Keep the served deploy and the newest others, as many as the owner may
     const others = (app.site.deploys ?? []).filter(
       (d) => d.id !== app.site?.deployId,
     );
-    const dropped = others.slice(
-      0,
-      Math.max(0, others.length + 1 - KEPT_SITE_DEPLOYS),
-    );
+    const kept = Math.max(2, limits().siteDeploys(owner)) - 1;
+    const dropped = others.slice(0, Math.max(0, others.length + 1 - kept));
     const site: AppSite = {
       ...app.site,
       deploys: [
