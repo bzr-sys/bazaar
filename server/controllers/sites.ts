@@ -18,7 +18,8 @@ import { checkBlobStorageQuota } from "../db/lifecycle/quota.ts";
 import { createRestHandler, sendResult } from "./handler-factory.ts";
 import { managedApp } from "./listings.ts";
 
-export const MAX_SITE_FILE_BYTES = 25 * 1024 * 1024;
+/** As an app file upload */
+export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_SITE_FILES = 2000;
 /** Deploys kept besides the served one, for rollbacks */
 export const KEPT_SITE_DEPLOYS = 5;

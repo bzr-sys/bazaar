@@ -271,6 +271,23 @@ for (const { factory, name } of getDbCases()) {
       }
     });
 
+    it("refuses a file over 10 MB, as app file uploads", async () => {
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      const res = await api("post", `/apps/${appId}/site/deploys`, {
+        files: [
+          {
+            path: "big.mp4",
+            size: 10 * 1024 * 1024 + 1,
+            sha256: "0".repeat(64),
+          },
+        ],
+      });
+      expect(res.status).toBe(400);
+      expect((res.body as { message: string }).message).toMatch(
+        /^A file can be at most 10 MB\b/,
+      );
+    });
+
     it("changes slug: the old one frees up and stops serving", async () => {
       await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
