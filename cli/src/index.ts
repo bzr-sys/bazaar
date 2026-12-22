@@ -47,12 +47,13 @@ export const usage = `bzr: Bazaar from the terminal
                   Org IDs: bzr whoami
   --slug <slug>   the site's address: {slug}.<sites domain>. New apps get one from their
                   name and 5 random characters
-  --spa           a single-page app: unknown paths serve index.html
+  --spa           a single-page app: unknown paths serve index.html (on for new apps);
+                  --no-spa for real 404s and 404.html
   --json          print JSON (the default when the output isn't a terminal)
 
 Examples:
   bzr apps create --name "Retreat RSVP"
-  bzr apps deploy <id> ./dist --spa
+  bzr apps deploy <id> ./dist
   bzr apps create --name "Retreat RSVP" --url https://rsvp.example \\
     --redirect-uri https://rsvp.example/ --redirect-uri http://localhost:5173/
   bzr apps create --name "Team Board" --url https://board.example --org <org id>`;

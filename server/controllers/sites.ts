@@ -93,7 +93,7 @@ export async function fillSlugs(stores: {
     if (!slug.success) return slug;
     const updated = await stores.apps.update({
       ...app,
-      site: { slug: slug.value },
+      site: { slug: slug.value, spa: true },
     });
     if (!updated.success) return updated;
   }
@@ -204,6 +204,7 @@ export const putSite = createRestHandler(
       }
     }
     const site: AppSite = {
+      spa: true,
       ...app.site,
       slug,
       ...(value.spa === undefined ? {} : { spa: value.spa }),

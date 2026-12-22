@@ -153,7 +153,8 @@ export const createApp = createRestHandler(
       url,
       redirectUris: value.redirectUris ?? [url],
       feePercent: value.feePercent ?? 0,
-      site: { slug },
+      // Most apps are single-page apps
+      site: { slug, spa: true },
     };
     const inserted = await stores.apps.insert({ id: appId, ...app });
     if (!inserted.success) {

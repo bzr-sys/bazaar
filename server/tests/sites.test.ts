@@ -141,6 +141,11 @@ for (const { factory, name } of getDbCases()) {
       );
       expect(again.status).toBe(304);
 
+      // A single-page app by default: unknown paths get index.html
+      expect((await site(`puzzles.${DOMAIN}`, "/nope")).text).toBe(
+        "<h1>Puzzles</h1>",
+      );
+      await api("put", `/apps/${appId}/site`, { spa: false });
       const missing = await site(`puzzles.${DOMAIN}`, "/nope");
       expect(missing.status).toBe(404);
       expect(missing.text).toBe("Site not found");
@@ -154,17 +159,17 @@ for (const { factory, name } of getDbCases()) {
       );
     });
 
-    it("falls back to index.html for single-page apps, else 404.html", async () => {
+    it("falls back to index.html (spa, the default), else 404.html", async () => {
       await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "home", "404.html": "lost" });
-      const lost = await site(`puzzles.${DOMAIN}`, "/a/b");
-      expect(lost.status).toBe(404);
-      expect(lost.text).toBe("lost");
-
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles", spa: true });
       const spa = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(spa.status).toBe(200);
       expect(spa.text).toBe("home");
+
+      await api("put", `/apps/${appId}/site`, { spa: false });
+      const lost = await site(`puzzles.${DOMAIN}`, "/a/b");
+      expect(lost.status).toBe(404);
+      expect(lost.text).toBe("lost");
     });
 
     it("activates an older deploy to roll back, and keeps a few", async () => {
@@ -351,6 +356,7 @@ for (const { factory, name } of getDbCases()) {
       expect(unpublished.status).toBe(200);
       expect((unpublished.body as { site: unknown }).site).toEqual({
         slug: "puzzles",
+        spa: true,
       });
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
       const created = await api("post", "/apps", { name: "Other" });
@@ -380,6 +386,8 @@ for (const { factory, name } of getDbCases()) {
         site: { slug: string };
       };
       expect(made.site.slug).toMatch(new RegExp(`^cafe-unicode-${SUFFIX}$`));
+      // Most apps are single-page apps
+      expect(made.site).toEqual({ slug: made.site.slug, spa: true });
       expect(made.siteUrl).toMatch(
         new RegExp(`^http://${made.site.slug}\\.sites\\.test(:\\d+)?$`),
       );
@@ -456,6 +464,7 @@ for (const { factory, name } of getDbCases()) {
       unwrap(await fillSlugs(local));
       const filled = unwrap(await local.apps.getById("old-app"))!;
       expect(filled.site?.slug).toMatch(new RegExp(`^old-app-${SUFFIX}$`));
+      expect(filled.site?.spa).toBe(true);
       expect(unwrap(await local.sites.getById(filled.site!.slug))?.appId).toBe(
         "old-app",
       );
@@ -472,11 +481,11 @@ for (const { factory, name } of getDbCases()) {
       const before = unwrap(
         await ctx().serverConfig.stores.apps.getById(appId),
       )!.site!.slug;
-      const res = await api("put", `/apps/${appId}/site`, { spa: true });
+      const res = await api("put", `/apps/${appId}/site`, { spa: false });
       expect(res.status).toBe(200);
       expect((res.body as { site: unknown }).site).toEqual({
         slug: before,
-        spa: true,
+        spa: false,
       });
       expect((await api("put", `/apps/${appId}/site`, {})).status).toBe(400);
     });

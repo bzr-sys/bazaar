@@ -271,11 +271,12 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
     url: string;
     redirectUris: string[];
     siteUrl: string;
-    site: { slug: string };
+    site: { slug: string; spa?: boolean };
   };
   const id = app.id;
   // A slug from the name, and the url and redirect URI default to its address
   expect(app.site.slug).toMatch(/^site-app-[bcdfghjkmnpqrstvwxz2-9]{5}$/);
+  expect(app.site.spa).toBe(true);
   expect(app.siteUrl).toBe(`http://${app.site.slug}.localhost:3405`);
   expect(app.url).toBe(app.siteUrl);
   expect(app.redirectUris).toEqual([app.siteUrl]);
@@ -304,7 +305,7 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   writeFileSync(join(dir, "index.html"), "v1");
   writeFileSync(join(dir, "assets", "app 1.js"), "js");
   writeFileSync(join(dir, ".git", "HEAD"), "secret");
-  const first = await bzr(["apps", "deploy", id, dir, "--spa"]);
+  const first = await bzr(["apps", "deploy", id, dir]);
   expect(first.err).toBe("");
   const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
   expect(firstDeploy.url).toBe(app.siteUrl);
@@ -314,7 +315,7 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
     status: 200,
     body: "js",
   });
-  // Not uploaded: --spa serves the page
+  // Not uploaded: spa (the default) serves the page
   expect((await get(generated, "/.git/HEAD")).body).toBe("v1");
 
   const slug = `cli-${Date.now()}`;
