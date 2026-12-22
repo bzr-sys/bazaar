@@ -16,8 +16,7 @@ import {
   APP_ID,
   APP_URL,
   REDIRECT_URIS,
-  JWT_PUBLIC_KEY,
-  JWT_PRIVATE_KEY,
+  FILE_URL_SECRET,
 } from "./constants";
 
 
@@ -56,8 +55,7 @@ export async function startServer(): Promise<void> {
         isSenderVerified: async () => true,
       },
     },
-    jwtPublicKey: JWT_PUBLIC_KEY,
-    jwtPrivateKey: JWT_PRIVATE_KEY,
+    fileUrlSecret: FILE_URL_SECRET,
     frontendDir: import.meta.dirname || ".",
     version: "test",
     getDataLocation: async (_opts) => undefined,

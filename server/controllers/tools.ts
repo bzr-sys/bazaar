@@ -11,17 +11,14 @@ import type {
   NextFunction,
 } from "../types/index.ts";
 import type { ToolLogin } from "../types/db-records.ts";
-import type { Result } from "../types/result.ts";
-import { createRestHandler, refuse, sendResult } from "./handler-factory.ts";
-import { randomBytes } from "node:crypto";
+import { ok, type Result } from "../types/result.ts";
+import { createRestHandler, sendResult } from "./handler-factory.ts";
 import {
-  APP_TOKEN_TTL_MS,
   CODE_TTL_MS,
   hashSecret,
   newSecret,
   parseAppSelection,
   parseScopes,
-  toolDataMessage,
   pkcePattern,
   s256,
   clientIdForm,
@@ -29,12 +26,10 @@ import {
   toolClient,
   toolScopes,
 } from "../tools/index.ts";
-import { inUse, isToolLogin, managesAppId } from "../tools/grant-check.ts";
-import { endAppTokens } from "../tools/app-tokens.ts";
+import { inUse, isToolLogin } from "../tools/grant-check.ts";
 import { closeRevoked } from "../utils/revoked.ts";
 import { sessionIdleMs } from "../oauth2/model.ts";
 import { envType } from "../utils/names.ts";
-import { rateLimitNames } from "../limits/constants.ts";
 import { httpLogger } from "../logger.ts";
 
 /** This server's URL: what tool tokens are for (RFC 8707 `resource`) */
@@ -189,8 +184,8 @@ const expired = (d: Date | string | undefined) =>
   d == null || new Date(d).getTime() <= Date.now();
 
 /**
- * End a tool's login: its row, the app tokens it swapped for, and its
- * sockets wherever they are. After this, none can connect again.
+ * End a tool's login: its row, and its sockets wherever they are. After
+ * this, none can connect again.
  */
 async function endToolLogin(
   config: ServerConfig,
@@ -199,7 +194,7 @@ async function endToolLogin(
   const deleted = await config.stores.sessions.delete(login);
   if (!deleted.success) return deleted;
   await closeRevoked(config, { userId: login.userId, sessionId: login.id });
-  return endAppTokens(config, login.userId, { grantId: login.id });
+  return ok(undefined);
 }
 
 /** `endToolLogin`, where the answer can't tell of a failure */
@@ -389,73 +384,7 @@ export const updateToolGrant = createRestHandler(
     if (sendResult(res, updated) === null) return;
     // Its sockets connect again, checked against the apps it reaches now
     await closeRevoked(config, { userId, sessionId: grant.id });
-    const ended = await endAppTokens(config, userId, {
-      grantId: grant.id,
-      apps,
-    });
-    if (sendResult(res, ended) === null) return;
     res.json({ id: grant.id, apps });
-  },
-);
-
-/**
- * Deprecated: a tool's token connects to the socket itself (`auth.appId`).
- * A tool's token (a data scope) for an app token: as the user, in an app
- * they manage, for minutes, never extended. Each use checks the tool's
- * login (tools/grant-check.ts); `data:read` alone reads only (tools/events.ts).
- */
-export const toolAppToken = createRestHandler(
-  {},
-  async ({ userId, stores, config, req, res }) => {
-    const grant = req.toolGrant!;
-    const appId = req.params.appId!;
-    const refusal = config.watchdog.inc(rateLimitNames.toolSwap, userId, appId);
-    if (refusal) {
-      refuse(res, refusal);
-      return;
-    }
-    const manages = sendResult(res, await managesAppId(stores, appId, userId));
-    if (manages === null) return;
-    if (!manages) {
-      res.status(403).json({ message: toolDataMessage });
-      return;
-    }
-    const now = Date.now();
-    // Nothing else deletes them: they're never refreshed
-    const swept = await stores.sessions.deleteOf(userId, {
-      toolGrantId: grant.id,
-      accessTokenExpiresAt: { $lt: new Date(now).toISOString() },
-    });
-    if (sendResult(res, swept) === null) return;
-    const write = grant.scope.includes("data:write");
-    const accessToken = randomBytes(20).toString("hex");
-    const expiresAt = Math.min(
-      now + APP_TOKEN_TTL_MS,
-      new Date(grant.accessTokenExpiresAt!).getTime(),
-    );
-    const inserted = await stores.sessions.insert({
-      userId,
-      appId,
-      accessTokenHash: hashSecret(accessToken),
-      accessTokenExpiresAt: new Date(expiresAt),
-      scope: [write ? "data:write" : "data:read"],
-      userIp: req.ip,
-      created: new Date(now),
-      toolGrantId: grant.id,
-      readOnly: !write,
-    });
-    if (sendResult(res, inserted) === null) return;
-    res.setHeader("Cache-Control", "no-store");
-    // RFC 9745: connect to the socket with the tool token instead
-    res.setHeader("Deprecation", "true");
-    res.json({
-      access_token: accessToken,
-      token_type: "Bearer",
-      expires_in: Math.floor((expiresAt - now) / 1000),
-      scope: write ? "data:write" : "data:read",
-      // The API the app token is for, as in /oauth2/token
-      ...(config.publicUrl?.() != null && { api_uri: config.publicUrl() }),
-    });
   },
 );
 

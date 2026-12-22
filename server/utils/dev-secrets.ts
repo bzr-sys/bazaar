@@ -1,24 +1,14 @@
-import { createHash, createPublicKey } from "node:crypto";
+import { createHash } from "node:crypto";
 
 /**
- * SHA-256 of the SPKI public key of every JWT key pair published in this
- * repo, its history included: `.env.local`, and the test key in
- * `server/tests/helpers/test-keys.ts`, `sdk/test/e2e/setup/constants.ts` and
- * `mock/src/mock.ts`. Anyone can sign logins with them.
+ * SHA-256 of every `FILE_URL_SECRET` published in this repo: `.env.local`'s,
+ * which the server tests (`server/tests/helpers/test-keys.ts`), SDK e2e
+ * (`sdk/test/e2e/setup/constants.ts`) and mock (`mock/src/run.ts`) use too.
+ * Anyone can sign file URLs with them.
  */
-const publishedKeys = new Set([
-  "8f6a0d89e247898a595739c44181511813ac37f20fe086b1067f95e4d57157d1",
-  "e706698282cac85fb125d103d9c61758798680ffa94c7636a0777e101e4d770d",
+const publishedSecrets = new Set([
+  "274952c6b41c47fd0ba4f8139d141479471266b4a43def7ab81efc9e4818eaac",
 ]);
-
-function fingerprint(pem: string): string | undefined {
-  try {
-    const der = createPublicKey(pem).export({ type: "spki", format: "der" });
-    return createHash("sha256").update(der).digest("hex");
-  } catch {
-    return undefined;
-  }
-}
 
 /** Production mode: `NODE_ENV` unset or anything but development and test */
 export function isProductionMode(env: NodeJS.ProcessEnv): boolean {
@@ -31,17 +21,11 @@ export function isProductionMode(env: NodeJS.ProcessEnv): boolean {
  */
 export function devSecretSettings(
   env: NodeJS.ProcessEnv,
-  keys: { jwtPublicKey: string; jwtPrivateKey: string },
+  secrets: { fileUrlSecret: string },
 ): string[] {
   const found: string[] = [];
-  const publicKey = fingerprint(keys.jwtPublicKey);
-  if (publicKey !== undefined && publishedKeys.has(publicKey)) {
-    found.push("JWT_PUBLIC_KEY");
-  }
-  const privateKey = fingerprint(keys.jwtPrivateKey);
-  if (privateKey !== undefined && publishedKeys.has(privateKey)) {
-    found.push("JWT_PRIVATE_KEY");
-  }
+  const hash = createHash("sha256").update(secrets.fileUrlSecret).digest("hex");
+  if (publishedSecrets.has(hash)) found.push("FILE_URL_SECRET");
   const postgres =
     env.BAZAAR_DB_TYPE === "postgres" || env.APP_DB_TYPE === "postgres";
   if (postgres && (env.POSTGRES_PASSWORD ?? "bazaar") === "bazaar") {

@@ -5,13 +5,10 @@ import type {
   ServerConfig,
 } from "../types/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
-import { fileClaims, type FileUrlClaims } from "../utils/file-url.ts";
-import { jwtVerifier } from "./auth.ts";
-import { ErrorTypes } from "../errors/api.ts";
-import { toolReadOnlyMessage } from "../tools/events.ts";
+import { verifyFileToken } from "../utils/file-url.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
 import { getProfileStatus, profileIncompleteBody } from "./profile-gate.ts";
-import { appLogin, sessionIdleMs } from "../oauth2/model.ts";
+import { loginByToken, sessionIdleMs } from "../oauth2/model.ts";
 import { envType } from "../utils/names.ts";
 import { ok } from "../types/result.ts";
 
@@ -44,16 +41,12 @@ async function admit(
   next();
 }
 
-/**
- * Whether what a tool got for `appId` (its app token, a file URL) still
- * holds; answers the request if not. Names its grant for the audit log.
- */
+/** Whether a file URL made for a tool still holds; answers the request if not */
 async function grantHolds(
   stores: BazaarStores,
   grantId: string,
   userId: string,
   appId: string,
-  req: ExpressRequest,
   res: ExpressResponse,
 ): Promise<boolean> {
   const refusal = await toolReachRefusal(stores, grantId, userId, appId);
@@ -65,15 +58,12 @@ async function grantHolds(
     res.status(401).json({ message: refusal.value });
     return false;
   }
-  req["tokenId"] = grantId;
   return true;
 }
 
 /**
- * Express middleware for SDK REST endpoints.
- * Authenticates using OAuth2 access tokens (same as Socket.IO)
- * and sets req.userId and req.appId on the request. A tool's app token only
- * while its grant holds, and only to read without data:write.
+ * Express middleware for SDK REST endpoints: an app login's token, as the
+ * socket takes it. Sets req.user and req.appId.
  */
 export const authenticateSdkRequest = function (config: ServerConfig) {
   const idleMs = sessionIdleMs(config.env === envType.prod);
@@ -86,34 +76,20 @@ export const authenticateSdkRequest = function (config: ServerConfig) {
     const header = req.headers.authorization ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     const found =
-      token === "" ? ok(null) : await appLogin(stores.sessions, token, idleMs);
+      token === ""
+        ? ok(null)
+        : await loginByToken(stores.sessions, token, idleMs);
     if (!found.success) {
       res.status(500).json({ message: "Internal error" });
       return;
     }
-    const session = found.value;
-    if (session == null) {
+    const login = found.value;
+    if (login?.kind !== "app") {
       res.status(401).json({ message: "Invalid or expired OAuth2 token" });
       return;
     }
 
-    const userId = session.user.id;
-    const appId = session.client.id;
-    const { toolGrantId, readOnly } = session;
-    if (toolGrantId != null) {
-      if (readOnly === true && req.method !== "GET" && req.method !== "HEAD") {
-        res.status(403).json({
-          type: ErrorTypes.NoPermission,
-          message: toolReadOnlyMessage("uploading files"),
-        });
-        return;
-      }
-      if (!(await grantHolds(stores, toolGrantId, userId, appId, req, res))) {
-        return;
-      }
-    }
-
-    await admit(stores, userId, appId, req, res, next);
+    await admit(stores, login.userId, login.appId, req, res, next);
   };
 };
 
@@ -127,7 +103,6 @@ export const authenticateSdkRequest = function (config: ServerConfig) {
 export const authenticateFileRequest = function (config: ServerConfig) {
   const stores = config.stores;
   const byHeader = authenticateSdkRequest(config);
-  const verify = jwtVerifier(config.jwtPublicKey);
   return async function (
     req: ExpressRequest,
     res: ExpressResponse,
@@ -143,12 +118,7 @@ export const authenticateFileRequest = function (config: ServerConfig) {
       return;
     }
 
-    let claims: FileUrlClaims | null = null;
-    try {
-      claims = fileClaims(verify(token));
-    } catch (_e) {
-      // Answered below
-    }
+    const claims = verifyFileToken(token, config.fileUrlSecret);
     if (claims == null) {
       res.status(401).json({ message: "Invalid or expired file URL" });
       return;
@@ -163,7 +133,7 @@ export const authenticateFileRequest = function (config: ServerConfig) {
 
     if (claims.grant != null) {
       const { grant, user, app } = claims;
-      if (!(await grantHolds(stores, grant, user, app, req, res))) return;
+      if (!(await grantHolds(stores, grant, user, app, res))) return;
     } else {
       const auths = await stores.appAuths.of(claims.user, {
         filter: { appId: claims.app },

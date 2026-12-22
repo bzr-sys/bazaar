@@ -9,7 +9,7 @@ import { envType } from "../utils/names.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { migrateBazaar } from "../db/lifecycle/migrate.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import { localAccountByEmail } from "../utils/users.ts";
 import {
   unverifiedEmailMessage,
@@ -48,8 +48,7 @@ function config(): ServerConfig {
     appData: dbs.appData,
     watchdog: mockWatchdog(),
     email: mockEmail,
-    jwtPublicKey,
-    jwtPrivateKey,
+    fileUrlSecret,
     frontendDir: "./",
     workos: {
       apiKey: "sk_test",

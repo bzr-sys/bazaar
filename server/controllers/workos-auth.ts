@@ -94,6 +94,7 @@ export interface LoginAnswer {
 export async function workosLogin(
   config: ServerConfig,
   workosUser: WorkOSUser,
+  userIp?: string,
 ): Promise<Result<LoginAnswer, { status: number; message: string }>> {
   // Linking by email trusts that the WorkOS user owns it
   if (workosUser.emailVerified !== true) {
@@ -151,7 +152,7 @@ export async function workosLogin(
     }
   }
 
-  const token = await dashboardToken(config, user.id);
+  const token = await dashboardToken(config, user.id, userIp);
   if (!token.success) return err({ status: 500, message: token.error.message });
   return ok({
     token: token.value,
@@ -226,7 +227,7 @@ export const handleCallback = function (config: ServerConfig) {
         .json({ message: workosUser.error.message });
       return;
     }
-    const answer = await workosLogin(config, workosUser.value);
+    const answer = await workosLogin(config, workosUser.value, req.ip);
     if (!answer.success) {
       res.status(answer.error.status).json({ message: answer.error.message });
       return;
@@ -397,7 +398,7 @@ export const devLogin = function (config: ServerConfig) {
       return;
     }
 
-    const token = await dashboardToken(config, user.id);
+    const token = await dashboardToken(config, user.id, req.ip);
     if (!token.success) {
       res.status(500).json({ message: token.error.message });
       return;

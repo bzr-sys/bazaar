@@ -34,13 +34,11 @@ import type { RevokedSockets, ServerConfig } from "../../types/config.ts";
 import type { AuditLogRecord } from "../../types/db-records.ts";
 import { err, unwrap } from "../../types/result.ts";
 import { getFsBlobStore } from "../../blob/fs.ts";
-import { rateLimitNames } from "../../limits/constants.ts";
 import { signFileToken } from "../../utils/file-url.ts";
 import { hashSecret } from "../../utils/secret-hash.ts";
 
 const REDIRECT = "http://127.0.0.1:53682/callback";
 const as = (t: string) => ({ Authorization: `Bearer ${t}` });
-const text = (s: string) => Buffer.from(s);
 
 type Tokens = { access_token: string };
 type Reply = { data?: unknown; error?: { type: number; message: string } };
@@ -190,11 +188,6 @@ for (const { factory, name } of getDbCases()) {
             .body as { id: string }[]
         ).map((a) => a.id);
 
-      const appToken = (tool: string, appId: string) =>
-        request(httpServer)
-          .post(`/api/v1/tools/apps/${appId}/token`)
-          .set(as(tool));
-
       /** A socket with `token`; a tool's own names the app (`appId`) */
       async function socketFor(
         token: string,
@@ -231,12 +224,6 @@ for (const { factory, name } of getDbCases()) {
           },
           (e: Error) => e.message,
         );
-      /** One with an app token the tool swapped for (deprecated) */
-      const swappedSocket = async (
-        tool: string,
-        appId: string,
-        at: http.Server = httpServer,
-      ) => socketFor((await appToken(tool, appId)).body.access_token, at);
 
       const emit = (s: Socket, event: string, payload: unknown) =>
         new Promise<Reply>((resolve) =>
@@ -341,52 +328,6 @@ for (const { factory, name } of getDbCases()) {
         expect(await ids(tool)).toEqual([b]);
         expect((await patch(jwt, { apps: { except: [] } })).status).toBe(200);
         expect((await ids(tool)).sort()).toEqual([a, b].sort());
-      });
-
-      it("swaps for an app token only with a data scope, in an app the user manages", async () => {
-        const jwt = await login("swap@example.com");
-        const mine = await newApp(jwt, "Mine");
-        const other = await newApp(jwt, "Other");
-        const theirs = await newApp(await login("swapother@example.com"));
-
-        const appsOnly = await connect(jwt);
-        const noScope = await appToken(appsOnly, mine);
-        expect(noScope.status).toBe(403);
-        expect(noScope.body).toEqual({
-          message: "This tool token lacks the data:read or data:write scope",
-        });
-
-        const tool = await connect(jwt, {
-          scope: "data:read",
-          apps: { except: [other] },
-        });
-        const foreign = await appToken(tool, theirs);
-        expect(foreign.status).toBe(403);
-        expect(foreign.body).toEqual({ message: toolDataMessage });
-        const excluded = await appToken(tool, other);
-        expect(excluded.status).toBe(403);
-        expect(excluded.body).toEqual({ message: toolAppMessage(other) });
-        // data:read alone doesn't reach the apps' settings
-        const settings = await request(httpServer)
-          .get("/api/v1/apps")
-          .set(as(tool));
-        expect(settings.status).toBe(403);
-
-        const got = await appToken(tool, mine);
-        expect(got.status).toBe(200);
-        expect(got.headers["cache-control"]).toBe("no-store");
-        expect(got.headers.deprecation).toBe("true");
-        expect(got.body).toMatchObject({
-          token_type: "Bearer",
-          expires_in: 600,
-          scope: "data:read",
-        });
-        expect(got.body.refresh_token).toBeUndefined();
-        // Not a tool token: no REST route takes it
-        const rest = await request(httpServer)
-          .get("/api/v1/users")
-          .set(as(got.body.access_token));
-        expect(rest.status).toBe(401);
       });
 
       it("its own token connects for one app: named, reached, the user's, with a data scope", async () => {
@@ -591,15 +532,10 @@ for (const { factory, name } of getDbCases()) {
 
           const tokens = await connectTokens(jwt, { scope: "data:read" });
           const tool = tokens.access_token;
-          const swapped = (await appToken(tool, appId)).body
-            .access_token as string;
-          // Its own socket and a swapped token's, on each server
+          // Its socket on each server
           const listening = await Promise.all(
             [httpServer, other]
-              .flatMap((at) => [
-                socketFor(tool, at, appId),
-                socketFor(swapped, at),
-              ])
+              .map((at) => socketFor(tool, at, appId))
               .map(async (opened) => {
                 const s = await opened;
                 const got: unknown[] = [];
@@ -628,9 +564,6 @@ for (const { factory, name } of getDbCases()) {
           expect(await refusal(socketFor(tool, other, appId))).not.toBe(
             "connected",
           );
-          expect(await refusal(socketFor(swapped, other))).not.toBe(
-            "connected",
-          );
           if (how === "logged out everywhere") {
             // The user's own app login ends too
             await vi.waitFor(() => expect(own.connected).toBe(false));
@@ -643,22 +576,21 @@ for (const { factory, name } of getDbCases()) {
           });
           expect(after.error).toBeUndefined();
           for (const { got } of listening) expect(got).not.toContain("after");
-          // Its app tokens are gone, the user's own app session isn't
+          // The user's own app session stays
           const left = unwrap(await ctx().stores.sessions.of(userId)).filter(
             (x) => x.clientId == null && x.appId !== "",
           );
-          expect(left.map((x) => x.toolGrantId ?? null)).toEqual([null]);
+          expect(left).toHaveLength(1);
         },
       );
 
-      it("changing its apps closes its sockets: they connect again to the apps it reaches; swapped tokens of those stay", async () => {
+      it("changing its apps closes its sockets: they connect again to the apps it reaches", async () => {
         const jwt = await login("closing@example.com");
         const kept = await newApp(jwt, "Kept");
         const dropped = await newApp(jwt, "Dropped");
         const tool = await connect(jwt, { scope: "data:read" });
         const a = await appSocket(tool, kept);
         const b = await appSocket(tool, dropped);
-        const swapped = await swappedSocket(tool, kept);
         await request(httpServer)
           .patch(`/api/v1/tools/grants/${(await grantOf(jwt)).id}`)
           .set(as(jwt))
@@ -674,7 +606,6 @@ for (const { factory, name } of getDbCases()) {
         expect(await refusal(appSocket(tool, dropped))).toBe(
           toolGrantEndedMessage,
         );
-        expect(swapped.connected).toBe(true);
       });
 
       it("a server that wasn't told refuses an ended grant: on connecting, the first event, and later ones", async () => {
@@ -705,22 +636,6 @@ for (const { factory, name } of getDbCases()) {
         expect((await list(used)).error).toEqual(ended);
         await vi.waitFor(() => expect(used.connected).toBe(false));
         clock.mockRestore();
-
-        // A swap that was under way when the grant ended
-        const late = `late-${randomBytes(8).toString("hex")}`;
-        unwrap(
-          await ctx().stores.sessions.insert({
-            userId,
-            appId,
-            accessTokenHash: hashSecret(late),
-            accessTokenExpiresAt: new Date(now + 600_000),
-            scope: ["data:write"],
-            created: new Date(),
-            toolGrantId: id,
-            readOnly: false,
-          }),
-        );
-        expect(await refusal(socketFor(late))).toBe(toolGrantEndedMessage);
       });
 
       /** `sessions.getById` (a tool's login) counted, or failing */
@@ -774,110 +689,6 @@ for (const { factory, name } of getDbCases()) {
         expect(s.connected).toBe(true);
         const again = await emit(s, "v1:collections:list", {});
         expect(again.error).toBeUndefined();
-      });
-
-      it("data:read downloads files; data:write uploads and replaces them too", async () => {
-        const jwt = await login("filesbytool@example.com");
-        const appId = await newApp(jwt);
-        const tokenOf = async (scope: string) =>
-          (await appToken(await connect(jwt, { scope }), appId)).body
-            .access_token as string;
-        const send = (t: string, method: "post" | "put", file = "") =>
-          request(httpServer)[method](`/sdk-api/v1/files${file}`).set(as(t));
-        const get = (t: string, id: string) =>
-          request(httpServer)
-            .get(`/sdk-api/v1/files/${id}`)
-            .set(as(t))
-            .buffer(true);
-
-        const writer = await tokenOf("data:write");
-        // Keeps the in-memory DB
-        await socketFor(writer);
-        audit.length = 0;
-        const up = await send(writer, "post").attach(
-          "file",
-          text("one"),
-          "a.txt",
-        );
-        expect(up.status).toBe(201);
-        const id = up.body.data.id as string;
-        const replaced = await send(writer, "put", `/${id}`).attach(
-          "file",
-          text("two"),
-          "a.txt",
-        );
-        expect(replaced.status).toBe(200);
-        expect((await get(writer, id)).text).toBe("two");
-
-        // Both rows name the grant
-        const { id: grantId } = await grantOf(jwt);
-        await vi.waitFor(() => expect(audit).toHaveLength(2));
-        for (const row of audit) {
-          expect(row).toMatchObject({
-            source: "sdk-rest",
-            metadata: { toolGrantId: grantId },
-          });
-        }
-
-        const reader = await tokenOf("data:read");
-        expect((await get(reader, id)).text).toBe("two");
-        for (const refused of [
-          await send(reader, "post").attach("file", text("x"), "b.txt"),
-          await send(reader, "put", `/${id}`).attach(
-            "file",
-            text("x"),
-            "a.txt",
-          ),
-        ]) {
-          expect(refused.status).toBe(403);
-          expect(refused.body).toEqual({
-            type: ErrorTypes.NoPermission,
-            message: toolReadOnlyMessage("uploading files"),
-          });
-        }
-        const s = await socketFor(reader);
-        const list = await emit(s, "v1:files:list", { depth: "all" });
-        expect((list.data as { files: unknown[] }).files).toHaveLength(1);
-        expect((await get(reader, id)).text).toBe("two");
-      });
-
-      it("SDK REST asks for the grant on every request", async () => {
-        const jwt = await login("filesgrant@example.com");
-        const userId = await idOf(jwt);
-        const appId = await newApp(jwt);
-        await connect(jwt, { scope: "data:write" });
-        const { id } = await grantOf(jwt);
-        // A swap that was under way when the grant ended: its row stays
-        const late = `late-${randomBytes(8).toString("hex")}`;
-        unwrap(
-          await ctx().stores.sessions.insert({
-            userId,
-            appId,
-            accessTokenHash: hashSecret(late),
-            accessTokenExpiresAt: new Date(Date.now() + 600_000),
-            scope: ["data:write"],
-            created: new Date(),
-            toolGrantId: id,
-            readOnly: false,
-          }),
-        );
-        const upload = () =>
-          request(httpServer)
-            .post("/sdk-api/v1/files")
-            .set(as(late))
-            .attach("file", text("one"), "a.txt");
-        expect((await upload()).status).toBe(201);
-
-        const spy = watchGrants().mockImplementation(down);
-        const failed = await upload();
-        expect(failed.status).toBe(500);
-        expect(failed.body).toEqual({ message: "Internal error" });
-        spy.mockRestore();
-
-        unwrap(await ctx().stores.sessions.delete({ id, userId }));
-        const ended = await upload();
-        expect(ended.status).toBe(401);
-        expect(ended.body).toEqual({ message: toolGrantEndedMessage });
       });
 
       it("a tool's file URL holds while its grant reaches the app, whatever the user's own login", async () => {
@@ -959,7 +770,7 @@ for (const { factory, name } of getDbCases()) {
         const token = signFileToken(
           { user: userId, app: appId, owner: userId, file: "f1", grant: id },
           60,
-          (serverConfig as unknown as ServerConfig).jwtPrivateKey,
+          (serverConfig as unknown as ServerConfig).fileUrlSecret,
         );
         const get = () =>
           request(httpServer).get(
@@ -1006,55 +817,6 @@ for (const { factory, name } of getDbCases()) {
             .filter((r) => r.event.startsWith("PATCH"))
             .map((r) => r.category),
         ).toEqual(["mutation"]);
-      });
-
-      it("swaps are limited, and each clears the grant's run-out app tokens", async () => {
-        const jwt = await login("swaps@example.com");
-        const userId = await idOf(jwt);
-        const appId = await newApp(jwt);
-        const tool = await connect(jwt, { scope: "data:read" });
-        const past = new Date(Date.now() - 1000);
-        await ownToken(userId, appId, past);
-        const runOut = async (toolGrantId: string) =>
-          unwrap(
-            await ctx().stores.sessions.insert({
-              userId,
-              appId,
-              accessTokenHash: hashSecret(
-                `old-${randomBytes(8).toString("hex")}`,
-              ),
-              accessTokenExpiresAt: past,
-              scope: ["data:read"],
-              created: past,
-              toolGrantId,
-              readOnly: true,
-            }),
-          );
-        const old = await runOut((await grantOf(jwt)).id);
-        const another = await runOut("another-grant");
-        await appToken(tool, appId).expect(200);
-        await appToken(tool, appId).expect(200);
-        const left = unwrap(await ctx().stores.sessions.of(userId));
-        const leftIds = left.map((x) => x.id);
-        expect(leftIds).not.toContain(old);
-        expect(leftIds).toContain(another);
-        // Both new ones, the tool's login, the user's own run-out session,
-        // and their dashboard login
-        expect(left).toHaveLength(6);
-
-        const { watchdog } = ctx().serverConfig as unknown as ServerConfig;
-        const inc = vi
-          .spyOn(watchdog, "inc")
-          .mockReturnValue({ message: "Slow down", retryAfterSeconds: 7 });
-        onTestFinished(() => inc.mockRestore());
-        const over = await appToken(tool, appId);
-        expect(inc).toHaveBeenCalledWith(
-          rateLimitNames.toolSwap,
-          userId,
-          appId,
-        );
-        expect(over.status).toBe(429);
-        expect(over.headers["retry-after"]).toBe("7");
       });
     });
   });

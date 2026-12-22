@@ -133,8 +133,8 @@ export const mutants: Mutant[] = [
   [
     "an unknown app token connects",
     "middleware/auth.ts",
-    "if (found.value == null) return next(new Error(appTokenInvalidMessage));",
-    "",
+    'if (!tool && login?.kind !== "app") {',
+    'if (!tool && login != null && login.kind !== "app") {',
   ],
   [
     "an app login stores the scopes it asked for",

@@ -31,7 +31,7 @@ import { loginToken } from "./helpers/login.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { envType } from "../utils/names.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import type { BlobStore } from "../blob/types.ts";
 import { collectionInsertOne, collectionGetAll } from "../api/collection.ts";
 import { collectionsCreate } from "../api/collections.ts";
@@ -570,8 +570,7 @@ for (const { factory, name } of getDbCases())
         auditDb: dbs.auditDb,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
         frontendDir: "./",
         version: "test",
         getDataLocation: async (_opts) => undefined,
@@ -785,8 +784,7 @@ for (const singleCase of getDbCases())
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
       } as unknown as ServerConfig).call(
         mockSocket as unknown as BazaarSocket,
         payload,
@@ -838,8 +836,7 @@ for (const singleCase of getDbCases())
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
       } as unknown as ServerConfig).call(
         mockSocket as unknown as BazaarSocket,
         payload,
@@ -906,8 +903,7 @@ for (const singleCase of getDbCases())
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
       } as unknown as ServerConfig).call(
         mockSocket as unknown as BazaarSocket,
         payload,
@@ -954,8 +950,7 @@ for (const singleCase of getDbCases())
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
       } as unknown as ServerConfig).call(
         mockSocket as unknown as BazaarSocket,
         payload,
@@ -1006,8 +1001,7 @@ for (const singleCase of getDbCases())
         appData: dbs.appData,
         watchdog: mockWatchdog(),
         email: mockEmail,
-        jwtPublicKey,
-        jwtPrivateKey,
+        fileUrlSecret,
       } as unknown as ServerConfig).call(
         mockSocket as unknown as BazaarSocket,
         payload,

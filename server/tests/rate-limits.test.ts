@@ -663,7 +663,7 @@ for (const { factory, name } of getDbCases()) {
           const token = signFileToken(
             { user: other, app: appId, owner: me, file: "file-1" },
             3600,
-            config.jwtPrivateKey,
+            config.fileUrlSecret,
           );
           const byUrl = `${url}?ownerId=${me}&token=${token}`;
           httpServer = server(config);

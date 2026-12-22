@@ -1,11 +1,11 @@
 /**
- * App logins (controllers/oauth2.ts issues them) and dashboard logins: how
- * long they last, and the login a token is of. A dashboard login is a
- * `sessions` row with neither an app (`appId` "") nor a tool (`clientId`).
+ * Logins: how long they last, and the login a token is of. Each is a
+ * `sessions` row: an app's (`appId`; controllers/oauth2.ts issues them), a
+ * tool's (`clientId`; controllers/tools.ts), or a dashboard login (neither).
  */
 import { randomBytes } from "node:crypto";
 import { hashSecret } from "../utils/secret-hash.ts";
-import type { SessionStore } from "../bazaar/types.ts";
+import type { SessionGrant, SessionStore } from "../bazaar/types.ts";
 import type { SessionRecord } from "../types/db-records.ts";
 import { ok, type Result } from "../types/result.ts";
 
@@ -21,20 +21,14 @@ export const touchStepMs = (idleMs: number) => idleMs / 30;
 
 /**
  * The login was just used: it ends `idleMs` from now, written once due
- * (`touchStepMs`). A tool's app token never slides: it ends with its
- * grant's short life.
+ * (`touchStepMs`).
  */
 export function touchSession(
   sessions: SessionStore,
-  session: Pick<
-    SessionRecord,
-    "id" | "userId" | "accessTokenExpiresAt" | "toolGrantId"
-  >,
+  session: Pick<SessionRecord, "id" | "userId" | "accessTokenExpiresAt">,
   idleMs: number,
 ): Date | undefined {
-  if (session.toolGrantId != null || session.accessTokenExpiresAt == null) {
-    return undefined;
-  }
+  if (session.accessTokenExpiresAt == null) return undefined;
   const now = Date.now();
   const ends = new Date(session.accessTokenExpiresAt).getTime();
   if (ends <= now || ends - now > idleMs - touchStepMs(idleMs)) {
@@ -49,33 +43,37 @@ export function touchSession(
   return accessTokenExpiresAt;
 }
 
-/** An app token's login, as the socket and SDK REST take it */
-export interface AppLogin {
-  sessionId: string;
-  user: { id: string };
-  client: { id: string };
-  accessTokenExpiresAt: Date;
-  /** A tool's (controllers/tools.ts toolAppToken): checked on each use */
-  toolGrantId?: string;
-  readOnly?: boolean;
+/** A login's kind: a tool's (`clientId`), an app's (`appId`), else the dashboard's */
+export type LoginKind = "app" | "tool" | "dashboard";
+
+export function loginKind(
+  session: Pick<SessionRecord, "appId" | "clientId">,
+): LoginKind {
+  if (session.clientId != null) return "tool";
+  return session.appId === "" ? "dashboard" : "app";
 }
 
+export type Login = SessionGrant & {
+  kind: LoginKind;
+  accessTokenExpiresAt: Date;
+};
+
 /**
- * The app login a token is of, if in use; extended when due. Null for an
- * unknown or run-out token, and for a tool's own (middleware/auth.ts takes it).
+ * The login a token is of, if in use; extended when due (its new end in the
+ * answer). Null for an unknown or run-out token. The one lookup of every
+ * surface: each takes the kinds it serves (middleware/auth.ts,
+ * middleware/sdk-auth.ts).
  */
-export async function appLogin(
+export async function loginByToken(
   sessions: SessionStore,
   token: string,
   idleMs: number,
-): Promise<Result<AppLogin | null, { message: string }>> {
+): Promise<Result<Login | null, { message: string }>> {
   const found = await sessions.byAccessTokenHash(hashSecret(token));
   if (!found.success) return found;
   const session = found.value;
   if (
     session == null ||
-    // No app: a tool's or a dashboard login
-    session.appId === "" ||
     session.accessTokenExpiresAt == null ||
     new Date(session.accessTokenExpiresAt).getTime() <= Date.now()
   ) {
@@ -83,14 +81,9 @@ export async function appLogin(
   }
   const extended = touchSession(sessions, session, idleMs);
   return ok({
-    sessionId: session.id,
-    user: { id: session.userId },
-    client: { id: session.appId },
+    ...session,
+    kind: loginKind(session),
     accessTokenExpiresAt: extended ?? new Date(session.accessTokenExpiresAt),
-    ...(session.toolGrantId != null && {
-      toolGrantId: session.toolGrantId,
-      readOnly: session.readOnly === true,
-    }),
   });
 }
 
@@ -102,6 +95,7 @@ export async function startDashboardLogin(
   sessions: SessionStore,
   userId: string,
   idleMs: number,
+  userIp?: string,
 ): Promise<Result<string, { message: string }>> {
   const token = dashboardTokenPrefix + randomBytes(32).toString("base64url");
   const now = Date.now();
@@ -111,33 +105,8 @@ export async function startDashboardLogin(
     accessTokenHash: hashSecret(token),
     accessTokenExpiresAt: new Date(now + idleMs),
     created: new Date(now),
+    ...(userIp != null && { userIp }),
   });
   if (!inserted.success) return inserted;
   return ok(token);
-}
-
-/**
- * The dashboard login a token is of, if in use; extended when due. Null for
- * an unknown or run-out token, and for an app's or a tool's.
- */
-export async function dashboardLogin(
-  sessions: SessionStore,
-  token: string,
-  idleMs: number,
-): Promise<Result<{ id: string; userId: string } | null, { message: string }>> {
-  const hash = hashSecret(token);
-  const found = await sessions.byAccessTokenHash(hash);
-  if (!found.success) return found;
-  const login = found.value;
-  if (
-    login == null ||
-    login.clientId != null ||
-    login.appId !== "" ||
-    login.accessTokenExpiresAt == null ||
-    new Date(login.accessTokenExpiresAt).getTime() <= Date.now()
-  ) {
-    return ok(null);
-  }
-  touchSession(sessions, login, idleMs);
-  return ok({ id: login.id, userId: login.userId });
 }

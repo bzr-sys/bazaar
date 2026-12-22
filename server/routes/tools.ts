@@ -8,7 +8,6 @@ import {
   getToolClient,
   listToolGrants,
   revokeToolToken,
-  toolAppToken,
   toolToken,
   updateToolGrant,
 } from "../controllers/tools.ts";
@@ -19,12 +18,6 @@ export const toolRouter = (config: ServerConfig): express.Router => {
   // The tool's side: no login, the code, verifier or token is the proof
   router.post("/token", toolToken(config));
   router.post("/revoke", revokeToolToken(config));
-  // A tool with a data scope swaps its token for an app token
-  router.post(
-    "/apps/:appId/token",
-    authenticate(config, { tool: ["data:read", "data:write"] }),
-    toolAppToken(config),
-  );
   // The user's side, from the dashboard (tool tokens refused)
   const auth = authenticate(config);
   // Logged in: describing a client may fetch its metadata document

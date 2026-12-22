@@ -1,6 +1,4 @@
 import { ErrorTypes } from "../errors/api.ts";
-import { createPublicKey } from "node:crypto";
-import jwt from "jsonwebtoken";
 import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type {
@@ -13,7 +11,6 @@ import type {
 import type { Socket } from "socket.io";
 import { isProfileComplete } from "../utils/profile.ts";
 import {
-  hashSecret,
   isToolToken,
   reaches,
   toolAppMessage,
@@ -21,14 +18,8 @@ import {
   type ToolScope,
 } from "../tools/index.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
-import {
-  appLogin,
-  dashboardLogin,
-  sessionIdleMs,
-  touchSession,
-} from "../oauth2/model.ts";
-import type { SessionStore, ToolGrant } from "../bazaar/types.ts";
-import { ok, type Result } from "../types/result.ts";
+import { loginByToken, sessionIdleMs, type Login } from "../oauth2/model.ts";
+import type { ToolGrant } from "../bazaar/types.ts";
 import { envType } from "../utils/names.ts";
 import {
   getProfileStatus,
@@ -38,36 +29,6 @@ import {
 /*
  * Express middleware
  */
-
-/** Verified tokens a key keeps, at most */
-const MAX_VERIFIED = 10_000;
-const verifiers = new Map<string, (token: string) => jwt.JwtPayload>();
-
-/**
- * Verifies JWTs signed with this key (file URLs, utils/file-url.ts). RSA-4096
- * verification dominates a request: a token verified once is trusted until
- * it expires.
- */
-export function jwtVerifier(
-  publicKeyPem: string,
-): (token: string) => jwt.JwtPayload {
-  const known = verifiers.get(publicKeyPem);
-  if (known != null) return known;
-  const key = createPublicKey(publicKeyPem);
-  const verified = new Map<string, jwt.JwtPayload>();
-  const verify = (token: string) => {
-    const hit = verified.get(token);
-    if (hit != null && hit.exp! * 1000 > Date.now()) return hit;
-    const payload = jwt.verify(token, key) as jwt.JwtPayload;
-    if (payload.exp != null) {
-      if (verified.size >= MAX_VERIFIED) verified.clear();
-      verified.set(token, payload);
-    }
-    return payload;
-  };
-  verifiers.set(publicKeyPem, verify);
-  return verify;
-}
 
 export type AuthenticateOptions = {
   /**
@@ -95,6 +56,14 @@ const LAST_USED_MS = 60_000;
 export const loggedOutMessage = "Logged out. Log in again.";
 export const noTokenMessage = "No login token: send Authorization: Bearer";
 
+/** The token of an `Authorization: Bearer` header, if any */
+function bearer(header: string | undefined): string | undefined {
+  const parts = (header ?? "").split(" ");
+  return parts.length === 2 && parts[0] === "Bearer" && parts[1] !== ""
+    ? parts[1]
+    : undefined;
+}
+
 /** A dashboard login's or a tool's token, by the route's options */
 export const authenticate = function (
   config: ServerConfig,
@@ -107,153 +76,93 @@ export const authenticate = function (
     res: ExpressResponse,
     next: NextFunction,
   ) {
-    if (req.headers != null) {
-      if (
-        req.headers.authorization != null &&
-        req.headers.authorization !== ""
-      ) {
-        const parts = req.headers.authorization.split(" ");
-        if (
-          parts.length === 2 &&
-          parts[0] === "Bearer" &&
-          isToolToken(parts[1]!)
-        ) {
-          await authenticateTool(parts[1]!, options, config, req, res, next);
-          return;
-        }
-        if (parts.length === 2 && parts[0] === "Bearer") {
-          const found = await dashboardLogin(
-            stores.sessions,
-            parts[1]!,
-            idleMs,
-          );
-          if (!found.success) {
-            res.status(500).json({ message: "Internal error" });
-            return;
-          }
-          // Unknown, run out, ended, or an app's token
-          const login = found.value;
-          if (login == null) {
-            res.status(401).json({ message: loggedOutMessage });
-            return;
-          }
-          const userResult = await stores.users.account(login.userId);
-          if (!userResult.success || !userResult.value) {
-            res.status(401).json({ message: "User does not exist" });
-            return;
-          }
-          if (
-            options.allowIncompleteProfile !== true &&
-            !isProfileComplete(userResult.value)
-          ) {
-            res.status(403).json(profileIncompleteBody);
-            return;
-          }
-          req["user"] = login.userId;
-          req["sessionId"] = login.id;
-          next();
-          return;
-        }
-      }
+    const token = bearer(req.headers?.authorization);
+    if (token == null) {
+      res.status(401).json({ message: noTokenMessage });
+      return;
     }
-    return res.status(401).json({ message: noTokenMessage });
+    const tool = isToolToken(token);
+    if (tool && options.tool == null) {
+      res.status(403).json({ message: toolRefusedMessage });
+      return;
+    }
+    const found = await loginByToken(stores.sessions, token, idleMs);
+    if (!found.success) {
+      res.status(500).json({ message: "Internal error" });
+      return;
+    }
+    const login = found.value;
+    if (tool) {
+      if (login?.kind !== "tool") {
+        res.status(401).json({ message: toolTokenInvalidMessage });
+        return;
+      }
+      if (!toolMayPass(login as ToolGrant, options, req, res)) return;
+    } else if (login?.kind !== "dashboard") {
+      // Unknown, run out, ended, or an app's token
+      res.status(401).json({ message: loggedOutMessage });
+      return;
+    }
+    const userResult = await stores.users.account(login.userId);
+    if (!userResult.success || !userResult.value) {
+      res.status(401).json({ message: "User does not exist" });
+      return;
+    }
+    if (
+      options.allowIncompleteProfile !== true &&
+      !isProfileComplete(userResult.value)
+    ) {
+      res.status(403).json(profileIncompleteBody);
+      return;
+    }
+    req["user"] = login.userId;
+    if (tool) {
+      noteToolUse(config, login, req);
+      req["tokenId"] = login.id;
+      req["toolGrant"] = login as ToolGrant;
+    } else {
+      req["sessionId"] = login.id;
+    }
+    next();
   };
 };
 
-/**
- * A tool's login by its token, if in use; extended when due. Its lookup may
- * answer from another server's cache; revocations close what's open.
- */
-export async function toolLogin(
-  sessions: SessionStore,
-  token: string,
-  idleMs: number,
-): Promise<Result<ToolGrant | null, { message: string }>> {
-  const found = await sessions.byAccessTokenHash(hashSecret(token));
-  if (!found.success) return found;
-  const login = found.value;
-  if (
-    login?.clientId == null ||
-    login.accessTokenExpiresAt == null ||
-    new Date(login.accessTokenExpiresAt).getTime() <= Date.now()
-  ) {
-    return ok(null);
-  }
-  const extended = touchSession(sessions, login, idleMs);
-  return ok({
-    ...(login as ToolGrant),
-    ...(extended != null && { accessTokenExpiresAt: extended }),
-  });
-}
-
-/** A tool token: its login's user, if the route takes it and its scopes do */
-async function authenticateTool(
-  token: string,
+/** Whether a tool's login holds the route's scope and reaches its app; answers if not */
+function toolMayPass(
+  grant: ToolGrant,
   options: AuthenticateOptions,
-  config: ServerConfig,
   req: ExpressRequest,
   res: ExpressResponse,
-  next: NextFunction,
-): Promise<void> {
-  const { stores } = config;
-  if (options.tool == null) {
-    res.status(403).json({ message: toolRefusedMessage });
-    return;
-  }
-  const found = await toolLogin(
-    stores.sessions,
-    token,
-    sessionIdleMs(config.env === envType.prod),
-  );
-  if (!found.success) {
-    res.status(500).json({ message: found.error.message });
-    return;
-  }
-  const grant = found.value;
-  const now = Date.now();
-  if (grant == null) {
-    res.status(401).json({ message: toolTokenInvalidMessage });
-    return;
-  }
-  const needs = options.tool === "identity" ? [] : [options.tool].flat();
+): boolean {
+  const needs = options.tool === "identity" ? [] : [options.tool!].flat();
   if (needs.length > 0 && !needs.some((s) => grant.scope.includes(s))) {
     res.status(403).json({
       message: `This tool token lacks the ${needs.join(" or ")} scope`,
     });
-    return;
+    return false;
   }
   const appId = req.params?.appId;
   if (appId != null && !reaches(grant.apps, appId)) {
     res.status(403).json({ message: toolAppMessage(appId) });
-    return;
+    return false;
   }
-  const userResult = await stores.users.account(grant.userId);
-  if (!userResult.success || !userResult.value) {
-    res.status(401).json({ message: "User does not exist" });
-    return;
-  }
+  return true;
+}
+
+/** A tool's last use and IP, written at most every `LAST_USED_MS` */
+function noteToolUse(config: ServerConfig, login: Login, req: ExpressRequest) {
+  const now = Date.now();
   if (
-    options.allowIncompleteProfile !== true &&
-    !isProfileComplete(userResult.value)
+    login.lastUsedAt == null ||
+    now - new Date(login.lastUsedAt).getTime() >= LAST_USED_MS
   ) {
-    res.status(403).json(profileIncompleteBody);
-    return;
-  }
-  if (
-    grant.lastUsedAt == null ||
-    now - new Date(grant.lastUsedAt).getTime() >= LAST_USED_MS
-  ) {
-    void stores.sessions.update({
-      id: grant.id,
-      userId: grant.userId,
+    void config.stores.sessions.update({
+      id: login.id,
+      userId: login.userId,
       lastUsedAt: new Date(now),
       lastUsedIp: req.ip,
     });
   }
-  req["user"] = grant.userId;
-  req["tokenId"] = grant.id;
-  req["toolGrant"] = grant;
-  next();
 }
 
 /*
@@ -270,16 +179,6 @@ function serverSocketError(message: string) {
 export const toolSocketAppMessage =
   "A tool token connects for one app: set auth.appId";
 
-/** What a socket's token lets it do */
-type SocketSession = {
-  user: { id: string };
-  client: { id: string };
-  sessionId?: string;
-  accessTokenExpiresAt?: Date;
-  toolGrantId?: string;
-  readOnly?: boolean;
-};
-
 export const authenticateSocket = (
   stores: BazaarStores,
   appData: AppData,
@@ -294,59 +193,43 @@ export const authenticateSocket = (
       return next(new Error("No token provided"));
     }
 
-    let session: SocketSession;
-    if (isToolToken(token)) {
-      // A tool's own token, for the data of the app it names
-      const appId = auth.appId;
-      if (typeof appId !== "string" || appId === "") {
-        return next(new Error(toolSocketAppMessage));
-      }
-      const found = await toolLogin(stores.sessions, token, idleMs);
-      if (!found.success) return next(serverSocketError("Internal error"));
-      const login = found.value;
-      if (login == null) return next(new Error(toolTokenInvalidMessage));
-      const write = login.scope.includes("data:write");
-      session = {
-        user: { id: login.userId },
-        client: { id: appId },
-        sessionId: login.id,
-        accessTokenExpiresAt: new Date(login.accessTokenExpiresAt!),
-        toolGrantId: login.id,
-        readOnly: !write,
-      };
-    } else {
-      const found = await appLogin(stores.sessions, token, idleMs);
-      // The token is fine as far as anyone knows: the SDK tries again
-      if (!found.success) return next(serverSocketError("Internal error"));
-      if (found.value == null) return next(new Error(appTokenInvalidMessage));
-      session = found.value;
+    // A tool's own token is for the data of the app it names
+    const tool = isToolToken(token);
+    if (tool && (typeof auth.appId !== "string" || auth.appId === "")) {
+      return next(new Error(toolSocketAppMessage));
     }
+    const found = await loginByToken(stores.sessions, token, idleMs);
+    // The token is fine as far as anyone knows: the SDK tries again
+    if (!found.success) return next(serverSocketError("Internal error"));
+    const login = found.value;
+    if (tool && login?.kind !== "tool") {
+      return next(new Error(toolTokenInvalidMessage));
+    }
+    if (!tool && login?.kind !== "app") {
+      return next(new Error(appTokenInvalidMessage));
+    }
+    const userId = login!.userId;
+    const appId = tool ? (auth.appId as string) : login!.appId;
 
     // A tool's: its login still reaches an app the user manages
-    const toolGrantId = session.toolGrantId;
-    if (toolGrantId != null) {
-      const refusal = await toolReachRefusal(
-        stores,
-        toolGrantId,
-        session.user.id,
-        session.client.id,
-      );
+    if (tool) {
+      const refusal = await toolReachRefusal(stores, login!.id, userId, appId);
       if (!refusal.success) return next(serverSocketError("Internal error"));
       if (refusal.value != null) return next(new Error(refusal.value));
     }
 
     // An app token for a user who has not finished onboarding (issued before
     // authorize checked profiles) stops working here, before any DB exists.
-    const status = await getProfileStatus(stores, session.user.id);
+    const status = await getProfileStatus(stores, userId);
     if (status instanceof Error) return next(serverSocketError(status.message));
     if (status === "missing") return next(new Error("User does not exist"));
     if (status === "incomplete") return next(profileIncompleteSocketError());
 
     // Acquire user's own app CollectionDB (auto-creates if owner). One this
     // server doesn't keep isn't needed to connect for others' DBs.
-    const dbName = getDbName(session.user.id, session.client.id);
+    const dbName = getDbName(userId, appId);
     const acqResult = await appData.acquire(dbName, socket.id, {
-      createFor: session.user.id,
+      createFor: userId,
     });
     if (
       !acqResult.success &&
@@ -357,13 +240,13 @@ export const authenticateSocket = (
 
     // Provide necessary info for API
     const s = socket as BazaarSocket;
-    s.userId = session.user.id;
-    s.appId = session.client.id;
-    s.sessionId = session.sessionId;
-    s.accessTokenExpiresAt = session.accessTokenExpiresAt ?? new Date();
-    if (toolGrantId != null) {
-      s.toolGrantId = toolGrantId;
-      s.readOnly = session.readOnly === true;
+    s.userId = userId;
+    s.appId = appId;
+    s.sessionId = login!.id;
+    s.accessTokenExpiresAt = new Date(login!.accessTokenExpiresAt!);
+    if (tool) {
+      s.toolGrantId = login!.id;
+      s.readOnly = !login!.scope!.includes("data:write");
     }
 
     // For tracking subscription cursors and acquired DBs

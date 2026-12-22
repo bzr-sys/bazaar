@@ -95,16 +95,17 @@ export type Database = {
   bytes: number;
 };
 
+/** An app's login, or a dashboard login (`appId` "") */
 export type Session = {
   id: string;
-  userIp: string;
+  userIp?: string;
   appId: string;
   /** App's registered url. Absent when the app record is missing. */
   appUrl?: string;
   accessTokenExpiresAt: Date;
-  refreshTokenExpiresAt: Date;
-  scope: string;
   created: Date;
+  /** The dashboard login this request was made with */
+  current?: boolean;
 };
 
 export type AppAuthorization = {

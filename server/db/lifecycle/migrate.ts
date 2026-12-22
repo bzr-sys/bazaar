@@ -96,6 +96,8 @@ export async function migrateBazaar(
     );
     if (!scopes.success) return scopes;
   }
+  const swapped = await dropSwappedTokens(db);
+  if (!swapped.success) return swapped;
   // Tools log in with sessions: their grants from before end, and they log in again
   const dropped = await db.schema.dropTable(collectionNames.tool_grants);
   if (!dropped.success) return dropped;
@@ -150,6 +152,32 @@ async function hashSessionTokens(db: TableDB): Promise<Result<void, DbError>> {
   for (const column of plain) {
     const removed = await db.schema.removeColumn(table, column);
     if (!removed.success) return err(tableError(table, removed.error));
+  }
+  return ok(undefined);
+}
+
+/**
+ * App tokens tools once swapped for (`toolGrantId` on their session): with
+ * the swap gone they'd pass as app logins, past their grant's checks. Delete
+ * them, then drop their columns. Safe to stop and run again.
+ */
+async function dropSwappedTokens(db: TableDB): Promise<Result<void, DbError>> {
+  const table = collectionNames.sessions;
+  const described = await db.schema.describeTable(table);
+  if (!described.success) return described;
+  if (!(described.value ?? []).some((d) => d.name === "toolGrantId")) {
+    return ok(undefined);
+  }
+  const rows = await db.query<Record<string, unknown>>(table);
+  if (!rows.success) return rows;
+  for (const row of rows.value) {
+    if (row.toolGrantId == null) continue;
+    const deleted = await db.delete(table, row.id as string);
+    if (!deleted.success) return err(tableError(table, deleted.error));
+  }
+  for (const column of ["toolGrantId", "readOnly"]) {
+    const dropped = await dropColumn(db, table, column);
+    if (!dropped.success) return dropped;
   }
   return ok(undefined);
 }

@@ -7,7 +7,7 @@ import { envType, type EnvType } from "../utils/names.ts";
 import { mockWatchdog } from "../utils/watchdog.ts";
 import { mockEmail } from "../email/mock.ts";
 import { migrateBazaar } from "../db/lifecycle/migrate.ts";
-import { jwtPublicKey, jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import type { ServerConfig } from "../types/config.ts";
 
 const factory = getMockDbFactory();
@@ -31,8 +31,7 @@ function app(opts: {
     appData: dbs.appData,
     watchdog: mockWatchdog(),
     email: mockEmail,
-    jwtPublicKey,
-    jwtPrivateKey,
+    fileUrlSecret,
     frontendDir: "./",
     devLoginSecret: opts.devLoginSecret,
     workos: opts.workos,

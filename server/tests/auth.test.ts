@@ -11,7 +11,7 @@ import { collectionNames } from "../db/names.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
-import { jwtPrivateKey } from "./helpers/test-keys.ts";
+import { fileUrlSecret } from "./helpers/test-keys.ts";
 import { useTestContext } from "./helpers/context.ts";
 import { loginToken } from "./helpers/login.ts";
 import { localStores } from "../bazaar/stores.ts";
@@ -134,8 +134,8 @@ for (const t of testCases) {
         ["an unknown token", "bzr_dt_unknown"],
         [
           "a JWT, as dashboard logins once were",
-          jwt.sign({ sub: userId }, jwtPrivateKey, {
-            algorithm: "RS256",
+          jwt.sign({ sub: userId }, fileUrlSecret, {
+            algorithm: "HS256",
             expiresIn: "1h",
           }),
         ],

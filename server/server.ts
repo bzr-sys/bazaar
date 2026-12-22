@@ -70,10 +70,7 @@ export function closeAtExpiry(
   sessions: SessionStore,
   idleMs: number,
 ): void {
-  // An app's or a tool's own login; not an app token a tool swapped for
-  let slides =
-    socket.sessionId != null &&
-    (socket.toolGrantId == null || socket.toolGrantId === socket.sessionId);
+  const slides = socket.sessionId != null;
   let timer: NodeJS.Timeout | undefined;
   let ended = false;
   // A socket told to disconnect wouldn't try again, and find out its token ended
@@ -84,9 +81,6 @@ export function closeAtExpiry(
     const session = found.success ? found.value : null;
     // Gone (revoked) or unreadable: reconnecting checks the token
     if (session == null) return close();
-    // The row decides: an app token a tool swapped for ends at its end. Else
-    // it'd never be extended, and asked again at once, starving the server
-    if (session.toolGrantId != null) slides = false;
     const ends =
       touchSession(sessions, session, idleMs) ?? session.accessTokenExpiresAt;
     if (ends == null || new Date(ends).getTime() <= Date.now()) return close();

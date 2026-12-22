@@ -336,7 +336,7 @@ for (const { factory, name } of getDbCases()) {
       });
 
       it("refuses an expired token", async () => {
-        const { jwtPrivateKey } = ctx().serverConfig;
+        const { fileUrlSecret } = ctx().serverConfig;
         const token = jwt.sign(
           {
             aud: "bazaar-file",
@@ -346,8 +346,8 @@ for (const { factory, name } of getDbCases()) {
             file: "f1",
             exp: Math.floor(Date.now() / 1000) - 1,
           },
-          jwtPrivateKey,
-          { algorithm: "RS256", noTimestamp: true },
+          fileUrlSecret,
+          { algorithm: "HS256", noTimestamp: true },
         );
         const res = await request(httpServer).get(
           `/sdk-api/v1/files/f1?ownerId=${ownerId}&token=${token}`,
@@ -356,23 +356,48 @@ for (const { factory, name } of getDbCases()) {
         expect(res.body.message).toBe("Invalid or expired file URL");
       });
 
-      it("refuses a token signed with another key", async () => {
-        const { generateKeyPairSync } = await import("node:crypto");
-        const { privateKey } = generateKeyPairSync("rsa", {
-          modulusLength: 2048,
-          privateKeyEncoding: { type: "pkcs8", format: "pem" },
-          publicKeyEncoding: { type: "spki", format: "pem" },
-        });
+      it("refuses a token signed with another secret", async () => {
         const token = signFileToken(
           { user: ownerId, app: appId, owner: ownerId, file: "f1" },
           HOUR,
-          privateKey,
+          "another-secret-of-32-characters-or-more",
         );
         const res = await request(httpServer).get(
           `/sdk-api/v1/files/f1?ownerId=${ownerId}&token=${token}`,
         );
         expect(res.status).toBe(401);
         expect(res.body.message).toBe("Invalid or expired file URL");
+      });
+
+      it("refuses a token signed otherwise: an RS256 one from before, an unsigned one", async () => {
+        const { generateKeyPairSync } = await import("node:crypto");
+        const { privateKey } = generateKeyPairSync("rsa", {
+          modulusLength: 2048,
+          privateKeyEncoding: { type: "pkcs8", format: "pem" },
+          publicKeyEncoding: { type: "spki", format: "pem" },
+        });
+        const claims = {
+          aud: "bazaar-file",
+          user: ownerId,
+          app: appId,
+          owner: ownerId,
+          file: "f1",
+        };
+        const rs256 = jwt.sign(claims, privateKey, {
+          algorithm: "RS256",
+          expiresIn: 60,
+        });
+        const unsigned = jwt.sign(claims, null as unknown as string, {
+          algorithm: "none",
+          expiresIn: 60,
+        });
+        for (const token of [rs256, unsigned]) {
+          const res = await request(httpServer).get(
+            `/sdk-api/v1/files/f1?ownerId=${ownerId}&token=${token}`,
+          );
+          expect(res.status).toBe(401);
+          expect(res.body.message).toBe("Invalid or expired file URL");
+        }
       });
 
       it("refuses a token for another audience", async () => {
@@ -384,8 +409,8 @@ for (const { factory, name } of getDbCases()) {
             owner: ownerId,
             file: "f1",
           },
-          ctx().serverConfig.jwtPrivateKey,
-          { algorithm: "RS256", expiresIn: 60 },
+          ctx().serverConfig.fileUrlSecret,
+          { algorithm: "HS256", expiresIn: 60 },
         );
         const res = await request(httpServer).get(
           `/sdk-api/v1/files/f1?ownerId=${ownerId}&token=${token}`,

@@ -330,10 +330,6 @@ export interface SessionRecord {
   scope?: string[];
   userIp?: string;
   created?: Date;
-  /** Swapped for by a tool (deprecated): the tool's login, checked on every use */
-  toolGrantId?: string;
-  /** A tool's with `data:read` only: socket reads only */
-  readOnly?: boolean;
   /** A tool's login: a built-in tool client (`toolClients` in `server/tools/index.ts`), or a metadata document URL (CIMD) */
   clientId?: string;
   /** A tool's: the apps it reaches; absent: all the user's, new ones too */

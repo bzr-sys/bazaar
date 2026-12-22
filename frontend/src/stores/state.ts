@@ -75,14 +75,17 @@ export const useStateStore = defineStore("state", () => {
       {} as Record<string, Database>,
     );
 
-    const mapSessions = sessions.value.reduce(
-      (acc, session) => {
-        acc[session.appId] ??= [];
-        acc[session.appId].push(session);
-        return acc;
-      },
-      {} as Record<string, Session[]>,
-    );
+    // Apps' logins; dashboard logins are listed on the account page
+    const mapSessions = sessions.value
+      .filter((s) => s.appId !== "")
+      .reduce(
+        (acc, session) => {
+          acc[session.appId] ??= [];
+          acc[session.appId].push(session);
+          return acc;
+        },
+        {} as Record<string, Session[]>,
+      );
 
     const uniqueAppIds = new Set([
       ...Object.keys(mapAppAuthorizations),

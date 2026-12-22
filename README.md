@@ -45,7 +45,7 @@ pnpm run dev:mock
 
 `dev:mock` starts the dashboard on http://localhost:5173 and the mock server on :3377 (Vite proxies `/api` to it). Sign up with any email, no code. Mock payments and email; data in memory, gone on restart (files in `mock/.db/blobs/`).
 
-Core alone (SQLite, no payments): `pnpm run dev` with `server/.env` holding `NODE_ENV=development`, `EMAIL_PROVIDER=mock` and the dev JWT keys from `.env.local`. Running it without Vite: [DEVELOPMENT.md](DEVELOPMENT.md) → Run locally.
+Core alone (SQLite, no payments): `pnpm run dev` with `server/.env` holding `NODE_ENV=development`, `EMAIL_PROVIDER=mock` and the dev `FILE_URL_SECRET` from `.env.local`. Running it without Vite: [DEVELOPMENT.md](DEVELOPMENT.md) → Run locally.
 
 ## Tests
 

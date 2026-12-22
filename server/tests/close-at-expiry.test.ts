@@ -76,33 +76,6 @@ describe("a socket at its login's end", () => {
     expect(closed).not.toHaveBeenCalled();
   });
 
-  it("a socket taken for a login whose row is a tool's app token closes at the token's end", async () => {
-    const { closed, updates, row } = fake({ sessionId: "s" });
-    row.current!.toolGrantId = "g";
-    // Read once the socket's login is due: 10 min left
-    const ends = Date.now() + step + 600_000;
-    row.current!.accessTokenExpiresAt = new Date(ends);
-    await vi.advanceTimersByTimeAsync(step + 1000);
-    expect(closed).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(600_000);
-    expect(closed).toHaveBeenCalled();
-    expect(Date.now()).toBeGreaterThanOrEqual(ends);
-    expect(updates).toEqual([]);
-  });
-
-  it("a tool's app token closes at its end", async () => {
-    const { closed, updates } = fake({
-      sessionId: "s",
-      toolGrantId: "g",
-      accessTokenExpiresAt: new Date(Date.now() + 60_000),
-    });
-    vi.advanceTimersByTime(59_000);
-    expect(closed).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(2000);
-    expect(closed).toHaveBeenCalled();
-    expect(updates).toEqual([]);
-  });
-
   it("an app login revoked while open closes when due, not extended", async () => {
     const { closed, updates, row } = fake({ sessionId: "s" });
     // Log out everywhere deleted the row; this socket missed the close
