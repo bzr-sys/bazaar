@@ -17,10 +17,13 @@ import { uuidv7 } from "uuidv7";
 import {
   claimNewSlug,
   deleteSiteFiles,
+  changedSite,
+  settleSlug,
   siteUrl,
   withSiteUrl,
 } from "./sites.ts";
 import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
+import { siteKeys } from "../utils/site-slug.ts";
 
 /**
  * The dashboard navigates to these, so `javascript:` would run in its origin.
@@ -49,6 +52,9 @@ const createAppSchema = appSchema.keys({
   /** Create the app for this org instead of the user (org admins only) */
   orgId: Joi.string(),
 });
+
+/** Also a chosen slug or `spa` (the app's site) */
+const updateAppSchema = appSchema.keys(siteKeys);
 
 const transferAppSchema = Joi.object({
   /** Move the app to this org (its admins only). Omitted: to yourself */
@@ -204,10 +210,10 @@ export const getApp = createRestHandler(
 /**
  * Update an app
  * Request param is appId
- * Request body is {redirectUris, url, name, feePercent?}
+ * Request body is {redirectUris, url, name, feePercent?, slug?, spa?}
  */
 export const updateApp = createRestHandler(
-  { schema: appSchema },
+  { schema: updateAppSchema },
   async ({ value, userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
@@ -234,14 +240,20 @@ export const updateApp = createRestHandler(
       return;
     }
 
+    // Last: it claims a new slug
+    const site = await changedSite(stores, app, value, res);
+    if (site === null) return;
     const updatedApp = {
       ...app,
       name: value.name,
       url: value.url,
       redirectUris: value.redirectUris,
       feePercent: value.feePercent ?? app.feePercent ?? 0,
+      ...(site !== undefined && { site }),
     };
-    if (sendResult(res, await stores.apps.update(updatedApp)) === null) return;
+    const saved = await stores.apps.update(updatedApp);
+    await settleSlug(stores, app.site?.slug, site?.slug, saved.success);
+    if (sendResult(res, saved) === null) return;
     if (sendResult(res, await ensureAppTeam(stores, updatedApp)) === null)
       return;
 

@@ -25,7 +25,6 @@ import {
   createDeploy,
   deleteDeploys,
   putDeployFile,
-  putSite,
 } from "../controllers/sites.ts";
 
 const iconUpload = multer({
@@ -43,18 +42,17 @@ export const appRouter = (config: ServerConfig): express.Router => {
   router.get("/:appId", read, getApp(config));
   router.put("/:appId", write, updateApp(config));
   router.delete("/:appId", write, deleteApp(config));
-  // Sites: tools (bzr deploy) may too
-  router.put("/:appId/site", write, putSite(config));
-  router.post("/:appId/site/deploys", write, createDeploy(config));
-  router.delete("/:appId/site/deploys", write, deleteDeploys(config));
+  // Site deploys: tools (bzr deploy) may too
+  router.post("/:appId/deploys", write, createDeploy(config));
+  router.delete("/:appId/deploys", write, deleteDeploys(config));
   router.put(
-    "/:appId/site/deploys/:deployId/files/*path",
+    "/:appId/deploys/:deployId/files/*path",
     write,
     express.raw({ type: () => true, limit: MAX_SITE_FILE_BYTES }),
     putDeployFile(config),
   );
   router.post(
-    "/:appId/site/deploys/:deployId/activate",
+    "/:appId/deploys/:deployId/activate",
     write,
     activateDeploy(config),
   );

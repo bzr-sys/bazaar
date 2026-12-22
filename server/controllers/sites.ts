@@ -29,9 +29,6 @@ import { managedApp } from "./listings.ts";
 export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_SITE_FILES = 2000;
 
-/** DNS label of 3 to 63 characters, no `--` (punycode's `xn--`) */
-export const siteSlugPattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
-
 /** No vowels (no words), no look-alikes (0/o, 1/l/i) */
 const SLUG_SUFFIX_CHARS = "bcdfghjkmnpqrstvwxz23456789";
 
@@ -168,57 +165,54 @@ async function saveSite(
   return stores.apps.update(updated);
 }
 
-const siteSchema = Joi.object<{ slug?: string; spa?: boolean }>({
-  slug: Joi.string().pattern(siteSlugPattern).messages({
-    "string.pattern.base":
-      "The slug must be 3 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen, without --",
-  }),
-  spa: Joi.boolean(),
-}).or("slug", "spa");
-
 /**
- * Choose the app's slug, or set `spa`
- * Request param is appId
- * Request body is {slug?, spa?}
+ * The app's site with `change` applied, a new slug claimed in `sites`; the
+ * app's site as it is without a change. null: answered (409 taken). After
+ * saving the app, `settleSlug`.
  */
-export const putSite = createRestHandler(
-  { schema: siteSchema },
-  async ({ value, userId, stores, config, req, res }) => {
-    const app = await managedApp(stores, req.params.appId!, userId, res);
-    if (app === null) return;
-    const old = app.site?.slug;
-    const slug = value.slug ?? old;
-    if (slug == null) {
-      res.status(400).send({ message: "Choose a slug first" });
-      return;
-    }
-    if (old !== slug) {
-      const claimed = await stores.sites.insert({ id: slug, appId: app.id });
-      if (!claimed.success) {
-        if (claimed.error.type === "DUPLICATE_ID") {
-          res.status(409).send({ message: "This slug is taken" });
-          return;
-        }
-        res.status(500).send({ message: claimed.error.message });
-        return;
+export async function changedSite(
+  stores: BazaarStores,
+  app: App,
+  change: { slug?: string; spa?: boolean },
+  res: Response,
+): Promise<AppSite | undefined | null> {
+  if (change.slug === undefined && change.spa === undefined) return app.site;
+  const old = app.site?.slug;
+  const slug = change.slug ?? old;
+  if (slug == null) {
+    res.status(400).send({ message: "Choose a slug first" });
+    return null;
+  }
+  if (old !== slug) {
+    const claimed = await stores.sites.insert({ id: slug, appId: app.id });
+    if (!claimed.success) {
+      if (claimed.error.type === "DUPLICATE_ID") {
+        res.status(409).send({ message: "This slug is taken" });
+        return null;
       }
+      res.status(500).send({ message: claimed.error.message });
+      return null;
     }
-    const site: AppSite = {
-      spa: true,
-      ...app.site,
-      slug,
-      ...(value.spa === undefined ? {} : { spa: value.spa }),
-    };
-    const saved = await saveSite(stores, app, site);
-    if (!saved.success) {
-      if (old !== slug) await stores.sites.delete(slug);
-      sendResult(res, saved);
-      return;
-    }
-    if (old != null && old !== slug) await stores.sites.delete(old);
-    res.send(withSiteUrl(config, req, { ...app, site }));
-  },
-);
+  }
+  return {
+    spa: true,
+    ...app.site,
+    slug,
+    ...(change.spa === undefined ? {} : { spa: change.spa }),
+  };
+}
+
+/** After saving the app: free the slug it left, or, when saving failed, the one it claimed */
+export async function settleSlug(
+  stores: BazaarStores,
+  old: string | undefined,
+  slug: string | undefined,
+  saved: boolean,
+): Promise<void> {
+  if (old === slug) return;
+  const freed = saved ? old : slug;
+  if (freed != null) await stores.sites.delete(freed);
+}
 
 /** Delete every deploy's files of the app's site */
 export async function deleteSiteFiles(

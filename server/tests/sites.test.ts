@@ -44,6 +44,25 @@ for (const { factory, name } of getDbCases()) {
         [method](`/api/v1${url}`)
         .set("Authorization", await auth(userId))
         .send(body);
+    /** The app update (`PUT /apps/:appId`) with a slug or `spa`, its name and URLs as they are */
+    const setSite = async (
+      id: string,
+      change: { slug?: string; spa?: boolean },
+      userId = owner,
+    ) => {
+      const cur = unwrap(await ctx().serverConfig.stores.apps.getById(id))!;
+      return api(
+        "put",
+        `/apps/${id}`,
+        {
+          name: cur.name,
+          url: cur.url,
+          redirectUris: cur.redirectUris,
+          ...change,
+        },
+        userId,
+      );
+    };
     const site = (host: string, urlPath = "/") =>
       request(app).get(urlPath).set("Host", host);
 
@@ -53,14 +72,14 @@ for (const { factory, name } of getDbCases()) {
         const data = Buffer.from(text);
         return { path: p, size: data.length, sha256: sha(data) };
       });
-      const created = await api("post", `/apps/${appId}/site/deploys`, {
+      const created = await api("post", `/apps/${appId}/deploys`, {
         files: list,
       });
       expect(created.status).toBe(201);
       const id = (created.body as { id: string }).id;
       for (const [p, text] of Object.entries(files)) {
         const put = await request(app)
-          .put(`/api/v1/apps/${appId}/site/deploys/${id}/files/${p}`)
+          .put(`/api/v1/apps/${appId}/deploys/${id}/files/${p}`)
           .set("Authorization", await auth(owner))
           .set("Content-Type", "application/octet-stream")
           .send(Buffer.from(text));
@@ -68,7 +87,7 @@ for (const { factory, name } of getDbCases()) {
       }
       const activated = await api(
         "post",
-        `/apps/${appId}/site/deploys/${id}/activate`,
+        `/apps/${appId}/deploys/${id}/activate`,
       );
       expect(activated.status).toBe(200);
       expect((activated.body as { url: string }).url).toMatch(
@@ -106,9 +125,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("serves the active deploy at its slug", async () => {
-      expect(
-        (await api("put", `/apps/${appId}/site`, { slug: "puzzles" })).status,
-      ).toBe(200);
+      expect((await setSite(appId, { slug: "puzzles" })).status).toBe(200);
       await deploy({
         "index.html": "<h1>Puzzles</h1>",
         "about/index.html": "about",
@@ -145,7 +162,7 @@ for (const { factory, name } of getDbCases()) {
       expect((await site(`puzzles.${DOMAIN}`, "/nope")).text).toBe(
         "<h1>Puzzles</h1>",
       );
-      await api("put", `/apps/${appId}/site`, { spa: false });
+      await setSite(appId, { spa: false });
       const missing = await site(`puzzles.${DOMAIN}`, "/nope");
       expect(missing.status).toBe(404);
       expect(missing.text).toBe("Site not found");
@@ -160,27 +177,27 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("falls back to index.html (spa, the default), else 404.html", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "home", "404.html": "lost" });
       const spa = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(spa.status).toBe(200);
       expect(spa.text).toBe("home");
 
-      await api("put", `/apps/${appId}/site`, { spa: false });
+      await setSite(appId, { spa: false });
       const lost = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(lost.status).toBe(404);
       expect(lost.text).toBe("lost");
     });
 
     it("activates an older deploy to roll back, and keeps a few", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       const first = await deploy({ "index.html": "v1" });
       await deploy({ "index.html": "v2" });
       expect((await site(`puzzles.${DOMAIN}`)).text).toBe("v2");
 
       const back = await api(
         "post",
-        `/apps/${appId}/site/deploys/${first}/activate`,
+        `/apps/${appId}/deploys/${first}/activate`,
       );
       expect(back.status).toBe(200);
       expect((await site(`puzzles.${DOMAIN}`)).text).toBe("v1");
@@ -193,7 +210,7 @@ for (const { factory, name } of getDbCases()) {
       expect(await deploys()).toHaveLength(6);
       const gone = await api(
         "post",
-        `/apps/${appId}/site/deploys/${first}/activate`,
+        `/apps/${appId}/deploys/${first}/activate`,
       );
       expect(gone.status).toBe(404);
 
@@ -218,23 +235,20 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("activates only once every file is uploaded, with the listed bytes", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       const data = Buffer.from("hi");
-      const created = await api("post", `/apps/${appId}/site/deploys`, {
+      const created = await api("post", `/apps/${appId}/deploys`, {
         files: [{ path: "index.html", size: 2, sha256: sha(data) }],
       });
       const id = (created.body as { id: string }).id;
-      const early = await api(
-        "post",
-        `/apps/${appId}/site/deploys/${id}/activate`,
-      );
+      const early = await api("post", `/apps/${appId}/deploys/${id}/activate`);
       expect(early.status).toBe(400);
       expect((early.body as { missing: string[] }).missing).toEqual([
         "index.html",
       ]);
 
       const wrong = await request(app)
-        .put(`/api/v1/apps/${appId}/site/deploys/${id}/files/index.html`)
+        .put(`/api/v1/apps/${appId}/deploys/${id}/files/index.html`)
         .set("Authorization", await auth(owner))
         .set("Content-Type", "application/octet-stream")
         .send(Buffer.from("ho"));
@@ -243,7 +257,7 @@ for (const { factory, name } of getDbCases()) {
         "The file's size or SHA-256 isn't what the deploy lists",
       );
       const unlisted = await request(app)
-        .put(`/api/v1/apps/${appId}/site/deploys/${id}/files/other.html`)
+        .put(`/api/v1/apps/${appId}/deploys/${id}/files/other.html`)
         .set("Authorization", await auth(owner))
         .set("Content-Type", "application/octet-stream")
         .send(data);
@@ -252,15 +266,15 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("refuses bad slugs, taken slugs and paths", async () => {
-      const bad = await api("put", `/apps/${appId}/site`, { slug: "Bad_Name" });
+      const bad = await setSite(appId, { slug: "Bad_Name" });
       expect(bad.status).toBe(400);
       const created = await api("post", "/apps", {
         name: "Other",
         url: "https://other.example.com",
       });
       const otherApp = (created.body as { id: string }).id;
-      await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" });
-      const taken = await api("put", `/apps/${appId}/site`, {
+      await setSite(otherApp, { slug: "puzzles" });
+      const taken = await setSite(appId, {
         slug: "puzzles",
       });
       expect(taken.status).toBe(409);
@@ -272,15 +286,15 @@ for (const { factory, name } of getDbCases()) {
       const stores = ctx().serverConfig.stores;
       const current = unwrap(await stores.apps.getById(appId))!;
       unwrap(await stores.apps.update({ ...current, site: null as never }));
-      const noSite = await api("post", `/apps/${appId}/site/deploys`, {
+      const noSite = await api("post", `/apps/${appId}/deploys`, {
         files: [{ path: "a", size: 0, sha256: sha(Buffer.alloc(0)) }],
       });
       expect((noSite.body as { message: string }).message).toBe(
         "Choose a slug first",
       );
-      await api("put", `/apps/${appId}/site`, { slug: "mine" });
+      await setSite(appId, { slug: "mine" });
       for (const p of ["../x", "/x", "a//b", "a/./b"]) {
-        const res = await api("post", `/apps/${appId}/site/deploys`, {
+        const res = await api("post", `/apps/${appId}/deploys`, {
           files: [{ path: p, size: 0, sha256: sha(Buffer.alloc(0)) }],
         });
         expect(res.status).toBe(400);
@@ -291,8 +305,8 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("refuses a file over 10 MB, as app file uploads", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
-      const res = await api("post", `/apps/${appId}/site/deploys`, {
+      await setSite(appId, { slug: "puzzles" });
+      const res = await api("post", `/apps/${appId}/deploys`, {
         files: [
           {
             path: "big.mp4",
@@ -308,9 +322,9 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("changes slug: the old one frees up and stops serving", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
-      await api("put", `/apps/${appId}/site`, { slug: "riddles" });
+      await setSite(appId, { slug: "riddles" });
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
       expect((await site(`riddles.${DOMAIN}`)).text).toBe("hi");
       const created = await api("post", "/apps", {
@@ -318,19 +332,11 @@ for (const { factory, name } of getDbCases()) {
         url: "https://other.example.com",
       });
       const otherApp = (created.body as { id: string }).id;
-      expect(
-        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
-          .status,
-      ).toBe(200);
+      expect((await setSite(otherApp, { slug: "puzzles" })).status).toBe(200);
     });
 
     it("lets only the app's managers change the site", async () => {
-      const res = await api(
-        "put",
-        `/apps/${appId}/site`,
-        { slug: "puzzles" },
-        other,
-      );
+      const res = await setSite(appId, { slug: "puzzles" }, other);
       expect(res.status).toBe(400);
       expect((res.body as { message: string }).message).toBe(
         "You do not own this app",
@@ -338,7 +344,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("stops serving a disabled or unpublished site; unpublishing keeps the slug", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
       const stores = ctx().serverConfig.stores;
       const current = unwrap(await stores.apps.getById(appId))!;
@@ -352,19 +358,19 @@ for (const { factory, name } of getDbCases()) {
       unwrap(await stores.apps.update(current));
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(200);
 
-      const unpublished = await api("delete", `/apps/${appId}/site/deploys`);
+      const unpublished = await api("delete", `/apps/${appId}/deploys`);
       expect(unpublished.status).toBe(200);
       expect((unpublished.body as { site: unknown }).site).toEqual({
         slug: "puzzles",
         spa: true,
       });
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
-      const created = await api("post", "/apps", { name: "Other" });
+      const created = await api("post", "/apps", {
+        name: "Other",
+        url: "https://other.example.com",
+      });
       const otherApp = (created.body as { id: string }).id;
-      expect(
-        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
-          .status,
-      ).toBe(409);
+      expect((await setSite(otherApp, { slug: "puzzles" })).status).toBe(409);
       // The fs store leaves empty folders behind
       const left = fs
         .readdirSync(path.join(blobDir, "public", "sites", appId), {
@@ -488,17 +494,54 @@ for (const { factory, name } of getDbCases()) {
       const before = unwrap(
         await ctx().serverConfig.stores.apps.getById(appId),
       )!.site!.slug;
-      const res = await api("put", `/apps/${appId}/site`, { spa: false });
+      const res = await setSite(appId, { spa: false });
       expect(res.status).toBe(200);
       expect((res.body as { site: unknown }).site).toEqual({
         slug: before,
         spa: false,
       });
-      expect((await api("put", `/apps/${appId}/site`, {})).status).toBe(400);
+      // An update without them keeps the site
+      const renamed = await api("put", `/apps/${appId}`, {
+        name: "Renamed",
+        url: "https://puzzles.example.com",
+      });
+      expect(renamed.status).toBe(200);
+      expect((renamed.body as { site: unknown }).site).toEqual({
+        slug: before,
+        spa: false,
+      });
+    });
+
+    it("changes nothing of the app when its new slug is taken", async () => {
+      const created = await api("post", "/apps", {
+        name: "Other",
+        url: "https://other.example.com",
+      });
+      const otherApp = (created.body as { id: string }).id;
+      expect((await setSite(otherApp, { slug: "puzzles" })).status).toBe(200);
+      const before = unwrap(
+        await ctx().serverConfig.stores.apps.getById(appId),
+      )!;
+      const res = await api("put", `/apps/${appId}`, {
+        name: "Renamed",
+        url: "https://puzzles.example.com",
+        slug: "puzzles",
+        spa: false,
+      });
+      expect(res.status).toBe(409);
+      expect((res.body as { message: string }).message).toBe(
+        "This slug is taken",
+      );
+      expect(
+        unwrap(await ctx().serverConfig.stores.apps.getById(appId)),
+      ).toEqual(before);
+      expect(
+        unwrap(await ctx().serverConfig.stores.sites.getById("puzzles")),
+      ).toEqual({ id: "puzzles", appId: otherApp });
     });
 
     it("counts deploys against the owner's own files, not the app storage pool", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "12345" });
       const local = localStores(ctx().serverConfig.stores);
       const { appData } = ctx().serverConfig;
@@ -518,14 +561,14 @@ for (const { factory, name } of getDbCases()) {
       await deploy({ "index.html": "again" });
       // Their own full: 413
       setLimits({ ...noLimits, storageLimit: () => 0 });
-      const full = await api("post", `/apps/${appId}/site/deploys`, {
+      const full = await api("post", `/apps/${appId}/deploys`, {
         files: [{ path: "a", size: 1, sha256: sha(Buffer.from("a")) }],
       });
       expect(full.status).toBe(413);
     });
 
     it("deletes a deleted app's site files and keeps its slug", async () => {
-      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
       expect((await api("delete", `/apps/${appId}`)).status).toBe(200);
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
@@ -536,12 +579,12 @@ for (const { factory, name } of getDbCases()) {
         })
         .filter((e) => e.isFile());
       expect(left).toEqual([]);
-      const created = await api("post", "/apps", { name: "Other" });
+      const created = await api("post", "/apps", {
+        name: "Other",
+        url: "https://other.example.com",
+      });
       const otherApp = (created.body as { id: string }).id;
-      expect(
-        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
-          .status,
-      ).toBe(409);
+      expect((await setSite(otherApp, { slug: "puzzles" })).status).toBe(409);
     });
   });
 }
