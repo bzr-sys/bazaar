@@ -262,35 +262,26 @@ test("a login ended elsewhere logs the CLI out", async () => {
   );
 }, 30_000);
 
-test("site: claim, deploy, serve, roll back", async () => {
+test("site: create gives an address, deploy, change slug, roll back, unpublish", async () => {
   expect((await login(true)).code).toBe(0);
-  const created = await bzr([
-    "apps",
-    "create",
-    "--name",
-    "Site App",
-    "--url",
-    "http://localhost:5173",
-  ]);
-  const { id } = JSON.parse(created.out) as { id: string };
-  const slug = `cli-${Date.now()}`;
-  expect((await bzr(["apps", "site", id, "--slug", slug, "--spa"])).code).toBe(
-    0,
-  );
+  const created = await bzr(["apps", "create", "--name", "Site App"]);
+  expect(created.err).toBe("");
+  const app = JSON.parse(created.out) as {
+    id: string;
+    url: string;
+    redirectUris: string[];
+    siteUrl: string;
+    site: { slug: string };
+  };
+  const id = app.id;
+  // A slug from the name, and the url and redirect URI default to its address
+  expect(app.site.slug).toMatch(/^site-app-[bcdfghjkmnpqrstvwxz2-9]{5}$/);
+  expect(app.siteUrl).toBe(`http://${app.site.slug}.localhost:3405`);
+  expect(app.url).toBe(app.siteUrl);
+  expect(app.redirectUris).toEqual([app.siteUrl]);
 
-  const dir = mkdtempSync(join(tmpdir(), "bzr-site-"));
-  mkdirSync(join(dir, "assets"));
-  mkdirSync(join(dir, ".git"));
-  writeFileSync(join(dir, "index.html"), "v1");
-  writeFileSync(join(dir, "assets", "app 1.js"), "js");
-  writeFileSync(join(dir, ".git", "HEAD"), "secret");
-  const first = await bzr(["apps", "deploy", id, dir]);
-  expect(first.err).toBe("");
-  const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
-  expect(firstDeploy.url).toBe(`http://${slug}.localhost:3405`);
-
-  /** GET on the site's host: Node may not resolve *.localhost */
-  const get = (path: string) =>
+  /** GET on a site's host: Node may not resolve *.localhost */
+  const get = (slug: string, path: string) =>
     new Promise<{ status: number; body: string }>((resolve, reject) => {
       httpGet(
         {
@@ -306,21 +297,52 @@ test("site: claim, deploy, serve, roll back", async () => {
         },
       ).on("error", reject);
     });
-  expect(await get("/")).toEqual({ status: 200, body: "v1" });
-  expect(await get("/assets/app%201.js")).toEqual({ status: 200, body: "js" });
-  expect((await get("/.git/HEAD")).body).toBe("v1"); // not uploaded: the SPA's page
+
+  const dir = mkdtempSync(join(tmpdir(), "bzr-site-"));
+  mkdirSync(join(dir, "assets"));
+  mkdirSync(join(dir, ".git"));
+  writeFileSync(join(dir, "index.html"), "v1");
+  writeFileSync(join(dir, "assets", "app 1.js"), "js");
+  writeFileSync(join(dir, ".git", "HEAD"), "secret");
+  const first = await bzr(["apps", "deploy", id, dir, "--spa"]);
+  expect(first.err).toBe("");
+  const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
+  expect(firstDeploy.url).toBe(app.siteUrl);
+  const generated = app.site.slug;
+  expect(await get(generated, "/")).toEqual({ status: 200, body: "v1" });
+  expect(await get(generated, "/assets/app%201.js")).toEqual({
+    status: 200,
+    body: "js",
+  });
+  // Not uploaded: --spa serves the page
+  expect((await get(generated, "/.git/HEAD")).body).toBe("v1");
+
+  const slug = `cli-${Date.now()}`;
+  const updated = await bzr(["apps", "update", id, "--slug", slug]);
+  expect(updated.code).toBe(0);
+  expect((JSON.parse(updated.out) as { siteUrl: string }).siteUrl).toBe(
+    `http://${slug}.localhost:3405`,
+  );
+  expect((await get(generated, "/")).status).toBe(404);
+  expect(await get(slug, "/")).toEqual({ status: 200, body: "v1" });
 
   writeFileSync(join(dir, "index.html"), "v2");
-  expect((await bzr(["apps", "deploy", id, dir])).code).toBe(0);
-  expect((await get("/")).body).toBe("v2");
+  expect((await bzr(["apps", "deploy", id, dir, "--no-spa"])).code).toBe(0);
+  expect((await get(slug, "/")).body).toBe("v2");
+  expect((await get(slug, "/nope")).status).toBe(404);
   const back = await bzr(["apps", "rollback", id, firstDeploy.id]);
   expect(back.code).toBe(0);
-  expect((await get("/")).body).toBe("v1");
+  expect((await get(slug, "/")).body).toBe("v1");
 
-  const unsure = await bzr(["apps", "site", id, "--remove"]);
+  const unsure = await bzr(["apps", "unpublish", id]);
   expect(unsure.code).toBe(2);
-  expect((await bzr(["apps", "site", id, "--remove", "--yes"])).code).toBe(0);
-  expect((await get("/")).status).toBe(404);
+  expect((await bzr(["apps", "unpublish", id, "--yes"])).code).toBe(0);
+  expect((await get(slug, "/")).status).toBe(404);
+  const after = JSON.parse((await bzr(["apps", "get", id])).out) as {
+    site: { slug: string; deploys?: unknown[] };
+  };
+  // The slug and settings stay, the deploys go
+  expect(after.site).toEqual({ slug, spa: false });
   rmSync(dir, { recursive: true, force: true });
   await bzr(["apps", "delete", id, "--yes"]);
   await bzr(["logout"]);

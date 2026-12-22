@@ -23,7 +23,7 @@ import {
   MAX_SITE_FILE_BYTES,
   activateDeploy,
   createDeploy,
-  deleteSite,
+  deleteDeploys,
   putDeployFile,
   putSite,
 } from "../controllers/sites.ts";
@@ -45,8 +45,8 @@ export const appRouter = (config: ServerConfig): express.Router => {
   router.delete("/:appId", write, deleteApp(config));
   // Sites: tools (bzr deploy) may too
   router.put("/:appId/site", write, putSite(config));
-  router.delete("/:appId/site", write, deleteSite(config));
   router.post("/:appId/site/deploys", write, createDeploy(config));
+  router.delete("/:appId/site/deploys", write, deleteDeploys(config));
   router.put(
     "/:appId/site/deploys/:deployId/files/*path",
     write,

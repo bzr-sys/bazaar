@@ -85,16 +85,16 @@ Test limits, orgs and purchases without clicking through anything: `bzr mock -c 
 
 ## Your apps on a real Bazaar
 
-Log in once in the browser, then create an app and add the address you publish it at as a redirect URI.
+Log in once in the browser, create an app, and deploy it: it's served at its own address, which is also its URL and redirect URI.
 
 ```bash
 npm install -g @bzr/bazaar-cli
 bzr login                                        # opens the browser to connect
 bzr whoami
-bzr apps create --name "Retreat RSVP" --url https://rsvp.example
-bzr apps update <id> --add-redirect-uri https://rsvp.example/
-bzr apps site <id> --slug rsvp                    # rsvp.<the server's sites domain>
-bzr apps deploy <id> ./dist
+bzr apps create --name "Retreat RSVP"            # prints its address: retreat-rsvp-k3x9m.<sites domain>
+bzr apps deploy <id> ./dist --spa
+bzr apps update <id> --slug rsvp                  # rsvp.<sites domain> instead
+bzr apps update <id> --add-redirect-uri http://localhost:5173/
 bzr apps list
 bzr logout
 bzr help                                         # every command
@@ -102,7 +102,7 @@ bzr help                                         # every command
 
 - `login` opens the dashboard's consent page; allow it, and the CLI gets its own access, limited to reading and managing your apps. It can't see your apps' data or change your account. End it under Account → Connected tools, or with `bzr logout`.
 - `login` takes the server from `--server`, else `BAZAAR_URL`, else the one the package was built with (`bzr help` shows it); a host alone means https. Your own server: `bzr login --server your-bazaar.example`. That server may hand you to the one your account lives on (its `iss`): the CLI then calls that one, and `login` and `whoami` print it. One login at a time: logging in again replaces it (and ends the old access); every other command uses that server. The token is kept in `~/.config/bazaar/credentials.json` (only you can read it); left unused for 30 days, or ended under Account → Connected tools, the CLI says it's not logged in: log in again.
-- Host the app on Bazaar: `bzr apps site <id> --slug rsvp` claims `rsvp` (add `--spa` for a single-page app), `bzr apps deploy <id> ./dist` uploads the folder and serves it at the address it prints, and `bzr apps rollback <id> <deploy id>` serves an earlier deploy again (`bzr apps get <id>` lists them). Hidden files (`.git`, `.env`) stay behind, `.well-known` goes. Add the address as a redirect URI.
+- Every app gets an address at create: `{slug}.<the server's sites domain>`, the slug made from its name plus 5 random characters. Without `--url` that address is the app's URL and redirect URI. `bzr apps deploy <id> ./dist` uploads the folder and serves it there (`--spa`: unknown paths serve `index.html`; it stays set). `bzr apps update <id> --slug rsvp` chooses another slug and frees the old one. `bzr apps rollback <id> <deploy id>` serves an earlier deploy again (`bzr apps get <id>` lists them). `bzr apps unpublish <id> --yes` deletes every deploy and keeps the slug. Hidden files (`.git`, `.env`) stay behind, `.well-known` goes. A server without a sites domain needs `--url`.
 - Output is JSON when it isn't a terminal, or with `--json`. Exit codes: 0 done, 1 failed, 2 wrong usage, 4 not logged in.
 
 ## Bazaar's tools for Claude and other MCP clients

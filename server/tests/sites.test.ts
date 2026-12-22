@@ -15,11 +15,17 @@ import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext } from "./helpers/context.ts";
 import { seedUserWithTeam } from "./helpers/seed.ts";
 import { noLimits, setLimits } from "../limits/hooks.ts";
-import { KEPT_SITE_DEPLOYS } from "../controllers/sites.ts";
+import {
+  KEPT_SITE_DEPLOYS,
+  claimNewSlug,
+  fillSlugs,
+  slugBase,
+} from "../controllers/sites.ts";
 import { measureOwner } from "../utils/space.ts";
 
 const DOMAIN = "sites.test";
 const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
+const SUFFIX = "[bcdfghjkmnpqrstvwxz2-9]{5}";
 
 for (const { factory, name } of getDbCases()) {
   describe(`${name}: static sites`, () => {
@@ -243,11 +249,15 @@ for (const { factory, name } of getDbCases()) {
         "This slug is taken",
       );
 
+      // An app from before slugs, until the start fills it in
+      const stores = ctx().serverConfig.stores;
+      const current = unwrap(await stores.apps.getById(appId))!;
+      unwrap(await stores.apps.update({ ...current, site: null as never }));
       const noSite = await api("post", `/apps/${appId}/site/deploys`, {
         files: [{ path: "a", size: 0, sha256: sha(Buffer.alloc(0)) }],
       });
       expect((noSite.body as { message: string }).message).toBe(
-        "Claim a slug first",
+        "Choose a slug first",
       );
       await api("put", `/apps/${appId}/site`, { slug: "mine" });
       for (const p of ["../x", "/x", "a//b", "a/./b"]) {
@@ -291,7 +301,7 @@ for (const { factory, name } of getDbCases()) {
       );
     });
 
-    it("stops serving a disabled, deleted or removed site", async () => {
+    it("stops serving a disabled or unpublished site; unpublishing keeps the slug", async () => {
       await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
       const stores = ctx().serverConfig.stores;
@@ -306,8 +316,18 @@ for (const { factory, name } of getDbCases()) {
       unwrap(await stores.apps.update(current));
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(200);
 
-      expect((await api("delete", `/apps/${appId}/site`)).status).toBe(200);
+      const unpublished = await api("delete", `/apps/${appId}/site/deploys`);
+      expect(unpublished.status).toBe(200);
+      expect((unpublished.body as { site: unknown }).site).toEqual({
+        slug: "puzzles",
+      });
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
+      const created = await api("post", "/apps", { name: "Other" });
+      const otherApp = (created.body as { id: string }).id;
+      expect(
+        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
+          .status,
+      ).toBe(409);
       // The fs store leaves empty folders behind
       const left = fs
         .readdirSync(path.join(blobDir, "public", "sites", appId), {
@@ -316,6 +336,118 @@ for (const { factory, name } of getDbCases()) {
         })
         .filter((e) => e.isFile());
       expect(left).toEqual([]);
+    });
+
+    it("gives a new app a slug from its name; url and redirect URI default to its address", async () => {
+      const created = await api("post", "/apps", { name: "Café Ünïcode!!" });
+      expect(created.status).toBe(201);
+      const made = created.body as {
+        id: string;
+        url: string;
+        redirectUris: string[];
+        siteUrl: string;
+        site: { slug: string };
+      };
+      expect(made.site.slug).toMatch(new RegExp(`^cafe-unicode-${SUFFIX}$`));
+      expect(made.siteUrl).toMatch(
+        new RegExp(`^http://${made.site.slug}\\.sites\\.test(:\\d+)?$`),
+      );
+      expect(made.url).toBe(made.siteUrl);
+      expect(made.redirectUris).toEqual([made.siteUrl]);
+      const stores = ctx().serverConfig.stores;
+      expect(unwrap(await stores.sites.getById(made.site.slug))).toEqual({
+        id: made.site.slug,
+        appId: made.id,
+      });
+      const got = await request(app)
+        .get(`/api/v1/apps/${made.id}`)
+        .set("Authorization", await auth(owner));
+      // supertest listens on a new port per request
+      const noPort = (url: string) => url.replace(/:\d+$/, "");
+      expect(noPort((got.body as { siteUrl: string }).siteUrl)).toBe(
+        noPort(made.siteUrl),
+      );
+
+      // A url of its own: redirect URIs default to it
+      const own = await api("post", "/apps", {
+        name: "Own",
+        url: "https://own.example.com",
+      });
+      expect((own.body as { redirectUris: string[] }).redirectUris).toEqual([
+        "https://own.example.com",
+      ]);
+
+      // No sites domain: the url is needed
+      ctx().serverConfig.sitesDomain = undefined;
+      const noUrl = await api("post", "/apps", { name: "No Url" });
+      expect(noUrl.status).toBe(400);
+      expect((noUrl.body as { message: string }).message).toBe(
+        '"url" is required',
+      );
+    });
+
+    it("makes slugs: name cut to 50, app if nothing's left, a new suffix while taken", async () => {
+      expect(slugBase("!!!")).toBe("app");
+      expect(slugBase("  Hello,  World -- 2 ")).toBe("hello-world-2");
+      const long = slugBase(`${"a".repeat(49)} b`);
+      expect(long).toBe("a".repeat(49));
+      expect(slugBase("x".repeat(80))).toHaveLength(50);
+
+      const stores = ctx().serverConfig.stores;
+      unwrap(await stores.sites.insert({ id: "retry-bbbbb", appId: "x" }));
+      const suffixes = ["bbbbb", "ccccc"];
+      const slug = await claimNewSlug(stores.sites, "app-2", "Retry", () =>
+        suffixes.shift()!,
+      );
+      expect(unwrap(slug)).toBe("retry-ccccc");
+      expect(unwrap(await stores.sites.getById("retry-ccccc"))?.appId).toBe(
+        "app-2",
+      );
+    });
+
+    it("gives apps from before slugs one at start, once", async () => {
+      const local = localStores(ctx().serverConfig.stores);
+      const old = {
+        ownerId: owner,
+        ownerType: "user" as const,
+        name: "Old App",
+        url: "https://old.example.com",
+        redirectUris: [],
+      };
+      unwrap(await local.apps.insert({ id: "old-app", ...old }));
+      unwrap(
+        await local.apps.insert({
+          id: "gone-app",
+          ...old,
+          deletedAt: new Date(),
+        }),
+      );
+      unwrap(await fillSlugs(local));
+      const filled = unwrap(await local.apps.getById("old-app"))!;
+      expect(filled.site?.slug).toMatch(new RegExp(`^old-app-${SUFFIX}$`));
+      expect(unwrap(await local.sites.getById(filled.site!.slug))?.appId).toBe(
+        "old-app",
+      );
+      expect(
+        unwrap(await local.apps.getById("gone-app"))?.site,
+      ).toBeUndefined();
+      unwrap(await fillSlugs(local));
+      expect(unwrap(await local.apps.getById("old-app"))?.site).toEqual(
+        filled.site,
+      );
+    });
+
+    it("sets spa alone, keeping the slug", async () => {
+      const before = unwrap(
+        await ctx().serverConfig.stores.apps.getById(appId),
+      )!.site!.slug;
+      const res = await api("put", `/apps/${appId}/site`, { spa: true });
+      expect(res.status).toBe(200);
+      expect((res.body as { site: unknown }).site).toEqual({
+        slug: before,
+        spa: true,
+      });
+      expect((await api("put", `/apps/${appId}/site`, {})).status).toBe(400);
     });
 
     it("counts deploys against the app storage pool", async () => {

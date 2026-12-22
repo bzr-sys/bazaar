@@ -36,6 +36,7 @@ import { offloadAuditLogs } from "./audit/offload.ts";
 import { cleanupAuditLogs } from "./audit/cleanup.ts";
 import type { AuditLogConfig, ServerConfig } from "./types/config.ts";
 import { fillClaims } from "./bazaar/fill.ts";
+import { fillSlugs } from "./controllers/sites.ts";
 
 const env = process.env.NODE_ENV === "development" ? envType.dev : envType.prod;
 
@@ -196,6 +197,12 @@ void (async () => {
   const filled = await fillClaims(local);
   if (!filled.success) {
     migrationLogger.fatal({ error: filled.error }, "Claims fill error");
+    process.exit(1);
+  }
+  // Apps from before slugs get one
+  const slugged = await fillSlugs(local);
+  if (!slugged.success) {
+    migrationLogger.fatal({ error: slugged.error }, "Slugs fill error");
     process.exit(1);
   }
   const appData = new AppData(appFactory, stores);

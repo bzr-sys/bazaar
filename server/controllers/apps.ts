@@ -13,6 +13,8 @@ import { ok } from "../types/result.ts";
 import { appAdmins, ensureAppTeam } from "../utils/app-team.ts";
 import { limits } from "../limits/hooks.ts";
 import { reaches, toolNewAppMessage } from "../tools/index.ts";
+import { uuidv7 } from "uuidv7";
+import { claimNewSlug, siteUrl, withSiteUrl } from "./sites.ts";
 import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
 
 /**
@@ -37,6 +39,8 @@ const appSchema = Joi.object({
 });
 
 const createAppSchema = appSchema.keys({
+  /** Default: the app's site address */
+  url: httpUrl,
   /** Create the app for this org instead of the user (org admins only) */
   orgId: Joi.string(),
 });
@@ -94,12 +98,12 @@ export const listApps = createRestHandler(
 );
 
 /**
- * Create new app for user
- * Request body is {name, url, redirectUris, feePercent?}
+ * Create new app for user, with a slug from its name
+ * Request body is {name, url?, redirectUris?, feePercent?, orgId?}
  */
 export const createApp = createRestHandler(
   { schema: createAppSchema },
-  async ({ value, userId, stores, req, res }) => {
+  async ({ value, userId, stores, config, req, res }) => {
     const only = req.toolGrant?.apps;
     if (only != null && "only" in only) {
       res.status(403).send({ message: toolNewAppMessage });
@@ -126,23 +130,39 @@ export const createApp = createRestHandler(
       res.status(400).send({ message: feeError });
       return;
     }
+    if (value.url == null && config.sitesDomain == null) {
+      res.status(400).send({ message: '"url" is required' });
+      return;
+    }
+    const appId = uuidv7();
+    const slug = sendResult(
+      res,
+      await claimNewSlug(stores.sites, appId, value.name),
+    );
+    if (slug === null) return;
+    const url = (value.url ?? siteUrl(config, req, slug))!;
     const app = {
       ownerId: value.orgId ?? userId,
       ownerType: value.orgId != null ? ("org" as const) : ("user" as const),
       name: value.name,
-      url: value.url,
-      redirectUris: value.redirectUris,
+      url,
+      redirectUris: value.redirectUris ?? [url],
       feePercent: value.feePercent ?? 0,
+      site: { slug },
     };
-    const appId = sendResult(res, await stores.apps.insert(app));
-    if (appId === null) return;
+    const inserted = await stores.apps.insert({ id: appId, ...app });
+    if (!inserted.success) {
+      await stores.sites.delete(slug);
+      sendResult(res, inserted);
+      return;
+    }
     if (
       sendResult(res, await ensureAppTeam(stores, { id: appId, ...app })) ===
       null
     )
       return;
 
-    res.status(201).send({ id: appId, ...app });
+    res.status(201).send(withSiteUrl(config, req, { id: appId, ...app }));
   },
 );
 
@@ -152,7 +172,7 @@ export const createApp = createRestHandler(
  */
 export const getApp = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -170,7 +190,7 @@ export const getApp = createRestHandler(
       return;
     }
 
-    res.send(app);
+    res.send(withSiteUrl(config, req, app));
   },
 );
 
@@ -181,7 +201,7 @@ export const getApp = createRestHandler(
  */
 export const updateApp = createRestHandler(
   { schema: appSchema },
-  async ({ value, userId, stores, req, res }) => {
+  async ({ value, userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -218,7 +238,7 @@ export const updateApp = createRestHandler(
     if (sendResult(res, await ensureAppTeam(stores, updatedApp)) === null)
       return;
 
-    res.send(updatedApp);
+    res.send(withSiteUrl(config, req, updatedApp));
   },
 );
 

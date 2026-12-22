@@ -1,10 +1,19 @@
-import { createHash } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import Joi from "joi";
 import { uuidv7 } from "uuidv7";
 import type { Request, Response, ServerConfig } from "../types/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { BlobStore } from "../blob/types.ts";
-import type { App, AppSite, SiteDeploy } from "../types/db-records.ts";
+import type {
+  App,
+  AppSite,
+  SiteDeploy,
+  SiteRecord,
+} from "../types/db-records.ts";
+import type { FullStore } from "../bazaar/store.ts";
+import type { DbError } from "../types/db-error.ts";
+import { keyGenFailed } from "../types/db-error.ts";
+import { err, ok, type Result } from "../types/result.ts";
 import { checkBlobStorageQuota } from "../db/lifecycle/quota.ts";
 import { createRestHandler, sendResult } from "./handler-factory.ts";
 import { managedApp } from "./listings.ts";
@@ -16,6 +25,85 @@ export const KEPT_SITE_DEPLOYS = 5;
 
 /** DNS label of 3 to 63 characters, no `--` (punycode's `xn--`) */
 export const siteSlugPattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+/** No vowels (no words), no look-alikes (0/o, 1/l/i) */
+const SLUG_SUFFIX_CHARS = "bcdfghjkmnpqrstvwxz23456789";
+
+/** 5 random characters that end a generated slug */
+export function randomSlugSuffix(): string {
+  let suffix = "";
+  for (let i = 0; i < 5; i++) {
+    suffix += SLUG_SUFFIX_CHARS[randomInt(SLUG_SUFFIX_CHARS.length)];
+  }
+  return suffix;
+}
+
+/** An app name as the start of a slug: lowercase, at most 50 characters; `app` if nothing's left */
+export function slugBase(name: string): string {
+  const base = name
+    // é → e: the accent becomes a mark of its own, then goes
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 50)
+    .replace(/-+$/, "");
+  return base === "" ? "app" : base;
+}
+
+/**
+ * Claim `{slugBase(name)}-{suffix}` for the app, with a new suffix while one
+ * is taken
+ */
+export async function claimNewSlug(
+  sites: Pick<FullStore<SiteRecord>, "insert">,
+  appId: string,
+  name: string,
+  suffix: () => string = randomSlugSuffix,
+): Promise<Result<string, DbError>> {
+  for (let tries = 0; tries < 10; tries++) {
+    const slug = `${slugBase(name)}-${suffix()}`;
+    const claimed = await sites.insert({ id: slug, appId });
+    if (claimed.success) return ok(slug);
+    if (claimed.error.type !== "DUPLICATE_ID") return err(claimed.error);
+  }
+  return err(keyGenFailed());
+}
+
+/**
+ * Give every app without a slug one. Runs at every start, so apps from before
+ * slugs get theirs once
+ */
+export async function fillSlugs(stores: {
+  apps: Pick<FullStore<App>, "getAll" | "update">;
+  sites: Pick<FullStore<SiteRecord>, "insert">;
+}): Promise<Result<void, DbError>> {
+  const apps = await stores.apps.getAll();
+  if (!apps.success) return apps;
+  for (const app of apps.value) {
+    if (app.site != null || app.deletedAt != null) continue;
+    const slug = await claimNewSlug(stores.sites, app.id, app.name);
+    if (!slug.success) return slug;
+    const updated = await stores.apps.update({
+      ...app,
+      site: { slug: slug.value },
+    });
+    if (!updated.success) return updated;
+  }
+  return ok(undefined);
+}
+
+/** The app as its managers see it: with its site's address, when sites are served */
+export function withSiteUrl<T extends Pick<App, "site">>(
+  config: ServerConfig,
+  req: Request,
+  app: T,
+): T & { siteUrl?: string } {
+  const slug = app.site?.slug;
+  const url = slug == null ? undefined : siteUrl(config, req, slug);
+  return url == null ? app : { ...app, siteUrl: url };
+}
 
 /** A file of a deploy */
 export interface SiteFile {
@@ -60,10 +148,7 @@ async function deleteDeploy(
   appId: string,
   deployId: string,
 ): Promise<void> {
-  const manifest = await readManifest(store, appId, deployId);
-  for (const file of manifest?.files ?? []) {
-    await store.delete(siteFileKey(appId, deployId, file.path));
-  }
+  await store.deletePrefix(`sites/${appId}/${deployId}/`);
   await store.delete(manifestKey(appId, deployId));
 }
 
@@ -77,30 +162,32 @@ async function saveSite(
   return stores.apps.update(updated);
 }
 
-const siteSchema = Joi.object<{ slug: string; spa?: boolean }>({
-  slug: Joi.string().pattern(siteSlugPattern).required().messages({
+const siteSchema = Joi.object<{ slug?: string; spa?: boolean }>({
+  slug: Joi.string().pattern(siteSlugPattern).messages({
     "string.pattern.base":
       "The slug must be 3 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen, without --",
   }),
   spa: Joi.boolean(),
-});
+}).or("slug", "spa");
 
 /**
- * Claim the app's site slug, change it, or set `spa`
+ * Choose the app's slug, or set `spa`
  * Request param is appId
- * Request body is {slug, spa?}
+ * Request body is {slug?, spa?}
  */
 export const putSite = createRestHandler(
   { schema: siteSchema },
-  async ({ value, userId, stores, req, res }) => {
+  async ({ value, userId, stores, config, req, res }) => {
     const app = await managedApp(stores, req.params.appId!, userId, res);
     if (app === null) return;
     const old = app.site?.slug;
-    if (old !== value.slug) {
-      const claimed = await stores.sites.insert({
-        id: value.slug,
-        appId: app.id,
-      });
+    const slug = value.slug ?? old;
+    if (slug == null) {
+      res.status(400).send({ message: "Choose a slug first" });
+      return;
+    }
+    if (old !== slug) {
+      const claimed = await stores.sites.insert({ id: slug, appId: app.id });
       if (!claimed.success) {
         if (claimed.error.type === "DUPLICATE_ID") {
           res.status(409).send({ message: "This slug is taken" });
@@ -112,25 +199,25 @@ export const putSite = createRestHandler(
     }
     const site: AppSite = {
       ...app.site,
-      slug: value.slug,
+      slug,
       ...(value.spa === undefined ? {} : { spa: value.spa }),
     };
     const saved = await saveSite(stores, app, site);
     if (!saved.success) {
-      if (old !== value.slug) await stores.sites.delete(value.slug);
+      if (old !== slug) await stores.sites.delete(slug);
       sendResult(res, saved);
       return;
     }
-    if (old != null && old !== value.slug) await stores.sites.delete(old);
-    res.send({ ...app, site });
+    if (old != null && old !== slug) await stores.sites.delete(old);
+    res.send(withSiteUrl(config, req, { ...app, site }));
   },
 );
 
 /**
- * Remove the app's site: its slug and every deploy
+ * Unpublish: delete every deploy, so nothing is served. The slug stays the app's
  * Request param is appId
  */
-export const deleteSite = createRestHandler(
+export const deleteDeploys = createRestHandler(
   {},
   async ({ userId, stores, config, req, res }) => {
     const app = await managedApp(stores, req.params.appId!, userId, res);
@@ -140,14 +227,14 @@ export const deleteSite = createRestHandler(
       res.status(404).send({ message: "The app has no site" });
       return;
     }
-    if (sendResult(res, await saveSite(stores, app, undefined)) === null) {
-      return;
-    }
-    await stores.sites.delete(site.slug);
+    const kept: AppSite = { ...site };
+    delete kept.deployId;
+    delete kept.deploys;
+    if (sendResult(res, await saveSite(stores, app, kept)) === null) return;
     for (const deploy of site.deploys ?? []) {
       await deleteDeploy(siteStore(config), app.id, deploy.id);
     }
-    res.send({ ...app, site: undefined });
+    res.send(withSiteUrl(config, req, { ...app, site: kept }));
   },
 );
 
@@ -188,7 +275,7 @@ export const createDeploy = createRestHandler(
     const app = await managedApp(stores, req.params.appId!, userId, res);
     if (app === null) return;
     if (app.site == null) {
-      res.status(400).send({ message: "Claim a slug first" });
+      res.status(400).send({ message: "Choose a slug first" });
       return;
     }
     const paths = new Set<string>();
@@ -347,7 +434,7 @@ export const activateDeploy = createRestHandler(
 );
 
 /** Where the site is served, on this request's scheme and port */
-function siteUrl(
+export function siteUrl(
   config: ServerConfig,
   req: Request,
   slug: string,
