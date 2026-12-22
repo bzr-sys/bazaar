@@ -273,8 +273,8 @@ test("site: claim, deploy, serve, roll back", async () => {
     "http://localhost:5173",
   ]);
   const { id } = JSON.parse(created.out) as { id: string };
-  const name = `cli-${Date.now()}`;
-  expect((await bzr(["apps", "site", id, "--name", name, "--spa"])).code).toBe(
+  const slug = `cli-${Date.now()}`;
+  expect((await bzr(["apps", "site", id, "--slug", slug, "--spa"])).code).toBe(
     0,
   );
 
@@ -287,7 +287,7 @@ test("site: claim, deploy, serve, roll back", async () => {
   const first = await bzr(["apps", "deploy", id, dir]);
   expect(first.err).toBe("");
   const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
-  expect(firstDeploy.url).toBe(`http://${name}.localhost:3405`);
+  expect(firstDeploy.url).toBe(`http://${slug}.localhost:3405`);
 
   /** GET on the site's host: Node may not resolve *.localhost */
   const get = (path: string) =>
@@ -297,7 +297,7 @@ test("site: claim, deploy, serve, roll back", async () => {
           host: "127.0.0.1",
           port: 3405,
           path,
-          headers: { host: `${name}.localhost:3405` },
+          headers: { host: `${slug}.localhost:3405` },
         },
         (res) => {
           let body = "";

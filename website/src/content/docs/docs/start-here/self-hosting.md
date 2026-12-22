@@ -120,7 +120,7 @@ POSTGRES_USER=bazaar
 POSTGRES_PASSWORD=...
 ```
 
-Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Listing icons (`icons/`) and archived audit logs (`audit-logs/`) go to the same bucket, or to their own with `PUBLIC_S3_BUCKET` and `AUDIT_S3_BUCKET` (same endpoint and keys). Apps' static sites (`sites/`) go to the public bucket too; set `SITES_DOMAIN` to serve them at `{name}.{SITES_DOMAIN}`, and point that domain's wildcard (`*.{SITES_DOMAIN}`) at the server. Use a domain of its own, not one your dashboard or API cookies live on.
+Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Listing icons (`icons/`) and archived audit logs (`audit-logs/`) go to the same bucket, or to their own with `PUBLIC_S3_BUCKET` and `AUDIT_S3_BUCKET` (same endpoint and keys). Apps' static sites (`sites/`) go to the public bucket too; set `SITES_DOMAIN` to serve them at `{slug}.{SITES_DOMAIN}`, and point that domain's wildcard (`*.{SITES_DOMAIN}`) at the server. Use a domain of its own, not one your dashboard or API cookies live on.
 
 ## Licence
 

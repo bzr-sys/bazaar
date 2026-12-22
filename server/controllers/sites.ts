@@ -15,7 +15,7 @@ export const MAX_SITE_FILES = 2000;
 export const KEPT_SITE_DEPLOYS = 5;
 
 /** DNS label of 3 to 63 characters, no `--` (punycode's `xn--`) */
-export const siteNamePattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+export const siteSlugPattern = /^(?!.*--)[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
 /** A file of a deploy */
 export interface SiteFile {
@@ -77,33 +77,33 @@ async function saveSite(
   return stores.apps.update(updated);
 }
 
-const siteSchema = Joi.object<{ name: string; spa?: boolean }>({
-  name: Joi.string().pattern(siteNamePattern).required().messages({
+const siteSchema = Joi.object<{ slug: string; spa?: boolean }>({
+  slug: Joi.string().pattern(siteSlugPattern).required().messages({
     "string.pattern.base":
-      "The site name must be 3 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen, without --",
+      "The slug must be 3 to 63 lowercase letters, digits and hyphens, not starting or ending with a hyphen, without --",
   }),
   spa: Joi.boolean(),
 });
 
 /**
- * Claim the app's site name, rename it, or set `spa`
+ * Claim the app's site slug, change it, or set `spa`
  * Request param is appId
- * Request body is {name, spa?}
+ * Request body is {slug, spa?}
  */
 export const putSite = createRestHandler(
   { schema: siteSchema },
   async ({ value, userId, stores, req, res }) => {
     const app = await managedApp(stores, req.params.appId!, userId, res);
     if (app === null) return;
-    const old = app.site?.name;
-    if (old !== value.name) {
+    const old = app.site?.slug;
+    if (old !== value.slug) {
       const claimed = await stores.sites.insert({
-        id: value.name,
+        id: value.slug,
         appId: app.id,
       });
       if (!claimed.success) {
         if (claimed.error.type === "DUPLICATE_ID") {
-          res.status(409).send({ message: "This site name is taken" });
+          res.status(409).send({ message: "This slug is taken" });
           return;
         }
         res.status(500).send({ message: claimed.error.message });
@@ -112,22 +112,22 @@ export const putSite = createRestHandler(
     }
     const site: AppSite = {
       ...app.site,
-      name: value.name,
+      slug: value.slug,
       ...(value.spa === undefined ? {} : { spa: value.spa }),
     };
     const saved = await saveSite(stores, app, site);
     if (!saved.success) {
-      if (old !== value.name) await stores.sites.delete(value.name);
+      if (old !== value.slug) await stores.sites.delete(value.slug);
       sendResult(res, saved);
       return;
     }
-    if (old != null && old !== value.name) await stores.sites.delete(old);
+    if (old != null && old !== value.slug) await stores.sites.delete(old);
     res.send({ ...app, site });
   },
 );
 
 /**
- * Remove the app's site: its name and every deploy
+ * Remove the app's site: its slug and every deploy
  * Request param is appId
  */
 export const deleteSite = createRestHandler(
@@ -143,7 +143,7 @@ export const deleteSite = createRestHandler(
     if (sendResult(res, await saveSite(stores, app, undefined)) === null) {
       return;
     }
-    await stores.sites.delete(site.name);
+    await stores.sites.delete(site.slug);
     for (const deploy of site.deploys ?? []) {
       await deleteDeploy(siteStore(config), app.id, deploy.id);
     }
@@ -188,7 +188,7 @@ export const createDeploy = createRestHandler(
     const app = await managedApp(stores, req.params.appId!, userId, res);
     if (app === null) return;
     if (app.site == null) {
-      res.status(400).send({ message: "Claim a site name first" });
+      res.status(400).send({ message: "Claim a slug first" });
       return;
     }
     const paths = new Set<string>();
@@ -342,7 +342,7 @@ export const activateDeploy = createRestHandler(
       ),
     };
     if (sendResult(res, await saveSite(stores, app, site)) === null) return;
-    res.send({ ...activated, url: siteUrl(config, req, site.name) });
+    res.send({ ...activated, url: siteUrl(config, req, site.slug) });
   },
 );
 
@@ -350,11 +350,11 @@ export const activateDeploy = createRestHandler(
 function siteUrl(
   config: ServerConfig,
   req: Request,
-  name: string,
+  slug: string,
 ): string | undefined {
   if (config.sitesDomain == null) return undefined;
   const port = /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "";
-  return `${req.protocol}://${name}.${config.sitesDomain}${port}`;
+  return `${req.protocol}://${slug}.${config.sitesDomain}${port}`;
 }
 
 /** Content types by extension; others are `application/octet-stream` */

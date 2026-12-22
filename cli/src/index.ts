@@ -29,7 +29,7 @@ export const usage = `bzr: Bazaar from the terminal
   bzr apps update <id> [--name <name>] [--url <app url>]
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
   bzr apps delete <id> --yes
-  bzr apps site <id> --name <name> [--spa | --no-spa]   claim or rename the app's site
+  bzr apps site <id> --slug <slug> [--spa | --no-spa]   claim or change the site's slug
   bzr apps site <id> --remove --yes            remove the site and every deploy
   bzr apps deploy <id> <dir>                   publish <dir> as the app's site
   bzr apps rollback <id> <deploy id>           serve an earlier deploy again
@@ -72,7 +72,7 @@ function showApp(app: App, print: Print): void {
   print(`  owner          ${app.ownerType ?? "user"} ${app.ownerId}`);
   if (app.site != null) {
     print(
-      `  site           ${app.site.name}${app.site.spa === true ? " (spa)" : ""}`,
+      `  site           ${app.site.slug}${app.site.spa === true ? " (spa)" : ""}`,
     );
     for (const d of app.site.deploys ?? []) {
       const serving = d.id === app.site.deployId ? "  serving" : "";
@@ -134,6 +134,7 @@ async function run(argv: string[], print: Print): Promise<number> {
       help: { type: "boolean", short: "h" },
       "no-browser": { type: "boolean" },
       name: { type: "string" },
+      slug: { type: "string" },
       url: { type: "string" },
       org: { type: "string" },
       "redirect-uri": { type: "string", multiple: true },
@@ -204,6 +205,7 @@ async function apps(
   arg: string | undefined,
   o: {
     name?: string;
+    slug?: string;
     url?: string;
     org?: string;
     "redirect-uri"?: string[];
@@ -296,11 +298,11 @@ async function apps(
         out({ id, site: null }, () => print(`Removed the site of ${id}`));
         return 0;
       }
-      if (o.name == null) {
-        throw new CliError("bzr apps site <id> --name <name> [--spa]", 2);
+      if (o.slug == null) {
+        throw new CliError("bzr apps site <id> --slug <slug> [--spa]", 2);
       }
       const app = await api<App>("PUT", path, {
-        name: o.name,
+        slug: o.slug,
         ...(o.spa !== undefined && { spa: o.spa }),
       });
       out(app, () => showApp(app, print));

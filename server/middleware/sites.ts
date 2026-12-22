@@ -1,3 +1,4 @@
+import { pipeline } from "node:stream/promises";
 import type express from "express";
 import type { ServerConfig } from "../types/index.ts";
 import type { App } from "../types/db-records.ts";
@@ -58,25 +59,25 @@ function fileFor(
   return null;
 }
 
-/** The site name a host names, under `sitesDomain` */
-export function siteNameOf(host: string, sitesDomain: string): string | null {
+/** The site slug a host names, under `sitesDomain` */
+export function siteSlugOf(host: string, sitesDomain: string): string | null {
   const suffix = `.${sitesDomain}`;
   if (!host.endsWith(suffix)) return null;
-  const name = host.slice(0, -suffix.length);
-  return name.includes(".") || name === "" ? null : name;
+  const slug = host.slice(0, -suffix.length);
+  return slug.includes(".") || slug === "" ? null : slug;
 }
 
 const notFound = (res: express.Response) =>
   res.status(404).type("text/plain").send("Site not found");
 
 /**
- * Serve the file at `path` of the site `name`. `atOwner`: through the
+ * Serve the file at `path` of the site `slug`. `atOwner`: through the
  * deployment's `atOwner`, as a request from outside; a deployment that
  * already handed the request to the owner's server passes false
  */
 export async function serveSite(
   config: ServerConfig,
-  name: string,
+  slug: string,
   path: string,
   req: express.Request,
   res: express.Response,
@@ -86,7 +87,7 @@ export async function serveSite(
     res.status(405).set("Allow", "GET, HEAD").end();
     return;
   }
-  const claim = await config.stores.sites.getById(name);
+  const claim = await config.stores.sites.getById(slug);
   if (!claim.success) {
     res.status(500).end();
     return;
@@ -105,7 +106,7 @@ export async function serveSite(
   if (
     app == null ||
     app.deletedAt != null ||
-    site?.name !== name ||
+    site?.slug !== slug ||
     site.disabled === true ||
     site.deployId == null
   ) {
@@ -124,7 +125,9 @@ export async function serveSite(
     const etag = `"${file.sha256}"`;
     res.set({
       ETag: etag,
-      "Cache-Control": "no-cache",
+      // A CDN in front answers repeat requests; a new deploy shows within
+      // a minute
+      "Cache-Control": "public, max-age=60",
       "X-Content-Type-Options": "nosniff",
       "Content-Type": siteContentType(file.path),
     });
@@ -132,14 +135,20 @@ export async function serveSite(
       res.status(304).end();
       return;
     }
-    const blob = await siteStore(config).get(
+    if (req.method === "HEAD") {
+      res.status(status).set("Content-Length", String(file.size)).end();
+      return;
+    }
+    const blob = await siteStore(config).getStream(
       siteFileKey(app.id, site.deployId!, file.path),
     );
     if (blob == null) {
       notFound(res);
       return;
     }
-    res.status(status).send(blob.data);
+    res.status(status).set("Content-Length", String(blob.size));
+    // A store that fails halfway: the response ends short, the client retries
+    await pipeline(blob.body, res).catch(() => undefined);
   };
 
   // Where the app's owner keeps their data, the site's files are
@@ -152,17 +161,17 @@ export async function serveSite(
 }
 
 /**
- * Serve apps' static sites at `{name}.{sitesDomain}`. Requests to other hosts
+ * Serve apps' static sites at `{slug}.{sitesDomain}`. Requests to other hosts
  * go on to the API and dashboard
  */
 export function serveSites(config: ServerConfig): express.RequestHandler {
   const sitesDomain = config.sitesDomain!;
   return async (req, res, next) => {
-    const name = siteNameOf(req.hostname, sitesDomain);
-    if (name == null) {
+    const slug = siteSlugOf(req.hostname, sitesDomain);
+    if (slug == null) {
       next();
       return;
     }
-    await serveSite(config, name, req.path, req, res);
+    await serveSite(config, slug, req.path, req, res);
   };
 }

@@ -108,13 +108,13 @@ export interface App {
   originalOwner?: string;
   /** Shown on the owner's public profile while `listed` and the owner pays */
   listing?: AppListing;
-  /** Its static site, served at `{name}.{SITES_DOMAIN}` */
+  /** Its static site, served at `{slug}.{SITES_DOMAIN}` */
   site?: AppSite;
 }
 
 export interface AppSite {
   /** Claimed in `sites`: lowercase letters, digits and hyphens */
-  name: string;
+  slug: string;
   /** Unknown paths serve `index.html` (single-page apps) */
   spa?: boolean;
   /** Set by operators: the site isn't served */
@@ -133,9 +133,9 @@ export interface SiteDeploy {
   activatedAt?: string;
 }
 
-/** sites: one row per claimed site name */
+/** sites: one row per claimed site slug */
 export interface SiteRecord {
-  /** The site name */
+  /** The slug */
   id: string;
   appId: string;
 }

@@ -127,7 +127,7 @@ export interface ServerConfig {
   blobStore: BlobStore;
   /** What anyone may read: listing icons. `blobStore` without it */
   publicBlobStore?: BlobStore;
-  /** Apps' static sites are served at `{name}.{sitesDomain}`. None without it */
+  /** Apps' static sites are served at `{slug}.{sitesDomain}`. None without it */
   sitesDomain?: string;
   auditLog?: AuditLogConfig;
   auditBlobStore?: BlobStore;

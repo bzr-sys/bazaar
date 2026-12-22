@@ -104,9 +104,9 @@ for (const { factory, name } of getDbCases()) {
       fs.rmSync(blobDir, { recursive: true, force: true });
     });
 
-    it("serves the active deploy at its name", async () => {
+    it("serves the active deploy at its slug", async () => {
       expect(
-        (await api("put", `/apps/${appId}/site`, { name: "puzzles" })).status,
+        (await api("put", `/apps/${appId}/site`, { slug: "puzzles" })).status,
       ).toBe(200);
       await deploy({
         "index.html": "<h1>Puzzles</h1>",
@@ -120,6 +120,15 @@ for (const { factory, name } of getDbCases()) {
       expect(home.headers["content-type"]).toBe("text/html; charset=utf-8");
       expect(home.headers["x-content-type-options"]).toBe("nosniff");
       expect(home.headers["access-control-allow-origin"]).toBeUndefined();
+      // A CDN may keep it a minute
+      expect(home.headers["cache-control"]).toBe("public, max-age=60");
+      expect(home.headers["content-length"]).toBe("16");
+      const head = await request(app)
+        .head("/")
+        .set("Host", `puzzles.${DOMAIN}`);
+      expect(head.status).toBe(200);
+      expect(head.headers["content-length"]).toBe("16");
+      expect(head.headers.etag).toBe(home.headers.etag);
 
       expect((await site(`puzzles.${DOMAIN}`, "/about")).text).toBe("about");
       expect((await site(`puzzles.${DOMAIN}`, "/about/")).text).toBe("about");
@@ -145,20 +154,20 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("falls back to index.html for single-page apps, else 404.html", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "home", "404.html": "lost" });
       const lost = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(lost.status).toBe(404);
       expect(lost.text).toBe("lost");
 
-      await api("put", `/apps/${appId}/site`, { name: "puzzles", spa: true });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles", spa: true });
       const spa = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(spa.status).toBe(200);
       expect(spa.text).toBe("home");
     });
 
     it("activates an older deploy to roll back, and keeps a few", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       const first = await deploy({ "index.html": "v1" });
       await deploy({ "index.html": "v2" });
       expect((await site(`puzzles.${DOMAIN}`)).text).toBe("v2");
@@ -184,7 +193,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("activates only once every file is uploaded, with the listed bytes", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       const data = Buffer.from("hi");
       const created = await api("post", `/apps/${appId}/site/deploys`, {
         files: [{ path: "index.html", size: 2, sha256: sha(data) }],
@@ -217,30 +226,30 @@ for (const { factory, name } of getDbCases()) {
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
     });
 
-    it("refuses bad names, taken names and paths", async () => {
-      const bad = await api("put", `/apps/${appId}/site`, { name: "Bad_Name" });
+    it("refuses bad slugs, taken slugs and paths", async () => {
+      const bad = await api("put", `/apps/${appId}/site`, { slug: "Bad_Name" });
       expect(bad.status).toBe(400);
       const created = await api("post", "/apps", {
         name: "Other",
         url: "https://other.example.com",
       });
       const otherApp = (created.body as { id: string }).id;
-      await api("put", `/apps/${otherApp}/site`, { name: "puzzles" });
+      await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" });
       const taken = await api("put", `/apps/${appId}/site`, {
-        name: "puzzles",
+        slug: "puzzles",
       });
       expect(taken.status).toBe(409);
       expect((taken.body as { message: string }).message).toBe(
-        "This site name is taken",
+        "This slug is taken",
       );
 
       const noSite = await api("post", `/apps/${appId}/site/deploys`, {
         files: [{ path: "a", size: 0, sha256: sha(Buffer.alloc(0)) }],
       });
       expect((noSite.body as { message: string }).message).toBe(
-        "Claim a site name first",
+        "Claim a slug first",
       );
-      await api("put", `/apps/${appId}/site`, { name: "mine" });
+      await api("put", `/apps/${appId}/site`, { slug: "mine" });
       for (const p of ["../x", "/x", "a//b", "a/./b"]) {
         const res = await api("post", `/apps/${appId}/site/deploys`, {
           files: [{ path: p, size: 0, sha256: sha(Buffer.alloc(0)) }],
@@ -252,10 +261,10 @@ for (const { factory, name } of getDbCases()) {
       }
     });
 
-    it("renames: the old name frees up and stops serving", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+    it("changes slug: the old one frees up and stops serving", async () => {
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
-      await api("put", `/apps/${appId}/site`, { name: "riddles" });
+      await api("put", `/apps/${appId}/site`, { slug: "riddles" });
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
       expect((await site(`riddles.${DOMAIN}`)).text).toBe("hi");
       const created = await api("post", "/apps", {
@@ -264,7 +273,7 @@ for (const { factory, name } of getDbCases()) {
       });
       const otherApp = (created.body as { id: string }).id;
       expect(
-        (await api("put", `/apps/${otherApp}/site`, { name: "puzzles" }))
+        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
           .status,
       ).toBe(200);
     });
@@ -273,7 +282,7 @@ for (const { factory, name } of getDbCases()) {
       const res = await api(
         "put",
         `/apps/${appId}/site`,
-        { name: "puzzles" },
+        { slug: "puzzles" },
         other,
       );
       expect(res.status).toBe(400);
@@ -283,7 +292,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("stops serving a disabled, deleted or removed site", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
       const stores = ctx().serverConfig.stores;
       const current = unwrap(await stores.apps.getById(appId))!;
@@ -310,7 +319,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("counts deploys against the app storage pool", async () => {
-      await api("put", `/apps/${appId}/site`, { name: "puzzles" });
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "12345" });
       const measured = await measureOwner(
         localStores(ctx().serverConfig.stores),
