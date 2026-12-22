@@ -17,8 +17,9 @@ export function storageBytes(stats: unknown): number {
 }
 
 /**
- * What the DBs of an owner's teams hold now: its own teams', or (`apps`) its
- * apps'. `db` is null when a backend can't tell (mock, in-memory).
+ * What the DBs of an owner's teams hold now: its own teams' plus its apps'
+ * sites, or (`apps`) its apps' DBs. `db` is null when a backend can't tell
+ * (mock, in-memory).
  */
 export async function measureOwner(
   stores: LocalStores,
@@ -36,11 +37,6 @@ export async function measureOwner(
   let db: number | null = 0;
   let blob = 0;
   for (const teamId of teamIds) {
-    // An app team's ID is its app's: the app's site counts with its files
-    if (apps) {
-      const app = await stores.apps.getById(teamId);
-      if (app.success) blob += siteBytes(app.value?.site);
-    }
     for (const dbName of databases.filter((n) => isDbOwner(n, teamId))) {
       const appDb = await appData.open(dbName);
       if (!appDb.success) continue;
@@ -56,6 +52,13 @@ export async function measureOwner(
           blob += ((file as Record<string, unknown>).size as number) ?? 0;
         }
       }
+    }
+  }
+  // Apps' sites count against their owner's own files
+  if (!apps) {
+    const owned = await stores.apps.getAll({ filter: { ownerId } });
+    if (owned.success) {
+      for (const app of owned.value) blob += siteBytes(app.site);
     }
   }
   return { db, blob };
@@ -159,6 +162,20 @@ export const checkSpace = function (
         orgBlobSpace[team.ownerId as string] =
           (orgBlobSpace[team.ownerId as string] ?? 0) + blobBytes;
       }
+    }
+
+    // Apps' sites count against their owner's own files
+    const appsResult = await stores.apps.getAll();
+    for (const app of appsResult.success ? appsResult.value : []) {
+      const bytes = siteBytes(app.site);
+      if (bytes === 0) continue;
+      const org = app.ownerType === "org";
+      if ((org ? foreignOrgs : foreignUsers).has(app.ownerId)) continue;
+      const [space, blobSpace] = org
+        ? [orgSpace, orgBlobSpace]
+        : [userSpace, userBlobSpace];
+      space[app.ownerId] ??= 0;
+      blobSpace[app.ownerId] = (blobSpace[app.ownerId] ?? 0) + bytes;
     }
 
     for (const [userId, bytes] of Object.entries(userSpace)) {

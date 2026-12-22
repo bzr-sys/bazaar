@@ -14,7 +14,12 @@ import { appAdmins, ensureAppTeam } from "../utils/app-team.ts";
 import { limits } from "../limits/hooks.ts";
 import { reaches, toolNewAppMessage } from "../tools/index.ts";
 import { uuidv7 } from "uuidv7";
-import { claimNewSlug, siteUrl, withSiteUrl } from "./sites.ts";
+import {
+  claimNewSlug,
+  deleteSiteFiles,
+  siteUrl,
+  withSiteUrl,
+} from "./sites.ts";
 import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
 
 /**
@@ -248,7 +253,7 @@ export const updateApp = createRestHandler(
  */
 export const deleteApp = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -265,13 +270,17 @@ export const deleteApp = createRestHandler(
       return;
     }
 
+    // Its site's files go; its slug stays claimed, so nobody takes over the address
+    const site = app.site == null ? {} : { site: { slug: app.site.slug } };
     const updatedApp = {
       ...app,
+      ...site,
       deletedAt: new Date(),
       originalOwner: app.ownerId,
       ownerId: "bazaar",
     };
     if (sendResult(res, await stores.apps.update(updatedApp)) === null) return;
+    await deleteSiteFiles(config, app);
     // The app DB stays readable for buyers; nobody manages it anymore
     if (sendResult(res, await ensureAppTeam(stores, updatedApp)) === null)
       return;

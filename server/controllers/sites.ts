@@ -213,6 +213,16 @@ export const putSite = createRestHandler(
   },
 );
 
+/** Delete every deploy's files of the app's site */
+export async function deleteSiteFiles(
+  config: ServerConfig,
+  app: App,
+): Promise<void> {
+  for (const deploy of app.site?.deploys ?? []) {
+    await deleteDeploy(siteStore(config), app.id, deploy.id);
+  }
+}
+
 /**
  * Unpublish: delete every deploy, so nothing is served. The slug stays the app's
  * Request param is appId
@@ -231,9 +241,7 @@ export const deleteDeploys = createRestHandler(
     delete kept.deployId;
     delete kept.deploys;
     if (sendResult(res, await saveSite(stores, app, kept)) === null) return;
-    for (const deploy of site.deploys ?? []) {
-      await deleteDeploy(siteStore(config), app.id, deploy.id);
-    }
+    await deleteSiteFiles(config, app);
     res.send(withSiteUrl(config, req, { ...app, site: kept }));
   },
 );
@@ -291,8 +299,8 @@ export const createDeploy = createRestHandler(
       paths.add(file.path);
     }
     const bytes = value.files.reduce((sum, f) => sum + f.size, 0);
-    // The app team's ID is the app's: its owner's app storage pool
-    const room = await checkBlobStorageQuota(stores, userId, app.id, {
+    // The owner's own file storage (an org's: its primary team, of its ID)
+    const room = await checkBlobStorageQuota(stores, userId, app.ownerId, {
       bytes,
       appData: config.appData,
     });

@@ -21,7 +21,7 @@ import {
   fillSlugs,
   slugBase,
 } from "../controllers/sites.ts";
-import { measureOwner } from "../utils/space.ts";
+import { checkSpace, measureOwner } from "../utils/space.ts";
 
 const DOMAIN = "sites.test";
 const sha = (data: Buffer) => createHash("sha256").update(data).digest("hex");
@@ -450,25 +450,51 @@ for (const { factory, name } of getDbCases()) {
       expect((await api("put", `/apps/${appId}/site`, {})).status).toBe(400);
     });
 
-    it("counts deploys against the app storage pool", async () => {
+    it("counts deploys against the owner's own files, not the app storage pool", async () => {
       await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
       await deploy({ "index.html": "12345" });
-      const measured = await measureOwner(
-        localStores(ctx().serverConfig.stores),
-        ctx().serverConfig.appData,
-        owner,
-        true,
-      );
-      expect(measured.blob).toBe(5);
+      const local = localStores(ctx().serverConfig.stores);
+      const { appData } = ctx().serverConfig;
+      expect((await measureOwner(local, appData, owner, false)).blob).toBe(5);
+      expect((await measureOwner(local, appData, owner, true)).blob).toBe(0);
+      // The periodic measure too
+      await checkSpace(ctx().serverConfig.stores, appData)();
+      expect(
+        unwrap(await local.users.getById(owner))?.blobStorageUsedBytes,
+      ).toBe(5);
 
+      // No app storage pool: still room in their own
       setLimits({
         ...noLimits,
         appStoragePool: async () => ({ db: 0, blob: 0 }),
       });
+      await deploy({ "index.html": "again" });
+      // Their own full: 413
+      setLimits({ ...noLimits, storageLimit: () => 0 });
       const full = await api("post", `/apps/${appId}/site/deploys`, {
         files: [{ path: "a", size: 1, sha256: sha(Buffer.from("a")) }],
       });
       expect(full.status).toBe(413);
+    });
+
+    it("deletes a deleted app's site files and keeps its slug", async () => {
+      await api("put", `/apps/${appId}/site`, { slug: "puzzles" });
+      await deploy({ "index.html": "hi" });
+      expect((await api("delete", `/apps/${appId}`)).status).toBe(200);
+      expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
+      const left = fs
+        .readdirSync(path.join(blobDir, "public", "sites", appId), {
+          recursive: true,
+          withFileTypes: true,
+        })
+        .filter((e) => e.isFile());
+      expect(left).toEqual([]);
+      const created = await api("post", "/apps", { name: "Other" });
+      const otherApp = (created.body as { id: string }).id;
+      expect(
+        (await api("put", `/apps/${otherApp}/site`, { slug: "puzzles" }))
+          .status,
+      ).toBe(409);
     });
   });
 }
