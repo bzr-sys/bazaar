@@ -240,6 +240,18 @@ export const updateApp = createRestHandler(
       return;
     }
 
+    if (value.slug != null && value.slug !== app.site?.slug) {
+      const owner = sendResultOr404(
+        res,
+        await getOwner(stores, app.ownerId, app.ownerType ?? "user"),
+        "Owner does not exist",
+      );
+      if (owner === null) return;
+      if (!limits().mayChooseSlug(owner)) {
+        res.status(400).send({ message: limits().refusals.slug });
+        return;
+      }
+    }
     // Last: it claims a new slug
     const site = await changedSite(stores, app, value, res);
     if (site === null) return;

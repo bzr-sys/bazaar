@@ -33,6 +33,7 @@ export interface Refusals {
   downloads(limit: string): string;
   email: string;
   listing: string;
+  slug: string;
 }
 
 export interface Limits {
@@ -102,6 +103,8 @@ export interface Limits {
   mayList(entity: Account): boolean;
   /** Deploys of a site of `owner`'s app kept, the served one included (at least 2) */
   siteDeploys(owner: Account): number;
+  /** Whether a user or org may choose its apps' slugs (each app gets a generated one anyway) */
+  mayChooseSlug(owner: Account): boolean;
 }
 
 export const neutralRefusals: Refusals = {
@@ -112,6 +115,7 @@ export const neutralRefusals: Refusals = {
     `You reached your monthly download limit (${limit}). It resets on the 1st.`,
   email: "This account may not send email",
   listing: "This account may not list apps on its profile",
+  slug: "This account may not choose a slug",
 };
 
 export const noLimits: Limits = {
@@ -132,6 +136,7 @@ export const noLimits: Limits = {
   maxAppFeePercent: 0,
   mayList: () => true,
   siteDeploys: () => 6,
+  mayChooseSlug: () => true,
 };
 
 let current: Limits = noLimits;

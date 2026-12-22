@@ -490,6 +490,28 @@ for (const { factory, name } of getDbCases()) {
       );
     });
 
+    it("refuses choosing a slug when the owner may not, but sets spa", async () => {
+      setLimits({ ...noLimits, mayChooseSlug: () => false });
+      const before = unwrap(
+        await ctx().serverConfig.stores.apps.getById(appId),
+      )!.site!.slug;
+      const res = await setSite(appId, { slug: "puzzles" });
+      expect(res.status).toBe(400);
+      expect((res.body as { message: string }).message).toBe(
+        "This account may not choose a slug",
+      );
+      expect(
+        unwrap(await ctx().serverConfig.stores.sites.getById("puzzles")),
+      ).toBeNull();
+      // The slug it has, and spa, are not choosing one
+      const kept = await setSite(appId, { slug: before, spa: false });
+      expect(kept.status).toBe(200);
+      expect((kept.body as { site: unknown }).site).toEqual({
+        slug: before,
+        spa: false,
+      });
+    });
+
     it("sets spa alone, keeping the slug", async () => {
       const before = unwrap(
         await ctx().serverConfig.stores.apps.getById(appId),
