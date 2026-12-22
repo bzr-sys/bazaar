@@ -37,15 +37,13 @@ function removeRedirectUriInput(index: number): void {
 
 async function submitCreateApp(): Promise<void> {
   try {
-    // Set default
-    if (redirectUris.value.length === 1 && redirectUris.value[0] === "") {
-      redirectUris.value[0] = appUrl.value;
-    }
-
+    // Unset url and redirect URIs: the server defaults them to the app's site
+    const url = appUrl.value.trim();
+    const uris = redirectUris.value.map((u) => u.trim()).filter((u) => u);
     const payload = {
       name: appName.value,
-      url: appUrl.value,
-      redirectUris: redirectUris.value,
+      ...(url !== "" ? { url } : {}),
+      ...(uris.length > 0 ? { redirectUris: uris } : {}),
       ...(orgId.value !== "" ? { orgId: orgId.value } : {}),
     };
     const response = await http.post("/apps", payload);
@@ -104,8 +102,11 @@ async function submitCreateApp(): Promise<void> {
             type="text"
             v-model="appUrl"
             placeholder="e.g. https://example.com/"
-            required
           />
+          <p class="pt-1 text-xs opacity-60">
+            Optional. Empty: the app's own site address, where
+            <code>bzr apps deploy</code> puts its files.
+          </p>
         </div>
 
         <fieldset>
@@ -132,7 +133,7 @@ async function submitCreateApp(): Promise<void> {
             <div
               class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm opacity-70"
             >
-              {{ appUrl || "https://example.com" }}
+              {{ appUrl || "The app's site address" }}
             </div>
             <p class="pt-1 text-xs opacity-60">
               Defaults to the app URL. Users return here after signing in.

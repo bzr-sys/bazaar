@@ -81,7 +81,7 @@ function feeTooHigh(
  */
 export const listApps = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const orgs = sendResult(res, await stores.orgs.adminOf(userId));
     if (orgs === null) return;
     const apps = sendResult(
@@ -98,7 +98,8 @@ export const listApps = createRestHandler(
     if (apps === null) return;
     // A tool sees only the apps its grant reaches
     const grant = req.toolGrant;
-    res.send(grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps);
+    const shown = grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps;
+    res.send(shown.map((a) => withSiteUrl(config, req, a)));
   },
 );
 

@@ -382,6 +382,24 @@ describe("tools", () => {
       JSON.parse((await call("apps_list")).text).some((a: any) => a.id === id),
     ).toBe(false);
   });
+
+  it("creates an app without a URL: its site address is its URL and redirect URI", async () => {
+    const { call } = await setup();
+    current = token;
+
+    const created = await call("apps_create", { name: "Site Only" });
+    expect(created.isError, created.text).toBe(false);
+    const app = JSON.parse(created.text.slice(created.text.indexOf("{")));
+    expect(app.siteUrl).toMatch(
+      /^http:\/\/site-only-[a-z2-9]{5}\.localhost:\d+$/,
+    );
+    expect(app.url).toBe(app.siteUrl);
+    expect(app.redirectUris).toEqual([app.siteUrl]);
+    expect(created.text).toContain(`Redirect URIs: ${app.siteUrl}\n`);
+    expect(
+      JSON.parse((await call("apps_get", { appId: app.id })).text).siteUrl,
+    ).toBe(app.siteUrl);
+  });
 });
 
 describe("every connected tool without a usable connection", () => {

@@ -8,6 +8,7 @@ const view = (a: App) => ({
   url: a.url,
   redirectUris: a.redirectUris,
   owner: { id: a.ownerId, type: a.ownerType },
+  ...(a.siteUrl ? { siteUrl: a.siteUrl } : {}),
 });
 const uris = (a: App) =>
   a.redirectUris.length ? a.redirectUris.join(", ") : "(none)";
@@ -42,10 +43,14 @@ export const register: ToolModule = (server, ctx) => {
     "apps_create",
     {
       description:
-        "Creates a new Bazaar app. If redirectUris is omitted it is set to the app's URL; the result states the redirect URIs that were registered.",
+        "Creates a new Bazaar app. If url is omitted it is the app's own site address, where `bzr apps deploy` puts its files; if redirectUris is omitted it is set to the app's URL. The result states the redirect URIs that were registered.",
       inputSchema: {
         name: z.string().min(1),
-        url: z.string().url().describe("The app's home URL"),
+        url: z
+          .string()
+          .url()
+          .optional()
+          .describe("The app's home URL. Defaults to its site address"),
         redirectUris: z
           .array(z.string())
           .optional()
@@ -66,7 +71,7 @@ export const register: ToolModule = (server, ctx) => {
     safe(async ({ name, url, redirectUris, orgId }) => {
       const app = await (
         await auth.dashboard()
-      ).createApp({ name, url, redirectUris: redirectUris ?? [url], orgId });
+      ).createApp({ name, url, redirectUris, orgId });
       return text(
         `Created app "${app.name}" (${app.id}). Redirect URIs: ${uris(app)}\n${JSON.stringify(view(app), null, 2)}`,
       );

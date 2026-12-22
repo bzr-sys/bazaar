@@ -406,6 +406,13 @@ for (const { factory, name } of getDbCases()) {
       expect(noPort((got.body as { siteUrl: string }).siteUrl)).toBe(
         noPort(made.siteUrl),
       );
+      const listed = await request(app)
+        .get("/api/v1/apps")
+        .set("Authorization", await auth(owner));
+      const inList = (listed.body as { id: string; siteUrl: string }[]).find(
+        (a) => a.id === made.id,
+      )!;
+      expect(noPort(inList.siteUrl)).toBe(noPort(made.siteUrl));
 
       // A url of its own: redirect URIs default to it
       const own = await api("post", "/apps", {
