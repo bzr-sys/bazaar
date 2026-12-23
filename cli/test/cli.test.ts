@@ -268,6 +268,7 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   expect(created.err).toBe("");
   const app = JSON.parse(created.out) as {
     id: string;
+    name: string;
     url: string;
     redirectUris: string[];
     siteUrl: string;
@@ -327,8 +328,17 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   expect((await get(generated, "/")).status).toBe(404);
   expect(await get(slug, "/")).toEqual({ status: 200, body: "v1" });
 
+  const noSpa = await bzr(["apps", "update", id, "--no-spa"]);
+  expect(noSpa.code).toBe(0);
+  // Only spa changed
+  expect(JSON.parse(noSpa.out)).toMatchObject({
+    name: app.name,
+    url: app.url,
+    redirectUris: app.redirectUris,
+    site: { slug, spa: false },
+  });
   writeFileSync(join(dir, "index.html"), "v2");
-  expect((await bzr(["apps", "deploy", id, dir, "--no-spa"])).code).toBe(0);
+  expect((await bzr(["apps", "deploy", id, dir])).code).toBe(0);
   expect((await get(slug, "/")).body).toBe("v2");
   expect((await get(slug, "/nope")).status).toBe(404);
   const back = await bzr(["apps", "rollback", id, firstDeploy.id]);

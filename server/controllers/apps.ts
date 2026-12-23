@@ -53,8 +53,12 @@ const createAppSchema = appSchema.keys({
   orgId: Joi.string(),
 });
 
-/** Also a chosen slug or `spa` (the app's site) */
-const updateAppSchema = appSchema.keys(siteKeys);
+/** Every field optional: omitted keeps its value. Also a chosen slug or `spa` (the app's site) */
+const updateAppSchema = appSchema.keys({
+  name: Joi.string(),
+  url: httpUrl,
+  ...siteKeys,
+});
 
 const transferAppSchema = Joi.object({
   /** Move the app to this org (its admins only). Omitted: to yourself */
@@ -210,7 +214,7 @@ export const getApp = createRestHandler(
 /**
  * Update an app
  * Request param is appId
- * Request body is {redirectUris, url, name, feePercent?, slug?, spa?}
+ * Request body is {name?, url?, redirectUris?, feePercent?, slug?, spa?}; omitted keeps
  */
 export const updateApp = createRestHandler(
   { schema: updateAppSchema },
@@ -257,9 +261,9 @@ export const updateApp = createRestHandler(
     if (site === null) return;
     const updatedApp = {
       ...app,
-      name: value.name,
-      url: value.url,
-      redirectUris: value.redirectUris,
+      name: value.name ?? app.name,
+      url: value.url ?? app.url,
+      redirectUris: value.redirectUris ?? app.redirectUris,
       feePercent: value.feePercent ?? app.feePercent ?? 0,
       ...(site !== undefined && { site }),
     };

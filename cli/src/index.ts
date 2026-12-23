@@ -30,7 +30,7 @@ export const usage = `bzr: Bazaar from the terminal
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
                   [--slug <slug>] [--spa | --no-spa]
   bzr apps delete <id> --yes
-  bzr apps deploy <id> <dir> [--spa | --no-spa]   publish <dir> at the app's site address
+  bzr apps deploy <id> <dir>                   publish <dir> at the app's site address
   bzr apps rollback <id> <deploy id>           serve an earlier deploy again
   bzr apps unpublish <id> --yes                delete every deploy; the slug stays
   bzr mcp [--server <url>] [--dev]            the Bazaar tools for an MCP client (stdio)
@@ -280,19 +280,22 @@ async function apps(
           2,
         );
       }
-      const cur = await api<ShownApp>("GET", path);
-      const remove = new Set(o["remove-redirect-uri"] ?? []);
-      const redirectUris = [
-        ...new Set([
-          ...cur.redirectUris.filter((u) => !remove.has(u)),
-          ...(o["add-redirect-uri"] ?? []),
-        ]),
-      ];
-      // PUT replaces name, url and redirect URIs
+      let redirectUris: string[] | undefined;
+      if (o["add-redirect-uri"] != null || o["remove-redirect-uri"] != null) {
+        const cur = await api<ShownApp>("GET", path);
+        const remove = new Set(o["remove-redirect-uri"] ?? []);
+        redirectUris = [
+          ...new Set([
+            ...cur.redirectUris.filter((u) => !remove.has(u)),
+            ...(o["add-redirect-uri"] ?? []),
+          ]),
+        ];
+      }
+      // PUT keeps what it isn't sent
       const app = await api<ShownApp>("PUT", path, {
-        name: o.name ?? cur.name,
-        url: o.url ?? cur.url,
-        redirectUris,
+        ...(o.name != null && { name: o.name }),
+        ...(o.url != null && { url: o.url }),
+        ...(redirectUris != null && { redirectUris }),
         ...(o.slug != null && { slug: o.slug }),
         ...(o.spa !== undefined && { spa: o.spa }),
       });
@@ -327,20 +330,10 @@ async function apps(
     case "deploy": {
       const appPath = `/apps/${needId()}`;
       if (arg == null) {
-        throw new CliError("bzr apps deploy <id> <dir> [--spa | --no-spa]", 2);
+        throw new CliError("bzr apps deploy <id> <dir>", 2);
       }
       const files = await siteFiles(arg);
       if (files.length === 0) throw new CliError(`No files in ${arg}`, 2);
-      if (o.spa !== undefined) {
-        const app = await api<ShownApp>("GET", appPath);
-        // PUT replaces name, url and redirect URIs
-        await api("PUT", appPath, {
-          name: app.name,
-          url: app.url,
-          redirectUris: app.redirectUris,
-          spa: o.spa,
-        });
-      }
       const deploy = await api<{ id: string }>("POST", `${appPath}/deploys`, {
         files: files.map(({ path, size, sha256 }) => ({
           path,

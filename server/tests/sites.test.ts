@@ -44,25 +44,12 @@ for (const { factory, name } of getDbCases()) {
         [method](`/api/v1${url}`)
         .set("Authorization", await auth(userId))
         .send(body);
-    /** The app update (`PUT /apps/:appId`) with a slug or `spa`, its name and URLs as they are */
-    const setSite = async (
+    /** The app update (`PUT /apps/:appId`) with a slug or `spa` alone */
+    const setSite = (
       id: string,
       change: { slug?: string; spa?: boolean },
       userId = owner,
-    ) => {
-      const cur = unwrap(await ctx().serverConfig.stores.apps.getById(id))!;
-      return api(
-        "put",
-        `/apps/${id}`,
-        {
-          name: cur.name,
-          url: cur.url,
-          redirectUris: cur.redirectUris,
-          ...change,
-        },
-        userId,
-      );
-    };
+    ) => api("put", `/apps/${id}`, change, userId);
     const site = (host: string, urlPath = "/") =>
       request(app).get(urlPath).set("Host", host);
 

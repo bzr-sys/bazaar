@@ -870,7 +870,7 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 | `GET` | `/apps/` | Login | List own apps and apps of orgs you administer, each with `siteUrl` |
 | `POST` | `/apps/` | Login | Create a new app; `orgId` creates it for that org (org admins only). It gets a slug (Site slugs below); `url` defaults to its site address (400 `"url" is required` without `SITES_DOMAIN`), `redirectUris` to `[url]`. 201 the app, with `siteUrl` |
 | `GET` | `/apps/:appId` | Login | Get app details (full, with `siteUrl`, if owner; limited if other) |
-| `PUT` | `/apps/:appId` | Login | Update own app (`feePercent` 0 to `MARKET_MAX_APP_FEE_PERCENT`, default 5; omitted keeps it). `slug?` chooses its site's slug, `spa?` sets single-page mode; omitted keeps them. A taken slug: 409, nothing changed |
+| `PUT` | `/apps/:appId` | Login | Update own app: `{name?, url?, redirectUris?, feePercent?, slug?, spa?}`, each omitted keeps its value (`feePercent` 0 to `MARKET_MAX_APP_FEE_PERCENT`, default 5). `slug` chooses its site's slug, `spa` sets single-page mode. A taken slug: 409, nothing changed |
 | `DELETE` | `/apps/:appId` | Login | Soft-delete own app |
 | `GET` | `/apps/:appId/transfer` | Login | Where you can move own app: you and orgs you administer, each with `refusal` when it can't move there |
 | `POST` | `/apps/:appId/transfer` | Login | Move own app to an org you administer (`orgId`), or to yourself (no `orgId`) |
