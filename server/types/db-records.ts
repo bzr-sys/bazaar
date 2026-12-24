@@ -117,8 +117,6 @@ export interface AppSite {
   slug: string;
   /** Unknown paths serve `index.html` (single-page apps) */
   spa?: boolean;
-  /** Set by operators: the site isn't served */
-  disabled?: boolean;
   /** The deploy that is served */
   deployId?: string;
   /** Deploys whose files are kept, oldest first */

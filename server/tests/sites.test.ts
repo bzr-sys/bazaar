@@ -419,19 +419,9 @@ for (const { factory, name } of getDbCases()) {
       );
     });
 
-    it("stops serving a disabled or unpublished site; unpublishing keeps the slug", async () => {
+    it("stops serving an unpublished site; unpublishing keeps the slug", async () => {
       await setSite(appId, { slug: "puzzles" });
       await deploy({ "index.html": "hi" });
-      const stores = ctx().serverConfig.stores;
-      const current = unwrap(await stores.apps.getById(appId))!;
-      unwrap(
-        await stores.apps.update({
-          ...current,
-          site: { ...current.site!, disabled: true },
-        }),
-      );
-      expect((await site(`puzzles.${DOMAIN}`)).status).toBe(404);
-      unwrap(await stores.apps.update(current));
       expect((await site(`puzzles.${DOMAIN}`)).status).toBe(200);
 
       const unpublished = await api("delete", `/apps/${appId}/deploys`);

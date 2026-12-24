@@ -107,7 +107,6 @@ export async function serveSite(
     app == null ||
     app.deletedAt != null ||
     site?.slug !== slug ||
-    site.disabled === true ||
     site.deployId == null
   ) {
     notFound(res);
