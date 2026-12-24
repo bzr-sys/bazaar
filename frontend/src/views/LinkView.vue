@@ -3,7 +3,7 @@ import { ref } from "vue";
 import { useRoute } from "vue-router";
 import { getHttpErrorMessage, http } from "@/http";
 import { isLoggedIn } from "@/utils/token";
-import { extensions } from "@/extensions";
+import { loginElsewhere } from "@/router/login-site";
 import { useStateStore } from "@/stores/state";
 import LoadingIndicator from "@/components/LoadingIndicator.vue";
 import BaseCard from "@/components/BaseCard.vue";
@@ -53,15 +53,9 @@ const activateLink = async () => {
  * True if leaving.
  */
 async function toDashboard(): Promise<boolean> {
-  const dashboard = (await extensions?.loginSite()) ?? null;
-  if (
-    dashboard == null ||
-    dashboard === "" ||
-    new URL(dashboard).origin === window.location.origin
-  ) {
-    return false;
-  }
-  window.location.replace(new URL(route.fullPath, dashboard).href);
+  const there = await loginElsewhere(route.fullPath);
+  if (there == null) return false;
+  window.location.replace(there);
   return true;
 }
 
