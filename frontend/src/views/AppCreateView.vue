@@ -21,6 +21,7 @@ const adminOrgs = computed(() =>
   store.orgs.filter((o) => (o.admins ?? []).includes(store.info.id)),
 );
 const appUrl = ref("");
+const appUrlIsVisible = ref(false);
 const redirectUrisAreVisible = ref(false);
 const redirectUris: Ref<string[]> = ref([""]);
 
@@ -94,20 +95,42 @@ async function submitCreateApp(): Promise<void> {
           </p>
         </div>
 
-        <div>
-          <label class="label" for="app-url">App URL</label>
-          <input
-            id="app-url"
-            class="input"
-            type="text"
-            v-model="appUrl"
-            placeholder="e.g. https://example.com/"
-          />
-          <p class="pt-1 text-xs opacity-60">
-            Optional. Empty: the app's own site address, where
-            <code>bzr apps deploy</code> puts its files.
-          </p>
-        </div>
+        <fieldset>
+          <legend class="label flex w-full items-center justify-between gap-4">
+            <div>App URL</div>
+            <button
+              v-if="!appUrlIsVisible"
+              class="btn btn-ghost btn-xs"
+              type="button"
+              @click="appUrlIsVisible = true"
+            >
+              Add Custom URL
+            </button>
+          </legend>
+          <template v-if="!appUrlIsVisible">
+            <div
+              class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm opacity-70"
+            >
+              The app's site address
+            </div>
+            <p class="pt-1 text-xs opacity-60">
+              Where <code>bzr apps deploy</code> puts its files.
+            </p>
+          </template>
+          <template v-else>
+            <label class="sr-only" for="app-url">App URL</label>
+            <input
+              id="app-url"
+              class="input"
+              type="text"
+              v-model="appUrl"
+              placeholder="e.g. https://example.com/"
+            />
+            <p class="pt-1 text-xs opacity-60">
+              Empty: the app's site address.
+            </p>
+          </template>
+        </fieldset>
 
         <fieldset>
           <legend class="label flex w-full items-center justify-between gap-4">

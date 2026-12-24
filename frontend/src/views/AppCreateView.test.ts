@@ -42,7 +42,7 @@ describe("AppCreateView", () => {
     vi.clearAllMocks();
   });
 
-  async function create(fields: Record<string, string>) {
+  async function create(fields: Record<string, string>, clicks: string[] = []) {
     const pinia = createPinia();
     setActivePinia(pinia);
     const router = createRouter({
@@ -63,6 +63,16 @@ describe("AppCreateView", () => {
     app.mount(host);
     await flush();
 
+    for (const name of clicks) {
+      [...host.querySelectorAll("button")]
+        .find((b) => b.textContent?.trim() === name)!
+        .click();
+      await flush();
+    }
+    // The URL field is folded away unless asked for
+    expect(host.querySelector("#app-url") != null).toBe(
+      clicks.includes("Add Custom URL"),
+    );
     for (const [id, value] of Object.entries(fields)) {
       const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
       input.value = value;
@@ -81,7 +91,9 @@ describe("AppCreateView", () => {
   });
 
   it("sends a URL given; the server makes it the redirect URI", async () => {
-    await create({ "app-name": "Puzzles", "app-url": "https://example.com/" });
+    await create({ "app-name": "Puzzles", "app-url": "https://example.com/" }, [
+      "Add Custom URL",
+    ]);
 
     expect(httpPost).toHaveBeenCalledWith("/apps", {
       name: "Puzzles",
