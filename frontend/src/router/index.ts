@@ -152,7 +152,7 @@ router.beforeEach(async (to) => {
   if (to.matched.some((record) => record.meta.requiresAuth !== false)) {
     if (!isLoggedIn()) {
       // Logins live on another site: the page opens there (the CLI's consent
-      // page, at a region's host, then gets the login back)
+      // page, at the server's host, then gets the login back)
       const there = await loginElsewhere(to.fullPath);
       if (there != null) {
         window.location.replace(there);
