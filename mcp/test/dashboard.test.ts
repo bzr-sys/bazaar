@@ -60,6 +60,7 @@ describe("DashboardClient", () => {
     });
     expect(out.redirectUris).toEqual(["http://localhost:9999/x"]);
     expect(out.name).toBe("upd");
+    expect(out.url).toBe(app.url);
     expect((await client.getApp(app.id)).redirectUris).toEqual([
       "http://localhost:9999/x",
     ]);

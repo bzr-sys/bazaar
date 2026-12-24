@@ -1,0 +1,176 @@
+import { pipeline } from "node:stream/promises";
+import type express from "express";
+import type { ServerConfig } from "../types/index.ts";
+import type { App } from "../types/db-records.ts";
+import {
+  readManifest,
+  siteContentType,
+  siteFileKey,
+  siteStore,
+  type SiteFile,
+  type SiteManifest,
+} from "../controllers/sites.ts";
+
+/** Manifests by deploy ID. A deploy's files never change, so neither does its manifest */
+const manifests = new Map<string, SiteManifest>();
+const MAX_CACHED_MANIFESTS = 500;
+
+async function manifestOf(
+  config: ServerConfig,
+  appId: string,
+  deployId: string,
+): Promise<SiteManifest | null> {
+  const cached = manifests.get(deployId);
+  if (cached) return cached;
+  const manifest = await readManifest(siteStore(config), appId, deployId);
+  if (manifest == null) return null;
+  if (manifests.size >= MAX_CACHED_MANIFESTS) {
+    manifests.delete(manifests.keys().next().value!);
+  }
+  manifests.set(deployId, manifest);
+  return manifest;
+}
+
+/** The file a request path gets: itself, its `index.html`, or the SPA's */
+function fileFor(
+  manifest: SiteManifest,
+  urlPath: string,
+  spa: boolean,
+): { file: SiteFile; status: number } | null {
+  const byPath = new Map(manifest.files.map((f) => [f.path, f]));
+  let path: string;
+  try {
+    path = decodeURIComponent(urlPath).replace(/^\/+/, "");
+  } catch {
+    return null;
+  }
+  const candidates =
+    path === "" || path.endsWith("/")
+      ? [`${path}index.html`]
+      : [path, `${path}/index.html`];
+  for (const candidate of candidates) {
+    const file = byPath.get(candidate);
+    if (file) return { file, status: 200 };
+  }
+  const fallback = spa ? byPath.get("index.html") : undefined;
+  if (fallback) return { file: fallback, status: 200 };
+  const notFound = byPath.get("404.html");
+  if (notFound) return { file: notFound, status: 404 };
+  return null;
+}
+
+/** The site slug a host names, under `sitesDomain` */
+export function siteSlugOf(host: string, sitesDomain: string): string | null {
+  const suffix = `.${sitesDomain}`;
+  if (!host.endsWith(suffix)) return null;
+  const slug = host.slice(0, -suffix.length);
+  return slug.includes(".") || slug === "" ? null : slug;
+}
+
+const notFound = (res: express.Response) =>
+  res.status(404).type("text/plain").send("Site not found");
+
+/**
+ * Serve the file at `path` of the site `slug`. `atOwner`: through the
+ * deployment's `atOwner`, as a request from outside; a deployment that
+ * already handed the request to the owner's server passes false
+ */
+export async function serveSite(
+  config: ServerConfig,
+  slug: string,
+  path: string,
+  req: express.Request,
+  res: express.Response,
+  atOwner = true,
+): Promise<void> {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    res.status(405).set("Allow", "GET, HEAD").end();
+    return;
+  }
+  const claim = await config.stores.slugs.getById(slug);
+  if (!claim.success) {
+    res.status(500).end();
+    return;
+  }
+  if (claim.value == null) {
+    notFound(res);
+    return;
+  }
+  const appResult = await config.stores.apps.getById(claim.value.appId);
+  if (!appResult.success) {
+    res.status(500).end();
+    return;
+  }
+  const app: App | null = appResult.value;
+  const site = app?.site;
+  if (
+    app == null ||
+    app.deletedAt != null ||
+    site?.slug !== slug ||
+    site.deployId == null
+  ) {
+    notFound(res);
+    return;
+  }
+
+  const serve = async () => {
+    const manifest = await manifestOf(config, app.id, site.deployId!);
+    const found = manifest && fileFor(manifest, path, site.spa === true);
+    if (!found) {
+      notFound(res);
+      return;
+    }
+    const { file, status } = found;
+    const etag = `"${file.sha256}"`;
+    res.set({
+      ETag: etag,
+      // A CDN in front answers repeat requests; a new deploy shows within
+      // a minute
+      "Cache-Control": "public, max-age=60",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Type": siteContentType(file.path),
+    });
+    if (status === 200 && req.get("If-None-Match") === etag) {
+      res.status(304).end();
+      return;
+    }
+    if (req.method === "HEAD") {
+      res.status(status).set("Content-Length", String(file.size)).end();
+      return;
+    }
+    const blob = await siteStore(config).getStream(
+      siteFileKey(app.id, site.deployId!, file.path),
+    );
+    if (blob == null) {
+      notFound(res);
+      return;
+    }
+    res.status(status).set("Content-Length", String(blob.size));
+    // A store that fails halfway: the response ends short, the client retries
+    await pipeline(blob.body, res).catch(() => undefined);
+  };
+
+  // Where the app's owner keeps their data, the site's files are
+  const hook = atOwner ? config.extensions?.atOwner : undefined;
+  if (hook) {
+    await hook(app.ownerId, req, res, () => void serve());
+    return;
+  }
+  await serve();
+}
+
+/**
+ * Serve apps' static sites at `{slug}.{sitesDomain}`. Requests to other hosts
+ * go on to the API and dashboard
+ */
+export function serveSites(config: ServerConfig): express.RequestHandler {
+  const sitesDomain = config.sitesDomain!;
+  return async (req, res, next) => {
+    const slug = siteSlugOf(req.hostname, sitesDomain);
+    if (slug == null) {
+      next();
+      return;
+    }
+    await serveSite(config, slug, req.path, req, res);
+  };
+}

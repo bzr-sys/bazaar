@@ -335,13 +335,22 @@ export async function api<T>(
 ): Promise<T> {
   const tokens = await read();
   if (tokens == null) throw notLoggedIn();
+  // Bytes go as they are (a site's files), the rest as JSON
+  const raw = body instanceof Uint8Array;
   const res = await fetch(`${tokens.issuer}/api/v1${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${tokens.accessToken}`,
-      ...(body !== undefined && { "Content-Type": "application/json" }),
+      ...(body !== undefined && {
+        "Content-Type": raw ? "application/octet-stream" : "application/json",
+      }),
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body:
+      body === undefined
+        ? undefined
+        : raw
+          ? new Blob([body as Uint8Array<ArrayBuffer>])
+          : JSON.stringify(body),
   });
   // The login ended (unused too long, revoked, logged out everywhere)
   if (res.status === 401) {

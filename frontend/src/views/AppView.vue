@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import HandleText from "../components/HandleText.vue";
 import type { ComputedRef } from "vue";
-import { AlertType, type App, type AppTransferTarget } from "@/types";
+import {
+  AlertType,
+  type App,
+  type AppTransferTarget,
+  type SiteDeploy,
+} from "@/types";
+import { bytesToString, formatDate } from "@/utils";
 import { getHttpErrorMessage, http } from "@/http";
 import { useStateStore } from "@/stores/state";
 import { computed, ref, watch } from "vue";
@@ -96,6 +102,89 @@ async function removeIcon() {
   } catch (e) {
     store.addAlert(getHttpErrorMessage(e));
   }
+}
+
+// Its site address: the slug, then the sites domain
+const siteDomain = computed(() => {
+  const slug = app.value?.site?.slug;
+  const host = app.value?.siteUrl?.replace(/^[a-z]+:\/\//, "");
+  return slug != null && host?.startsWith(`${slug}.`) === true
+    ? host.slice(slug.length + 1)
+    : undefined;
+});
+// Why its owner may not choose its slug (`Limits.refusals.slug`); undefined: it may
+const slugRefusal = ref<string | undefined>(undefined);
+void (async () => {
+  try {
+    const fresh = (await http.get(`/apps/${appId}`)).data as App & {
+      slugRefusal?: string;
+    };
+    slugRefusal.value = fresh.slugRefusal;
+    // Deploys made since the app list loaded (bzr apps deploy)
+    if (app.value != null) app.value.site = fresh.site;
+  } catch {
+    // The app's own load says what went wrong
+  }
+})();
+const editingSlug = ref(false);
+const newSlug = ref("");
+const savingSlug = ref(false);
+
+function editSlug(): void {
+  newSlug.value = app.value?.site?.slug ?? "";
+  editingSlug.value = true;
+}
+
+async function saveSlug(): Promise<void> {
+  if (!app.value) return;
+  if (newSlug.value === app.value.site?.slug) {
+    editingSlug.value = false;
+    return;
+  }
+  savingSlug.value = true;
+  try {
+    const saved = (
+      await http.put(`/apps/${app.value.id}`, { slug: newSlug.value.trim() })
+    ).data as App;
+    // A URL and redirect URIs on the old address moved along
+    app.value.site = saved.site;
+    app.value.siteUrl = saved.siteUrl;
+    app.value.url = saved.url;
+    app.value.redirectUris = saved.redirectUris;
+    editingSlug.value = false;
+    store.addAlert("Site address changed", AlertType.SUCCESS);
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+  savingSlug.value = false;
+}
+
+// Deploys that were served, newest first: each can be served again
+const deploys = computed(() =>
+  (app.value?.site?.deploys ?? [])
+    .filter((d) => d.activatedAt != null)
+    .reverse(),
+);
+const rollingBack = ref<string | undefined>(undefined);
+
+async function rollBack(deploy: SiteDeploy): Promise<void> {
+  const site = app.value?.site;
+  if (!app.value || !site) return;
+  rollingBack.value = deploy.id;
+  try {
+    const served = (
+      await http.post(`/apps/${app.value.id}/deploys/${deploy.id}/activate`)
+    ).data as SiteDeploy;
+    site.deployId = served.id;
+    site.deploys = site.deploys?.map((d) => (d.id === served.id ? served : d));
+    store.addAlert(
+      `Serving the deploy from ${formatDate(deploy.createdAt, true)}`,
+      AlertType.SUCCESS,
+    );
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+  rollingBack.value = undefined;
 }
 
 // Where the app can move, and why not where it can't
@@ -279,6 +368,119 @@ function copyAppIDToClipboard(): void {
               <p class="pt-1 text-xs opacity-60">
                 Shown to users when they sign in.
               </p>
+            </div>
+
+            <div v-if="app.site && siteDomain">
+              <div class="label flex w-full items-center justify-between gap-4">
+                <label :for="editingSlug ? 'site-slug' : undefined"
+                  >Site Address</label
+                >
+                <template v-if="editingSlug">
+                  <div class="flex gap-1">
+                    <button
+                      class="btn btn-ghost btn-xs"
+                      type="button"
+                      @click="editingSlug = false"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      class="btn btn-primary btn-xs"
+                      type="button"
+                      :disabled="savingSlug"
+                      @click="saveSlug"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </template>
+                <button
+                  v-else
+                  class="btn btn-ghost btn-xs"
+                  type="button"
+                  :disabled="slugRefusal != null"
+                  :title="slugRefusal"
+                  @click="editSlug"
+                >
+                  Change
+                </button>
+              </div>
+              <template v-if="editingSlug">
+                <input
+                  id="site-slug"
+                  class="input font-mono text-sm"
+                  type="text"
+                  v-model="newSlug"
+                  maxlength="30"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  @keydown.enter.prevent="saveSlug"
+                  @keydown.esc="editingSlug = false"
+                />
+                <p class="pt-1 font-mono text-xs break-all opacity-60">
+                  {{ newSlug.trim() || "…" }}.{{ siteDomain }}
+                </p>
+              </template>
+              <div
+                v-else
+                data-testid="site-address"
+                class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm break-all"
+              >
+                <span>{{ app.site.slug }}</span><span class="opacity-60"
+                  >.{{ siteDomain }}</span
+                >
+              </div>
+              <p
+                v-if="slugRefusal && !editingSlug"
+                class="pt-1 text-xs opacity-60"
+              >
+                {{ slugRefusal }}
+              </p>
+            </div>
+
+            <div v-if="app.site">
+              <h3 class="label">Deploys</h3>
+              <p v-if="deploys.length === 0" class="text-xs opacity-60">
+                Nothing deployed yet. Publish a folder with
+                <code class="font-mono break-all"
+                  >bzr apps deploy {{ app.id }} &lt;dir&gt;</code
+                >.
+              </p>
+              <ul
+                v-else
+                data-testid="deploys"
+                class="rounded-field divide-y divide-[var(--color-line)] border border-[var(--color-line)]"
+              >
+                <li
+                  v-for="d in deploys"
+                  :key="d.id"
+                  class="flex items-center justify-between gap-3 px-3 py-2"
+                >
+                  <div class="min-w-0">
+                    <div class="text-sm">
+                      {{ formatDate(d.createdAt, true) }}
+                    </div>
+                    <div class="text-xs opacity-60">
+                      {{ d.files }} {{ d.files === 1 ? "file" : "files" }} ·
+                      {{ bytesToString(d.bytes) }}
+                    </div>
+                  </div>
+                  <span
+                    v-if="d.id === app.site.deployId"
+                    class="badge badge-sm badge-success shrink-0"
+                    >Serving</span
+                  >
+                  <button
+                    v-else
+                    class="btn btn-ghost btn-xs shrink-0"
+                    type="button"
+                    :disabled="rollingBack != null"
+                    @click="rollBack(d)"
+                  >
+                    Roll back
+                  </button>
+                </li>
+              </ul>
             </div>
 
             <div>

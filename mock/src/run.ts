@@ -20,6 +20,7 @@ import {
   type LocalStores,
 } from "@bzr/bazaar-server/bazaar/local.ts";
 import { fillClaims } from "@bzr/bazaar-server/bazaar/fill.ts";
+import { fillSlugs } from "@bzr/bazaar-server/controllers/sites.ts";
 import { migrateBazaar } from "@bzr/bazaar-server/db/lifecycle/migrate.ts";
 import { mockWatchdog } from "@bzr/bazaar-server/utils/watchdog.ts";
 import { createApiUsage } from "@bzr/bazaar-server/utils/api-usage.ts";
@@ -162,6 +163,8 @@ export async function runMock(options: {
     url: args.appUrl,
     redirectUris: args.redirectUris,
   });
+  // Its slug, and any app's from before slugs
+  await fillSlugs(local);
 
   const config: ServerConfig = {
     env: envType.mock,
@@ -177,6 +180,8 @@ export async function runMock(options: {
     frontendDir: options.frontendDir ?? resolveFrontendDir(),
     version: options.version,
     blobStore: getFsBlobStore(".db/blobs/"),
+    // Sites at http://{slug}.localhost:{port}
+    sitesDomain: "localhost",
     getDataLocation: async () => undefined,
   };
   await options.configure?.(config, stores, args);

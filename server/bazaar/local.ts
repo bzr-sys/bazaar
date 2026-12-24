@@ -9,6 +9,7 @@ import type {
   TeamRecord,
   Organization,
   HandleRecord,
+  SlugRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -37,6 +38,7 @@ export interface LocalStores {
   teams: FullStore<TeamRecord>;
   orgs: FullStore<Organization>;
   handles: FullStore<HandleRecord>;
+  slugs: FullStore<SlugRecord>;
   emails: FullStore<EmailRecord>;
   contacts: FullStore<Contact>;
   connectionRequests: FullStore<ConnectionRequest>;
@@ -92,6 +94,7 @@ export function createLocalStores(
     teams: t(n.teams),
     orgs: t(n.organizations),
     handles: t(n.handles),
+    slugs: t(n.slugs),
     emails: t(n.emails),
     contacts: t(n.contacts),
     connectionRequests: t(n.connection_requests),

@@ -21,6 +21,7 @@ export function toApp(a: RawApp, userId?: string): App {
     redirectUris: a.redirectUris ?? [],
     ownerId: a.ownerId ?? "",
     ownerType,
+    ...(a.siteUrl ? { siteUrl: a.siteUrl } : {}),
   };
 }
 
@@ -115,37 +116,30 @@ export class DashboardClient {
     );
   }
 
+  /** Unset url and redirectUris: the server defaults them (to the app's site address) */
   async createApp(i: {
     name: string;
-    url: string;
-    redirectUris: string[];
+    url?: string;
+    redirectUris?: string[];
     orgId?: string;
   }): Promise<App> {
-    const body: Record<string, unknown> = {
-      name: i.name,
-      url: i.url,
-      redirectUris: i.redirectUris,
-    };
+    const body: Record<string, unknown> = { name: i.name };
+    if (i.url) body.url = i.url;
+    if (i.redirectUris) body.redirectUris = i.redirectUris;
     if (i.orgId) body.orgId = i.orgId;
     return this.app(await this.req<RawApp>("POST", "/api/v1/apps", body));
   }
 
-  /** The server's PUT replaces name/url/redirectUris, so merge the patch onto the current app. */
+  /** The server's PUT keeps what it isn't sent */
   async updateApp(
     id: string,
     patch: Partial<Pick<App, "name" | "url" | "redirectUris">>,
   ): Promise<App> {
-    const cur = await this.getApp(id);
-    const next = {
-      name: patch.name ?? cur.name,
-      url: patch.url ?? cur.url,
-      redirectUris: patch.redirectUris ?? cur.redirectUris,
-    };
     return this.app(
       await this.req<RawApp>(
         "PUT",
         `/api/v1/apps/${encodeURIComponent(id)}`,
-        next,
+        patch,
       ),
     );
   }

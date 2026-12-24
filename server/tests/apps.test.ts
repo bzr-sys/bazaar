@@ -406,6 +406,7 @@ for (const { factory, name } of getDbCases()) {
           );
 
           expect(res.status).toBe(400);
+          expect(res.body.message).toBe("You do not own this app");
         });
 
         it("should return 400 if `redirect URIs` is invalid", async () => {
@@ -472,6 +473,26 @@ for (const { factory, name } of getDbCases()) {
             redirectUris: body.redirectUris,
             feePercent: 0,
           });
+        });
+
+        it("keeps what the body leaves out", async () => {
+          const { dbs, serverConfig } = ctx();
+          const before = unwrap(
+            await bazaarDb(dbs).getOne(collectionNames.apps, me.appId),
+          );
+          const res = await exec(
+            await loginToken(serverConfig.stores, me.userId),
+            me.appId,
+            { name: "Renamed" },
+          );
+
+          expect(res.status).toBe(200);
+          const app = unwrap(
+            await bazaarDb(dbs).getOne(collectionNames.apps, me.appId),
+          );
+          expect(app.name).toBe("Renamed");
+          expect(app.url).toBe(before.url);
+          expect(app.redirectUris).toEqual(before.redirectUris);
         });
       });
 

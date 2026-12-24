@@ -28,8 +28,8 @@ export const mutants: Mutant[] = [
   [
     "the app list shows apps the grant leaves out",
     "controllers/apps.ts",
-    "res.send(grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps);",
-    "res.send(apps);",
+    "const shown = grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps;",
+    "const shown = apps;",
   ],
   [
     "a tool given only some apps creates one",

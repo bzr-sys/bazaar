@@ -3,6 +3,7 @@ import debug from "debug";
 import type { AppData } from "../appdata/index.ts";
 import { localStores, type BazaarStores } from "../bazaar/stores.ts";
 import type { LocalStores } from "../bazaar/local.ts";
+import type { AppSite } from "../types/db-records.ts";
 import { isDbOwner } from "../db/names.ts";
 import { debugPrefix } from "./names.ts";
 import { forgetWritten } from "../db/lifecycle/written.ts";
@@ -16,8 +17,9 @@ export function storageBytes(stats: unknown): number {
 }
 
 /**
- * What the DBs of an owner's teams hold now: its own teams', or (`apps`) its
- * apps'. `db` is null when a backend can't tell (mock, in-memory).
+ * What the DBs of an owner's teams hold now: its own teams' plus its apps'
+ * sites, or (`apps`) its apps' DBs. `db` is null when a backend can't tell
+ * (mock, in-memory).
  */
 export async function measureOwner(
   stores: LocalStores,
@@ -52,7 +54,19 @@ export async function measureOwner(
       }
     }
   }
+  // Apps' sites count against their owner's own files
+  if (!apps) {
+    const owned = await stores.apps.getAll({ filter: { ownerId } });
+    if (owned.success) {
+      for (const app of owned.value) blob += siteBytes(app.site);
+    }
+  }
   return { db, blob };
+}
+
+/** Bytes of a site's kept deploys */
+export function siteBytes(site: AppSite | undefined): number {
+  return (site?.deploys ?? []).reduce((sum, d) => sum + d.bytes, 0);
 }
 
 /** Whether this server keeps the data of this user or org (default: every one) */
@@ -148,6 +162,20 @@ export const checkSpace = function (
         orgBlobSpace[team.ownerId as string] =
           (orgBlobSpace[team.ownerId as string] ?? 0) + blobBytes;
       }
+    }
+
+    // Apps' sites count against their owner's own files
+    const appsResult = await stores.apps.getAll();
+    for (const app of appsResult.success ? appsResult.value : []) {
+      const bytes = siteBytes(app.site);
+      if (bytes === 0) continue;
+      const org = app.ownerType === "org";
+      if ((org ? foreignOrgs : foreignUsers).has(app.ownerId)) continue;
+      const [space, blobSpace] = org
+        ? [orgSpace, orgBlobSpace]
+        : [userSpace, userBlobSpace];
+      space[app.ownerId] ??= 0;
+      blobSpace[app.ownerId] = (blobSpace[app.ownerId] ?? 0) + bytes;
     }
 
     for (const [userId, bytes] of Object.entries(userSpace)) {

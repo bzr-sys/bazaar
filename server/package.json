@@ -37,6 +37,7 @@
     "./utils/api-usage.js": "./utils/api-usage.ts",
     "./utils/names.js": "./utils/names.ts",
     "./utils/profile.js": "./utils/profile.ts",
+    "./utils/slug-base.js": "./utils/slug-base.ts",
     "./types.js": "./types/index.ts",
     "./api-types.js": "./types/api-responses.ts",
     "./blob/fs.js": "./blob/fs.ts",

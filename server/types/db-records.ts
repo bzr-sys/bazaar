@@ -108,6 +108,34 @@ export interface App {
   originalOwner?: string;
   /** Shown on the owner's public profile while `listed` and the owner pays */
   listing?: AppListing;
+  /** Its static site, served at `{slug}.{SITES_DOMAIN}` */
+  site?: AppSite;
+}
+
+export interface AppSite {
+  /** Claimed in `slugs`: lowercase letters, digits and hyphens */
+  slug: string;
+  /** Unknown paths serve `index.html` (single-page apps) */
+  spa?: boolean;
+  /** The deploy that is served */
+  deployId?: string;
+  /** Deploys whose files are kept, oldest first */
+  deploys?: SiteDeploy[];
+}
+
+export interface SiteDeploy {
+  id: string;
+  createdAt: string;
+  files: number;
+  bytes: number;
+  activatedAt?: string;
+}
+
+/** slugs: one row per site slug, so a slug can't be taken twice */
+export interface SlugRecord {
+  /** The slug */
+  id: string;
+  appId: string;
 }
 
 export interface AppListing {

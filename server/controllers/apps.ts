@@ -13,7 +13,20 @@ import { ok } from "../types/result.ts";
 import { appAdmins, ensureAppTeam } from "../utils/app-team.ts";
 import { limits } from "../limits/hooks.ts";
 import { reaches, toolNewAppMessage } from "../tools/index.ts";
+import { uuidv7 } from "uuidv7";
+import {
+  claimNewSlug,
+  deleteSiteFiles,
+  changedSite,
+  foreignSiteMessage,
+  foreignSiteUrl,
+  movedToSlug,
+  settleSlug,
+  siteUrl,
+  withSiteUrl,
+} from "./sites.ts";
 import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
+import { siteKeys } from "../utils/site-slug.ts";
 
 /**
  * The dashboard navigates to these, so `javascript:` would run in its origin.
@@ -37,8 +50,17 @@ const appSchema = Joi.object({
 });
 
 const createAppSchema = appSchema.keys({
+  /** Default: the app's site address */
+  url: httpUrl,
   /** Create the app for this org instead of the user (org admins only) */
   orgId: Joi.string(),
+});
+
+/** Every field optional: omitted keeps its value. Also a chosen slug or `spa` (the app's site) */
+const updateAppSchema = appSchema.keys({
+  name: Joi.string(),
+  url: httpUrl,
+  ...siteKeys,
 });
 
 const transferAppSchema = Joi.object({
@@ -72,7 +94,7 @@ function feeTooHigh(
  */
 export const listApps = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const orgs = sendResult(res, await stores.orgs.adminOf(userId));
     if (orgs === null) return;
     const apps = sendResult(
@@ -89,17 +111,18 @@ export const listApps = createRestHandler(
     if (apps === null) return;
     // A tool sees only the apps its grant reaches
     const grant = req.toolGrant;
-    res.send(grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps);
+    const shown = grant ? apps.filter((a) => reaches(grant.apps, a.id)) : apps;
+    res.send(shown.map((a) => withSiteUrl(config, req, a)));
   },
 );
 
 /**
- * Create new app for user
- * Request body is {name, url, redirectUris, feePercent?}
+ * Create new app for user, with a slug from its name
+ * Request body is {name, url?, redirectUris?, feePercent?, orgId?}
  */
 export const createApp = createRestHandler(
   { schema: createAppSchema },
-  async ({ value, userId, stores, req, res }) => {
+  async ({ value, userId, stores, config, req, res }) => {
     const only = req.toolGrant?.apps;
     if (only != null && "only" in only) {
       res.status(403).send({ message: toolNewAppMessage });
@@ -126,23 +149,58 @@ export const createApp = createRestHandler(
       res.status(400).send({ message: feeError });
       return;
     }
+    const foreign = foreignSiteUrl(
+      config,
+      req,
+      [
+        ...(value.url != null ? [{ label: '"url"', url: value.url }] : []),
+        ...(value.redirectUris ?? []).map((url: string, i: number) => ({
+          label: `"redirectUris[${i}]"`,
+          url,
+        })),
+      ],
+      undefined,
+    );
+    if (foreign != null) {
+      res
+        .status(400)
+        .send({ message: foreignSiteMessage(config, req, foreign) });
+      return;
+    }
+    if (value.url == null && config.sitesDomain == null) {
+      res.status(400).send({ message: '"url" is required' });
+      return;
+    }
+    const appId = uuidv7();
+    const slug = sendResult(
+      res,
+      await claimNewSlug(stores.slugs, appId, value.name),
+    );
+    if (slug === null) return;
+    const url = (value.url ?? siteUrl(config, req, slug))!;
     const app = {
       ownerId: value.orgId ?? userId,
       ownerType: value.orgId != null ? ("org" as const) : ("user" as const),
       name: value.name,
-      url: value.url,
-      redirectUris: value.redirectUris,
+      url,
+      redirectUris: value.redirectUris ?? [url],
       feePercent: value.feePercent ?? 0,
+      // Most apps are single-page apps
+      site: { slug, spa: true },
     };
-    const appId = sendResult(res, await stores.apps.insert(app));
-    if (appId === null) return;
+    const inserted = await stores.apps.insert({ id: appId, ...app });
+    if (!inserted.success) {
+      await stores.slugs.delete(slug);
+      sendResult(res, inserted);
+      return;
+    }
     if (
       sendResult(res, await ensureAppTeam(stores, { id: appId, ...app })) ===
       null
     )
       return;
 
-    res.status(201).send({ id: appId, ...app });
+    res.status(201).send(withSiteUrl(config, req, { id: appId, ...app }));
   },
 );
 
@@ -152,7 +210,7 @@ export const createApp = createRestHandler(
  */
 export const getApp = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -170,18 +228,26 @@ export const getApp = createRestHandler(
       return;
     }
 
-    res.send(app);
+    // Why its managers may not choose its slug, for the dashboard
+    const owner = await getOwner(stores, app.ownerId, app.ownerType ?? "user");
+    const slugRefusal =
+      owner.success &&
+      owner.value != null &&
+      !limits().mayChooseSlug(owner.value)
+        ? { slugRefusal: limits().refusals.slug }
+        : {};
+    res.send({ ...withSiteUrl(config, req, app), ...slugRefusal });
   },
 );
 
 /**
  * Update an app
  * Request param is appId
- * Request body is {redirectUris, url, name, feePercent?}
+ * Request body is {name?, url?, redirectUris?, feePercent?, slug?, spa?}; omitted keeps
  */
 export const updateApp = createRestHandler(
-  { schema: appSchema },
-  async ({ value, userId, stores, req, res }) => {
+  { schema: updateAppSchema },
+  async ({ value, userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -207,18 +273,61 @@ export const updateApp = createRestHandler(
       return;
     }
 
+    if (value.slug != null && value.slug !== app.site?.slug) {
+      const owner = sendResultOr404(
+        res,
+        await getOwner(stores, app.ownerId, app.ownerType ?? "user"),
+        "Owner does not exist",
+      );
+      if (owner === null) return;
+      if (!limits().mayChooseSlug(owner)) {
+        res.status(400).send({ message: limits().refusals.slug });
+        return;
+      }
+    }
+    // A new slug takes the old site address along
+    const old = app.site?.slug;
+    const slug = value.slug ?? old;
+    const url = movedToSlug(config, req, value.url ?? app.url, old, slug);
+    const redirectUris = (value.redirectUris ?? app.redirectUris).map(
+      (u: string) => movedToSlug(config, req, u, old, slug),
+    );
+    const foreign = foreignSiteUrl(
+      config,
+      req,
+      [
+        { label: '"url"', url },
+        ...redirectUris.map((u: string, i: number) => ({
+          label: `"redirectUris[${i}]"`,
+          url: u,
+        })),
+      ],
+      slug,
+    );
+    if (foreign != null) {
+      res
+        .status(400)
+        .send({ message: foreignSiteMessage(config, req, foreign) });
+      return;
+    }
+    // Last: it claims a new slug
+    const site = await changedSite(stores, app, value, res);
+    if (site === null) return;
     const updatedApp = {
       ...app,
-      name: value.name,
-      url: value.url,
-      redirectUris: value.redirectUris,
+      name: value.name ?? app.name,
+      url,
+      redirectUris,
       feePercent: value.feePercent ?? app.feePercent ?? 0,
+      ...(site !== undefined && { site }),
     };
-    if (sendResult(res, await stores.apps.update(updatedApp)) === null) return;
+    const saved = await stores.apps.update(updatedApp);
+    await settleSlug(stores, app.site?.slug, site?.slug, saved.success);
+    if (sendResult(res, saved) === null) return;
     if (sendResult(res, await ensureAppTeam(stores, updatedApp)) === null)
       return;
 
-    res.send(updatedApp);
+    res.send(withSiteUrl(config, req, updatedApp));
   },
 );
 
@@ -228,7 +337,7 @@ export const updateApp = createRestHandler(
  */
 export const deleteApp = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -245,13 +354,17 @@ export const deleteApp = createRestHandler(
       return;
     }
 
+    // Its site's files go; its slug stays claimed, so nobody takes over the address
+    const site = app.site == null ? {} : { site: { slug: app.site.slug } };
     const updatedApp = {
       ...app,
+      ...site,
       deletedAt: new Date(),
       originalOwner: app.ownerId,
       ownerId: "bazaar",
     };
     if (sendResult(res, await stores.apps.update(updatedApp)) === null) return;
+    await deleteSiteFiles(config, app);
     // The app DB stays readable for buyers; nobody manages it anymore
     if (sendResult(res, await ensureAppTeam(stores, updatedApp)) === null)
       return;

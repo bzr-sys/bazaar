@@ -1,3 +1,5 @@
+import { speaksForUs } from "./slug-base.ts";
+
 /**
  * Handles nobody can claim: roles and addresses that suggest
  * we speak, and names a URL or an email address might one day need.
@@ -107,25 +109,9 @@ const reserved = new Set([
   "false",
 ]);
 
-const brands = ["bazaar", "bzr"];
-
-/** Words that, next to our name, make a handle look like it speaks for us */
-const roles = [
-  "official",
-  "support",
-  "help",
-  "team",
-  "staff",
-  "admin",
-  "mod",
-  "security",
-  "billing",
-  "verified",
-];
-
 export function isReservedHandle(handle: string): boolean {
-  const h = handle.toLowerCase().replaceAll("_", "");
-  if (reserved.has(h)) return true;
-  if (brands.some((b) => h.startsWith(b))) return true;
-  return brands.some((b) => h.includes(b)) && roles.some((r) => h.includes(r));
+  return (
+    reserved.has(handle.toLowerCase().replaceAll("_", "")) ||
+    speaksForUs(handle)
+  );
 }

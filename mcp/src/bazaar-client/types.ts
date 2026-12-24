@@ -5,6 +5,8 @@ export type App = {
   redirectUris: string[];
   ownerId: string;
   ownerType: "user" | "org";
+  /** Where the app's deployed files are served, when the server serves sites */
+  siteUrl?: string;
 };
 
 export type Me = {

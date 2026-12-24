@@ -2,6 +2,9 @@
  * `bzr` commands for a real Bazaar server: log in, see who you are, manage
  * your apps (`bzr mock` is bzr.ts).
  */
+import { createHash } from "node:crypto";
+import { readFile, readdir } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import type { App } from "@bzr/bazaar-server/types/db-records.ts";
 import {
@@ -21,11 +24,15 @@ export const usage = `bzr: Bazaar from the terminal
   bzr logout                                  end the CLI's access
   bzr whoami                                  who you are, and your orgs
   bzr apps list
-  bzr apps get <id>
-  bzr apps create --name <name> --url <app url> [--redirect-uri <uri>]... [--org <id>]
+  bzr apps get <id>                           its settings, and its site's deploys
+  bzr apps create --name <name> [--url <app url>] [--redirect-uri <uri>]... [--org <id>]
   bzr apps update <id> [--name <name>] [--url <app url>]
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
+                  [--slug <slug>] [--spa | --no-spa]
   bzr apps delete <id> --yes
+  bzr apps deploy <id> <dir>                   publish <dir> at the app's site address
+  bzr apps rollback <id> <deploy id>           serve an earlier deploy again (IDs: get)
+  bzr apps unpublish <id> --yes                delete every deploy; the slug stays
   bzr mcp [--server <url>] [--dev]            the Bazaar tools for an MCP client (stdio)
   bzr mock [options]                          start the mock server (bzr mock -h)
 
@@ -33,13 +40,20 @@ export const usage = `bzr: Bazaar from the terminal
   --server <url>  the Bazaar server to log in to (https if no scheme); default
                   BAZAAR_URL, else ${defaultServer ?? "none"}. It may hand you to your
                   account's server, which login prints. One login at a time.
+  --url           the app's address; default its site, {slug}.<the server's sites domain>
   --redirect-uri  where Bazaar may send users back after login; default the app url.
                   ... after an option: give it once per value
   --org <id>      the org that owns the app, instead of you; you must be its admin.
                   Org IDs: bzr whoami
+  --slug <slug>   the site's address: {slug}.<sites domain>. New apps get one from their
+                  name and 5 random characters
+  --spa           a single-page app: unknown paths serve index.html (on for new apps);
+                  --no-spa for real 404s and 404.html
   --json          print JSON (the default when the output isn't a terminal)
 
 Examples:
+  bzr apps create --name "Retreat RSVP"
+  bzr apps deploy <id> ./dist
   bzr apps create --name "Retreat RSVP" --url https://rsvp.example \\
     --redirect-uri https://rsvp.example/ --redirect-uri http://localhost:5173/
   bzr apps create --name "Team Board" --url https://board.example --org <org id>`;
@@ -57,11 +71,45 @@ function table(rows: string[][], print: Print): void {
   }
 }
 
-function showApp(app: App, print: Print): void {
+/** An app as its managers get it: with its site's address */
+type ShownApp = App & { siteUrl?: string };
+
+function showApp(app: ShownApp, print: Print): void {
   print(`${app.name}  (${app.id})`);
   print(`  url            ${app.url}`);
   print(`  redirect URIs  ${app.redirectUris.join(", ") || "none"}`);
   print(`  owner          ${app.ownerType ?? "user"} ${app.ownerId}`);
+  if (app.site != null) {
+    const spa = app.site.spa === true ? ", spa" : "";
+    print(
+      `  site           ${app.siteUrl ?? app.site.slug}  (slug ${app.site.slug}${spa})`,
+    );
+    for (const d of app.site.deploys ?? []) {
+      const serving = d.id === app.site.deployId ? "  serving" : "";
+      print(`    deploy ${d.id}  ${d.createdAt}  ${d.files} files${serving}`);
+    }
+  }
+}
+
+/** Every file under `dir` but hidden ones (`.git`, `.env`), except `.well-known` */
+async function siteFiles(
+  dir: string,
+): Promise<{ path: string; file: string; size: number; sha256: string }[]> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  const files = [];
+  for (const e of entries) {
+    if (!e.isFile()) continue;
+    const file = join(e.parentPath, e.name);
+    const path = relative(dir, file).split(sep).join("/");
+    const hidden = path
+      .split("/")
+      .some((s) => s.startsWith(".") && s !== ".well-known");
+    if (hidden) continue;
+    const data = await readFile(file);
+    const sha256 = createHash("sha256").update(data).digest("hex");
+    files.push({ path, file, size: data.length, sha256 });
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Runs `argv` (no `bzr`); returns the exit code */
@@ -96,6 +144,7 @@ async function run(argv: string[], print: Print): Promise<number> {
       help: { type: "boolean", short: "h" },
       "no-browser": { type: "boolean" },
       name: { type: "string" },
+      slug: { type: "string" },
       url: { type: "string" },
       org: { type: "string" },
       "redirect-uri": { type: "string", multiple: true },
@@ -103,9 +152,11 @@ async function run(argv: string[], print: Print): Promise<number> {
       "remove-redirect-uri": { type: "string", multiple: true },
       yes: { type: "boolean" },
       dev: { type: "boolean" },
+      spa: { type: "boolean" },
     },
+    allowNegative: true,
   });
-  const [command, sub, id] = positionals;
+  const [command, sub, id, arg] = positionals;
   if (o.help === true || command === "help" || command == null) {
     print(usage);
     return 0;
@@ -147,7 +198,7 @@ async function run(argv: string[], print: Print): Promise<number> {
       return 0;
     }
     case "apps":
-      return apps(sub, id, o, out, print);
+      return apps(sub, id, arg, o, out, print);
     case "mcp":
       // Serves until the MCP client closes stdin
       await runMcp({ dev: o.dev === true, server: o.server });
@@ -160,14 +211,17 @@ async function run(argv: string[], print: Print): Promise<number> {
 async function apps(
   sub: string | undefined,
   id: string | undefined,
+  arg: string | undefined,
   o: {
     name?: string;
+    slug?: string;
     url?: string;
     org?: string;
     "redirect-uri"?: string[];
     "add-redirect-uri"?: string[];
     "remove-redirect-uri"?: string[];
     yes?: boolean;
+    spa?: boolean;
   },
   out: (value: unknown, human: () => void) => void,
   print: Print,
@@ -190,18 +244,22 @@ async function apps(
       return 0;
     }
     case "get": {
-      const app = await api<App>("GET", `/apps/${needId()}`);
+      const app = await api<ShownApp>("GET", `/apps/${needId()}`);
       out(app, () => showApp(app, print));
       return 0;
     }
     case "create": {
-      if (o.name == null || o.url == null) {
-        throw new CliError("bzr apps create --name <name> --url <app url>", 2);
+      if (o.name == null) {
+        throw new CliError(
+          "bzr apps create --name <name> [--url <app url>]",
+          2,
+        );
       }
-      const app = await api<App>("POST", "/apps", {
+      // The server defaults the url to the site's address, redirect URIs to the url
+      const app = await api<ShownApp>("POST", "/apps", {
         name: o.name,
-        url: o.url,
-        redirectUris: o["redirect-uri"] ?? [o.url],
+        ...(o.url != null && { url: o.url }),
+        ...(o["redirect-uri"] != null && { redirectUris: o["redirect-uri"] }),
         ...(o.org != null && { orgId: o.org }),
       });
       out(app, () => showApp(app, print));
@@ -209,19 +267,37 @@ async function apps(
     }
     case "update": {
       const path = `/apps/${needId()}`;
-      const cur = await api<App>("GET", path);
-      const remove = new Set(o["remove-redirect-uri"] ?? []);
-      const redirectUris = [
-        ...new Set([
-          ...cur.redirectUris.filter((u) => !remove.has(u)),
-          ...(o["add-redirect-uri"] ?? []),
-        ]),
-      ];
-      // PUT replaces name, url and redirect URIs
-      const app = await api<App>("PUT", path, {
-        name: o.name ?? cur.name,
-        url: o.url ?? cur.url,
-        redirectUris,
+      if (
+        o.name == null &&
+        o.url == null &&
+        o["add-redirect-uri"] == null &&
+        o["remove-redirect-uri"] == null &&
+        o.slug == null &&
+        o.spa === undefined
+      ) {
+        throw new CliError(
+          "Nothing to change: give --name, --url, --add-redirect-uri, --remove-redirect-uri, --slug or --spa",
+          2,
+        );
+      }
+      let redirectUris: string[] | undefined;
+      if (o["add-redirect-uri"] != null || o["remove-redirect-uri"] != null) {
+        const cur = await api<ShownApp>("GET", path);
+        const remove = new Set(o["remove-redirect-uri"] ?? []);
+        redirectUris = [
+          ...new Set([
+            ...cur.redirectUris.filter((u) => !remove.has(u)),
+            ...(o["add-redirect-uri"] ?? []),
+          ]),
+        ];
+      }
+      // PUT keeps what it isn't sent
+      const app = await api<ShownApp>("PUT", path, {
+        ...(o.name != null && { name: o.name }),
+        ...(o.url != null && { url: o.url }),
+        ...(redirectUris != null && { redirectUris }),
+        ...(o.slug != null && { slug: o.slug }),
+        ...(o.spa !== undefined && { spa: o.spa }),
       });
       out(app, () => showApp(app, print));
       return 0;
@@ -239,7 +315,71 @@ async function apps(
       out({ id, deleted: true }, () => print(`Deleted ${id}`));
       return 0;
     }
+    case "unpublish": {
+      const path = `/apps/${needId()}/deploys`;
+      if (o.yes !== true) {
+        throw new CliError(
+          "Unpublishing deletes every deploy; the slug stays. Add --yes to unpublish.",
+          2,
+        );
+      }
+      const app = await api<ShownApp>("DELETE", path);
+      out(app, () => print(`Unpublished ${app.siteUrl ?? id}`));
+      return 0;
+    }
+    case "deploy": {
+      const appPath = `/apps/${needId()}`;
+      if (arg == null) {
+        throw new CliError("bzr apps deploy <id> <dir>", 2);
+      }
+      const files = await siteFiles(arg);
+      if (files.length === 0) throw new CliError(`No files in ${arg}`, 2);
+      const deploy = await api<{ id: string }>("POST", `${appPath}/deploys`, {
+        files: files.map(({ path, size, sha256 }) => ({
+          path,
+          size,
+          sha256,
+        })),
+      });
+      const base = `${appPath}/deploys/${deploy.id}`;
+      // A few uploads at once
+      const queue = [...files];
+      await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          for (let f = queue.shift(); f != null; f = queue.shift()) {
+            const route = f.path.split("/").map(encodeURIComponent).join("/");
+            await api("PUT", `${base}/files/${route}`, await readFile(f.file));
+          }
+        }),
+      );
+      const done = await api<{ id: string; url?: string }>(
+        "POST",
+        `${base}/activate`,
+      );
+      out(done, () =>
+        print(
+          `Deployed ${files.length} files (${deploy.id})${done.url != null ? ` to ${done.url}` : ""}`,
+        ),
+      );
+      return 0;
+    }
+    case "rollback": {
+      if (arg == null) {
+        throw new CliError("bzr apps rollback <id> <deploy id>", 2);
+      }
+      const done = await api<{ id: string; url?: string }>(
+        "POST",
+        `/apps/${needId()}/deploys/${encodeURIComponent(arg)}/activate`,
+      );
+      out(done, () =>
+        print(`Serving ${done.id}${done.url != null ? ` at ${done.url}` : ""}`),
+      );
+      return 0;
+    }
     default:
-      throw new CliError("bzr apps list|get|create|update|delete", 2);
+      throw new CliError(
+        "bzr apps list|get|create|update|delete|deploy|rollback|unpublish",
+        2,
+      );
   }
 }

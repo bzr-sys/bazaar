@@ -3,9 +3,10 @@
  * (the test answers it, as the dashboard would), then apps, then logout.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { createServer } from "node:http";
+import { createServer, get as httpGet } from "node:http";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -259,6 +260,110 @@ test("a login ended elsewhere logs the CLI out", async () => {
   expect(existsSync(join(configHome, "bazaar", "credentials.json"))).toBe(
     false,
   );
+}, 30_000);
+
+test("site: create gives an address, deploy, change slug, roll back, unpublish", async () => {
+  expect((await login(true)).code).toBe(0);
+  const created = await bzr(["apps", "create", "--name", "Site App"]);
+  expect(created.err).toBe("");
+  const app = JSON.parse(created.out) as {
+    id: string;
+    name: string;
+    url: string;
+    redirectUris: string[];
+    siteUrl: string;
+    site: { slug: string; spa?: boolean };
+  };
+  const id = app.id;
+  // A slug from the name, and the url and redirect URI default to its address
+  expect(app.site.slug).toMatch(/^site-app-[bcdfghjkmnpqrstvwxz2-9]{5}$/);
+  expect(app.site.spa).toBe(true);
+  expect(app.siteUrl).toBe(`http://${app.site.slug}.localhost:3405`);
+  expect(app.url).toBe(app.siteUrl);
+  expect(app.redirectUris).toEqual([app.siteUrl]);
+
+  /** GET on a site's host: Node may not resolve *.localhost */
+  const get = (slug: string, path: string) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      httpGet(
+        {
+          host: "127.0.0.1",
+          port: 3405,
+          path,
+          headers: { host: `${slug}.localhost:3405` },
+        },
+        (res) => {
+          let body = "";
+          res.on("data", (c: Buffer) => (body += c.toString()));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
+        },
+      ).on("error", reject);
+    });
+
+  const dir = mkdtempSync(join(tmpdir(), "bzr-site-"));
+  mkdirSync(join(dir, "assets"));
+  mkdirSync(join(dir, ".git"));
+  writeFileSync(join(dir, "index.html"), "v1");
+  writeFileSync(join(dir, "assets", "app 1.js"), "js");
+  writeFileSync(join(dir, ".git", "HEAD"), "secret");
+  const first = await bzr(["apps", "deploy", id, dir]);
+  expect(first.err).toBe("");
+  const firstDeploy = JSON.parse(first.out) as { id: string; url: string };
+  expect(firstDeploy.url).toBe(app.siteUrl);
+  const generated = app.site.slug;
+  expect(await get(generated, "/")).toEqual({ status: 200, body: "v1" });
+  expect(await get(generated, "/assets/app%201.js")).toEqual({
+    status: 200,
+    body: "js",
+  });
+  // Not uploaded: spa (the default) serves the page
+  expect((await get(generated, "/.git/HEAD")).body).toBe("v1");
+
+  const slug = `cli-${Date.now()}`;
+  const updated = await bzr(["apps", "update", id, "--slug", slug]);
+  expect(updated.code).toBe(0);
+  expect((JSON.parse(updated.out) as { siteUrl: string }).siteUrl).toBe(
+    `http://${slug}.localhost:3405`,
+  );
+  expect((await get(generated, "/")).status).toBe(404);
+  expect(await get(slug, "/")).toEqual({ status: 200, body: "v1" });
+
+  // The app's URL and redirect URIs on its site moved with it
+  const movedTo = `http://${slug}.localhost:3405`;
+  expect(JSON.parse(updated.out)).toMatchObject({
+    url: movedTo,
+    redirectUris: [movedTo],
+  });
+
+  const noSpa = await bzr(["apps", "update", id, "--no-spa"]);
+  expect(noSpa.code).toBe(0);
+  // Only spa changed
+  expect(JSON.parse(noSpa.out)).toMatchObject({
+    name: app.name,
+    url: movedTo,
+    redirectUris: [movedTo],
+    site: { slug, spa: false },
+  });
+  writeFileSync(join(dir, "index.html"), "v2");
+  expect((await bzr(["apps", "deploy", id, dir])).code).toBe(0);
+  expect((await get(slug, "/")).body).toBe("v2");
+  expect((await get(slug, "/nope")).status).toBe(404);
+  const back = await bzr(["apps", "rollback", id, firstDeploy.id]);
+  expect(back.code).toBe(0);
+  expect((await get(slug, "/")).body).toBe("v1");
+
+  const unsure = await bzr(["apps", "unpublish", id]);
+  expect(unsure.code).toBe(2);
+  expect((await bzr(["apps", "unpublish", id, "--yes"])).code).toBe(0);
+  expect((await get(slug, "/")).status).toBe(404);
+  const after = JSON.parse((await bzr(["apps", "get", id])).out) as {
+    site: { slug: string; deploys?: unknown[] };
+  };
+  // The slug and settings stay, the deploys go
+  expect(after.site).toEqual({ slug, spa: false });
+  rmSync(dir, { recursive: true, force: true });
+  await bzr(["apps", "delete", id, "--yes"]);
+  await bzr(["logout"]);
 }, 30_000);
 
 test("consent answered by another server: the CLI swaps and calls there", async () => {
