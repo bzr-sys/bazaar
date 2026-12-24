@@ -113,7 +113,7 @@ export interface App {
 }
 
 export interface AppSite {
-  /** Claimed in `sites`: lowercase letters, digits and hyphens */
+  /** Claimed in `slugs`: lowercase letters, digits and hyphens */
   slug: string;
   /** Unknown paths serve `index.html` (single-page apps) */
   spa?: boolean;
@@ -133,8 +133,8 @@ export interface SiteDeploy {
   activatedAt?: string;
 }
 
-/** sites: one row per claimed site slug */
-export interface SiteRecord {
+/** slugs: one row per site slug, so a slug can't be taken twice */
+export interface SlugRecord {
   /** The slug */
   id: string;
   appId: string;

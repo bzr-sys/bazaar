@@ -29,11 +29,12 @@ const skipped = new Set(["node_modules", "dist", ".db"]);
 const words =
   /region|stripe|payout|billing|payment ?method|\bseats?\b|\b(creator|business|pro)\d+\b|invoices\b|\bplans?\b/i;
 
-/** S3's region, handles nobody may take, and this file */
+/** S3's region, handles and slugs nobody may take, and this file */
 function allowed(file: string, line: string): boolean {
   return (
     (file === "server/blob/s3.ts" && /region/i.test(line)) ||
     file === "server/utils/reserved-handles.ts" ||
+    (file === "server/utils/slug-base.ts" && line.trim() === '"billing",') ||
     line.includes("QUERY PLAN") ||
     file === "server/tests/no-cloud-words.test.ts" ||
     line.includes("S3_REGION")

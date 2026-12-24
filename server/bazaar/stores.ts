@@ -20,7 +20,7 @@ import type {
   TeamRecord,
   Organization,
   HandleRecord,
-  SiteRecord,
+  SlugRecord,
   EmailRecord,
   App,
   Contact,
@@ -545,7 +545,7 @@ export type StoreDefs = typeof defs;
 /** Plain tables */
 interface Plain {
   handles: Pick<FullStore<HandleRecord>, "getById" | "insert" | "delete">;
-  sites: Pick<FullStore<SiteRecord>, "getById" | "insert" | "delete">;
+  slugs: Pick<FullStore<SlugRecord>, "getById" | "insert" | "delete">;
   emails: Pick<FullStore<EmailRecord>, "getById" | "insert" | "delete">;
   apps: Pick<FullStore<App>, "getById" | "getAll" | "insert" | "update">;
   sentEmails: Pick<FullStore<SentEmailRecord>, "insert">;
@@ -580,7 +580,7 @@ export function createBazaarStores(
   const stores = {
     ...bind(all, ctx, route),
     handles: local.handles,
-    sites: local.sites,
+    slugs: local.slugs,
     emails: local.emails,
     apps: local.apps,
     sentEmails: local.sentEmails,

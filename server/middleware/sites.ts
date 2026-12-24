@@ -87,7 +87,7 @@ export async function serveSite(
     res.status(405).set("Allow", "GET, HEAD").end();
     return;
   }
-  const claim = await config.stores.sites.getById(slug);
+  const claim = await config.stores.slugs.getById(slug);
   if (!claim.success) {
     res.status(500).end();
     return;

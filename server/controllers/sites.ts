@@ -9,7 +9,7 @@ import type {
   AppSite,
   SiteDeploy,
   Organization,
-  SiteRecord,
+  SlugRecord,
   UserRecord,
 } from "../types/db-records.ts";
 import type { FullStore } from "../bazaar/store.ts";
@@ -24,7 +24,11 @@ import {
 } from "./handler-factory.ts";
 import { limits } from "../limits/hooks.ts";
 import { managedApp } from "./listings.ts";
-import { SLUG_SUFFIX_LENGTH, slugBase } from "../utils/slug-base.ts";
+import {
+  SLUG_SUFFIX_LENGTH,
+  slugBase,
+  speaksForUs,
+} from "../utils/slug-base.ts";
 
 /** As an app file upload */
 export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
@@ -47,14 +51,16 @@ export function randomSlugSuffix(): string {
  * is taken
  */
 export async function claimNewSlug(
-  sites: Pick<FullStore<SiteRecord>, "insert">,
+  slugs: Pick<FullStore<SlugRecord>, "insert">,
   appId: string,
   name: string,
   suffix: () => string = randomSlugSuffix,
 ): Promise<Result<string, DbError>> {
   for (let tries = 0; tries < 10; tries++) {
     const slug = `${slugBase(name)}-${suffix()}`;
-    const claimed = await sites.insert({ id: slug, appId });
+    // Next to a role, the suffix can complete our name: `help-b` + `-zr…`
+    if (speaksForUs(slug)) continue;
+    const claimed = await slugs.insert({ id: slug, appId });
     if (claimed.success) return ok(slug);
     if (claimed.error.type !== "DUPLICATE_ID") return err(claimed.error);
   }
@@ -67,13 +73,13 @@ export async function claimNewSlug(
  */
 export async function fillSlugs(stores: {
   apps: Pick<FullStore<App>, "getAll" | "update">;
-  sites: Pick<FullStore<SiteRecord>, "insert">;
+  slugs: Pick<FullStore<SlugRecord>, "insert">;
 }): Promise<Result<void, DbError>> {
   const apps = await stores.apps.getAll();
   if (!apps.success) return apps;
   for (const app of apps.value) {
     if (app.site != null || app.deletedAt != null) continue;
-    const slug = await claimNewSlug(stores.sites, app.id, app.name);
+    const slug = await claimNewSlug(stores.slugs, app.id, app.name);
     if (!slug.success) return slug;
     const updated = await stores.apps.update({
       ...app,
@@ -153,7 +159,7 @@ async function saveSite(
 }
 
 /**
- * The app's site with `change` applied, a new slug claimed in `sites`; the
+ * The app's site with `change` applied, a new slug claimed in `slugs`; the
  * app's site as it is without a change. null: answered (409 taken). After
  * saving the app, `settleSlug`.
  */
@@ -171,7 +177,7 @@ export async function changedSite(
     return null;
   }
   if (old !== slug) {
-    const claimed = await stores.sites.insert({ id: slug, appId: app.id });
+    const claimed = await stores.slugs.insert({ id: slug, appId: app.id });
     if (!claimed.success) {
       if (claimed.error.type === "DUPLICATE_ID") {
         res.status(409).send({ message: "This slug is taken" });
@@ -198,7 +204,7 @@ export async function settleSlug(
 ): Promise<void> {
   if (old === slug) return;
   const freed = saved ? old : slug;
-  if (freed != null) await stores.sites.delete(freed);
+  if (freed != null) await stores.slugs.delete(freed);
 }
 
 /** Delete every deploy's files of the app's site */

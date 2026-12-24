@@ -102,6 +102,11 @@ describe("AppCreateView", () => {
   it("creates an app with a name alone, showing its site address as it's typed", async () => {
     await create({});
     expect(siteAddress()).toBe("app-xxxxx.sites.test");
+    // Our name gives no address of its own, as on the server
+    await fill("app-name", "Bazaar Notes");
+    expect(siteAddress()).toBe("app-xxxxx.sites.test");
+    await fill("app-name", "Annual Family Reunion Planner");
+    expect(siteAddress()).toBe("annual-family-reunion-pl-xxxxx.sites.test");
     await fill("app-name", "Café Puzzles!");
     expect(siteAddress()).toBe("cafe-puzzles-xxxxx.sites.test");
     // Nothing to type for the URL or redirect URIs

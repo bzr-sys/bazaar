@@ -411,6 +411,7 @@ function copyAppIDToClipboard(): void {
                   class="input font-mono text-sm"
                   type="text"
                   v-model="newSlug"
+                  maxlength="30"
                   autocapitalize="off"
                   spellcheck="false"
                   @keydown.enter.prevent="saveSlug"

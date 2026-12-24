@@ -11,7 +11,7 @@ import type {
   TeamRecord,
   Organization,
   HandleRecord,
-  SiteRecord,
+  SlugRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -100,7 +100,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     ownerId: req("string"),
     ownerType: req("string"),
   }),
-  [n.sites]: columns<SiteRecord>({
+  [n.slugs]: columns<SlugRecord>({
     appId: req("string"),
   }),
   [n.emails]: columns<EmailRecord>({

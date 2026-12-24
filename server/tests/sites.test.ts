@@ -256,8 +256,25 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("refuses bad slugs, taken slugs and paths", async () => {
-      const bad = await setSite(appId, { slug: "Bad_Name" });
-      expect(bad.status).toBe(400);
+      const pattern =
+        "The slug must be 3 to 30 lowercase letters, digits and hyphens, not starting or ending with a hyphen, without --";
+      for (const slug of ["Bad_Name", "x".repeat(31), "ab", "-ab", "a--b"]) {
+        const bad = await setSite(appId, { slug });
+        expect(bad.status).toBe(400);
+        expect((bad.body as { message: string }).message).toBe(`${pattern}. `);
+      }
+      expect((await setSite(appId, { slug: "x".repeat(30) })).status).toBe(200);
+      // Our name: first, or next to a role, hyphens ignored
+      for (const slug of ["bazaar", "bzr-notes", "b-zr-app", "help-bazaar"]) {
+        const ours = await setSite(appId, { slug });
+        expect(ours.status).toBe(400);
+        expect((ours.body as { message: string }).message).toBe(
+          "This slug is reserved. ",
+        );
+      }
+      expect((await setSite(appId, { slug: "my-bazaar-stall" })).status).toBe(
+        200,
+      );
       const created = await api("post", "/apps", {
         name: "Other",
         url: "https://other.example.com",
@@ -459,7 +476,7 @@ for (const { factory, name } of getDbCases()) {
       expect(made.url).toBe(made.siteUrl);
       expect(made.redirectUris).toEqual([made.siteUrl]);
       const stores = ctx().serverConfig.stores;
-      expect(unwrap(await stores.sites.getById(made.site.slug))).toEqual({
+      expect(unwrap(await stores.slugs.getById(made.site.slug))).toEqual({
         id: made.site.slug,
         appId: made.id,
       });
@@ -514,21 +531,40 @@ for (const { factory, name } of getDbCases()) {
       );
     });
 
-    it("makes slugs: name cut to 50, app if nothing's left, a new suffix while taken", async () => {
+    it("makes slugs: name cut to 24, app if nothing's left or it's our name, a new suffix while taken", async () => {
       expect(slugBase("!!!")).toBe("app");
       expect(slugBase("  Hello,  World -- 2 ")).toBe("hello-world-2");
-      const long = slugBase(`${"a".repeat(49)} b`);
-      expect(long).toBe("a".repeat(49));
-      expect(slugBase("x".repeat(80))).toHaveLength(50);
+      const long = slugBase(`${"a".repeat(23)} b`);
+      expect(long).toBe("a".repeat(23));
+      expect(slugBase("x".repeat(80))).toHaveLength(24);
+      expect(slugBase("Bazaar Notes")).toBe("app");
+      expect(slugBase("BZR Admin")).toBe("app");
+      expect(slugBase("My Bazaar Stall")).toBe("my-bazaar-stall");
+      const made = await api("post", "/apps", {
+        name: "Annual Family Reunion Planner",
+      });
+      expect((made.body as { site: { slug: string } }).site.slug).toMatch(
+        new RegExp(`^annual-family-reunion-pl-${SUFFIX}$`),
+      );
+
+      // A suffix completing our name next to a role is skipped
+      const roles = ["zrbbb", "ccccc"];
+      const skipped = await claimNewSlug(
+        ctx().serverConfig.stores.slugs,
+        "app-3",
+        "Help B",
+        () => roles.shift()!,
+      );
+      expect(unwrap(skipped)).toBe("help-b-ccccc");
 
       const stores = ctx().serverConfig.stores;
-      unwrap(await stores.sites.insert({ id: "retry-bbbbb", appId: "x" }));
+      unwrap(await stores.slugs.insert({ id: "retry-bbbbb", appId: "x" }));
       const suffixes = ["bbbbb", "ccccc"];
-      const slug = await claimNewSlug(stores.sites, "app-2", "Retry", () =>
+      const slug = await claimNewSlug(stores.slugs, "app-2", "Retry", () =>
         suffixes.shift()!,
       );
       expect(unwrap(slug)).toBe("retry-ccccc");
-      expect(unwrap(await stores.sites.getById("retry-ccccc"))?.appId).toBe(
+      expect(unwrap(await stores.slugs.getById("retry-ccccc"))?.appId).toBe(
         "app-2",
       );
     });
@@ -554,7 +590,7 @@ for (const { factory, name } of getDbCases()) {
       const filled = unwrap(await local.apps.getById("old-app"))!;
       expect(filled.site?.slug).toMatch(new RegExp(`^old-app-${SUFFIX}$`));
       expect(filled.site?.spa).toBe(true);
-      expect(unwrap(await local.sites.getById(filled.site!.slug))?.appId).toBe(
+      expect(unwrap(await local.slugs.getById(filled.site!.slug))?.appId).toBe(
         "old-app",
       );
       expect(
@@ -588,7 +624,7 @@ for (const { factory, name } of getDbCases()) {
         "This account may not choose a slug",
       );
       expect(
-        unwrap(await ctx().serverConfig.stores.sites.getById("puzzles")),
+        unwrap(await ctx().serverConfig.stores.slugs.getById("puzzles")),
       ).toBeNull();
       // The slug it has, and spa, are not choosing one
       const kept = await setSite(appId, { slug: before, spa: false });
@@ -645,7 +681,7 @@ for (const { factory, name } of getDbCases()) {
         unwrap(await ctx().serverConfig.stores.apps.getById(appId)),
       ).toEqual(before);
       expect(
-        unwrap(await ctx().serverConfig.stores.sites.getById("puzzles")),
+        unwrap(await ctx().serverConfig.stores.slugs.getById("puzzles")),
       ).toEqual({ id: "puzzles", appId: otherApp });
     });
 

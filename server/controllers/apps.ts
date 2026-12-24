@@ -174,7 +174,7 @@ export const createApp = createRestHandler(
     const appId = uuidv7();
     const slug = sendResult(
       res,
-      await claimNewSlug(stores.sites, appId, value.name),
+      await claimNewSlug(stores.slugs, appId, value.name),
     );
     if (slug === null) return;
     const url = (value.url ?? siteUrl(config, req, slug))!;
@@ -190,7 +190,7 @@ export const createApp = createRestHandler(
     };
     const inserted = await stores.apps.insert({ id: appId, ...app });
     if (!inserted.success) {
-      await stores.sites.delete(slug);
+      await stores.slugs.delete(slug);
       sendResult(res, inserted);
       return;
     }

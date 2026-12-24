@@ -78,7 +78,7 @@ export const collectionNames = {
   teams: "teams",
   organizations: "organizations",
   handles: "handles",
-  sites: "sites", // Static site slugs, claimed like handles
+  slugs: "slugs", // Site slugs, claimed like handles
 
   emails: "emails",
 
