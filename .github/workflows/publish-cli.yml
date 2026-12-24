@@ -8,8 +8,9 @@ name: Publish CLI to NPM
 #
 # pnpm 10 prefers a static _authToken over OIDC. Pack with pnpm (so prepack runs)
 # and upload with npm publish. setup-node@v4 registry-url is omitted because it
-# exports a dummy NODE_AUTH_TOKEN. Do not pass --provenance: this repository is
-# private, and npm only accepts provenance from a public GitHub source.
+# exports a dummy NODE_AUTH_TOKEN. Runs on GitHub's own runner, not Blacksmith:
+# with trusted publishing from a public repo npm attaches provenance itself, and
+# refuses it from a self-hosted runner.
 
 on:
   push:
@@ -18,7 +19,7 @@ on:
 
 jobs:
   publish:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write

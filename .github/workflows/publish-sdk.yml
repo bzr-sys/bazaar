@@ -20,8 +20,9 @@ name: Publish SDK to NPM
 # (pack still rewrites workspace:*).
 # setup-node@v4 with registry-url exports a dummy NODE_AUTH_TOKEN. That is
 # omitted here; the publish step writes a token only when NPM_TOKEN is set.
-# Do not pass --provenance. This repository is private, and npm rejects
-# provenance attestations whose GitHub source is not public.
+# GitHub's own runner, not Blacksmith: with trusted publishing from a public
+# repo npm attaches provenance itself, and refuses it from a self-hosted runner
+# ("Unsupported GitHub Actions runner environment").
 #
 # Not published here (private: true): @bzr/bazaar-server, @bzr/bazaar-frontend,
 # @bzr/bazaar-mock, @bzr/brand, website, and the monorepo root.
@@ -36,7 +37,7 @@ on:
 
 jobs:
   publish:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
