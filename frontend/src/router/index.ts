@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from "vue-router";
 import { createRouter, createWebHistory } from "vue-router";
+import { loginElsewhere } from "./login-site";
 import LoginView from "../views/LoginView.vue";
 import OAuth2LoginView from "../views/OAuth2LoginView.vue";
 import LinkView from "../views/LinkView.vue";
@@ -150,6 +151,13 @@ router.beforeEach(async (to) => {
   // If route requires auth
   if (to.matched.some((record) => record.meta.requiresAuth !== false)) {
     if (!isLoggedIn()) {
+      // Logins live on another site: the page opens there (the CLI's consent
+      // page, at a region's host, then gets the login back)
+      const there = await loginElsewhere(to.fullPath);
+      if (there != null) {
+        window.location.replace(there);
+        return false;
+      }
       // Redirect if no token found and route requires auth
       return {
         name: "login",
