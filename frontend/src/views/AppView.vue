@@ -98,6 +98,56 @@ async function removeIcon() {
   }
 }
 
+// Its site address: the slug, then the sites domain
+const siteDomain = computed(() => {
+  const slug = app.value?.site?.slug;
+  const host = app.value?.siteUrl?.replace(/^[a-z]+:\/\//, "");
+  return slug != null && host?.startsWith(`${slug}.`) === true
+    ? host.slice(slug.length + 1)
+    : undefined;
+});
+// Why its owner may not choose its slug (`Limits.refusals.slug`); undefined: it may
+const slugRefusal = ref<string | undefined>(undefined);
+void (async () => {
+  try {
+    slugRefusal.value = (await http.get(`/apps/${appId}`)).data.slugRefusal;
+  } catch {
+    // The app's own load says what went wrong
+  }
+})();
+const editingSlug = ref(false);
+const newSlug = ref("");
+const savingSlug = ref(false);
+
+function editSlug(): void {
+  newSlug.value = app.value?.site?.slug ?? "";
+  editingSlug.value = true;
+}
+
+async function saveSlug(): Promise<void> {
+  if (!app.value) return;
+  if (newSlug.value === app.value.site?.slug) {
+    editingSlug.value = false;
+    return;
+  }
+  savingSlug.value = true;
+  try {
+    const saved = (
+      await http.put(`/apps/${app.value.id}`, { slug: newSlug.value.trim() })
+    ).data as App;
+    // A URL and redirect URIs on the old address moved along
+    app.value.site = saved.site;
+    app.value.siteUrl = saved.siteUrl;
+    app.value.url = saved.url;
+    app.value.redirectUris = saved.redirectUris;
+    editingSlug.value = false;
+    store.addAlert("Site address changed", AlertType.SUCCESS);
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+  savingSlug.value = false;
+}
+
 // Where the app can move, and why not where it can't
 const transferTargets = ref<AppTransferTarget[]>([]);
 async function fetchTransferTargets() {
@@ -278,6 +328,73 @@ function copyAppIDToClipboard(): void {
               />
               <p class="pt-1 text-xs opacity-60">
                 Shown to users when they sign in.
+              </p>
+            </div>
+
+            <div v-if="app.site && siteDomain">
+              <div class="label flex w-full items-center justify-between gap-4">
+                <label :for="editingSlug ? 'site-slug' : undefined"
+                  >Site Address</label
+                >
+                <template v-if="editingSlug">
+                  <div class="flex gap-1">
+                    <button
+                      class="btn btn-ghost btn-xs"
+                      type="button"
+                      @click="editingSlug = false"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      class="btn btn-primary btn-xs"
+                      type="button"
+                      :disabled="savingSlug"
+                      @click="saveSlug"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </template>
+                <button
+                  v-else
+                  class="btn btn-ghost btn-xs"
+                  type="button"
+                  :disabled="slugRefusal != null"
+                  :title="slugRefusal"
+                  @click="editSlug"
+                >
+                  Change
+                </button>
+              </div>
+              <template v-if="editingSlug">
+                <input
+                  id="site-slug"
+                  class="input font-mono text-sm"
+                  type="text"
+                  v-model="newSlug"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  @keydown.enter.prevent="saveSlug"
+                  @keydown.esc="editingSlug = false"
+                />
+                <p class="pt-1 font-mono text-xs break-all opacity-60">
+                  {{ newSlug.trim() || "…" }}.{{ siteDomain }}
+                </p>
+              </template>
+              <div
+                v-else
+                data-testid="site-address"
+                class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm break-all"
+              >
+                <span>{{ app.site.slug }}</span><span class="opacity-60"
+                  >.{{ siteDomain }}</span
+                >
+              </div>
+              <p
+                v-if="slugRefusal && !editingSlug"
+                class="pt-1 text-xs opacity-60"
+              >
+                {{ slugRefusal }}
               </p>
             </div>
 

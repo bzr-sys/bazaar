@@ -450,6 +450,57 @@ export function siteUrl(
   return host == null ? undefined : `${req.protocol}://${slug}.${host}`;
 }
 
+/** The host of a URL, or undefined when it doesn't parse */
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A URL on another site than `slug`'s, which only the app owning it may use:
+ * apps would get each other's logins, or an old address once it's freed. Its
+ * label for the refusal, else undefined
+ */
+export function foreignSiteUrl(
+  config: ServerConfig,
+  urls: { label: string; url: string }[],
+  slug: string | undefined,
+): string | undefined {
+  const domain = config.sitesDomain;
+  if (domain == null) return undefined;
+  return urls.find(({ url }) => {
+    const host = hostOf(url);
+    return (
+      host != null &&
+      host.endsWith(`.${domain}`) &&
+      (slug == null || host !== `${slug}.${domain}`)
+    );
+  })?.label;
+}
+
+export function foreignSiteMessage(
+  config: ServerConfig,
+  label: string,
+): string {
+  return `${label} may be on ${config.sitesDomain} only as the app's own site address, which follows its slug`;
+}
+
+/** A URL on `old`'s site moved to `slug`'s; others as they are */
+export function movedToSlug(
+  config: ServerConfig,
+  url: string,
+  old: string | undefined,
+  slug: string | undefined,
+): string {
+  const domain = config.sitesDomain;
+  if (domain == null || old == null || slug == null || old === slug) return url;
+  if (hostOf(url) !== `${old}.${domain}`) return url;
+  return url.replace(`//${old}.${domain}`, `//${slug}.${domain}`);
+}
+
 /**
  * Where new apps' sites go, for the dashboard's preview: `{domain}` (with this
  * request's port) or null when this server has no sites

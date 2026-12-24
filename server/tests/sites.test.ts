@@ -323,6 +323,62 @@ for (const { factory, name } of getDbCases()) {
       expect((await setSite(otherApp, { slug: "puzzles" })).status).toBe(200);
     });
 
+    it("moves the app's URL and redirect URIs on its site to a new slug; others stay", async () => {
+      const created = await api("post", "/apps", { name: "Mover" });
+      const made = created.body as { id: string; site: { slug: string } };
+      const own = `https://${made.site.slug}.${DOMAIN}`;
+      expect(
+        (
+          await api("put", `/apps/${made.id}`, {
+            url: own,
+            redirectUris: [own, `${own}/done`, "https://mover.example/"],
+          })
+        ).status,
+      ).toBe(200);
+      const moved = await setSite(made.id, { slug: "moved" });
+      expect(moved.status).toBe(200);
+      const at = `https://moved.${DOMAIN}`;
+      expect(moved.body).toMatchObject({
+        url: at,
+        redirectUris: [at, `${at}/done`, "https://mover.example/"],
+      });
+    });
+
+    it("refuses another site's address as URL or redirect URI, the app's own taken", async () => {
+      const message = (label: string) =>
+        `${label} may be on ${DOMAIN} only as the app's own site address, which follows its slug`;
+      const atCreate = await api("post", "/apps", {
+        name: "Squatter",
+        url: `https://puzzles.${DOMAIN}`,
+      });
+      expect(atCreate.status).toBe(400);
+      expect((atCreate.body as { message: string }).message).toBe(
+        message('"url"'),
+      );
+      const uriAtCreate = await api("post", "/apps", {
+        name: "Squatter",
+        url: "https://squat.example",
+        redirectUris: ["https://squat.example", `https://x.${DOMAIN}/cb`],
+      });
+      expect((uriAtCreate.body as { message: string }).message).toBe(
+        message('"redirectUris[1]"'),
+      );
+
+      await setSite(appId, { slug: "mine" });
+      const other = await api("put", `/apps/${appId}`, {
+        url: `https://yours.${DOMAIN}/`,
+      });
+      expect(other.status).toBe(400);
+      expect((other.body as { message: string }).message).toBe(
+        message('"url"'),
+      );
+      const ownSite = await api("put", `/apps/${appId}`, {
+        url: `https://mine.${DOMAIN}/`,
+        redirectUris: [`https://mine.${DOMAIN}/cb`],
+      });
+      expect(ownSite.status).toBe(200);
+    });
+
     it("lets only the app's managers change the site", async () => {
       const res = await setSite(appId, { slug: "puzzles" }, other);
       expect(res.status).toBe(400);
@@ -496,7 +552,18 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("refuses choosing a slug when the owner may not, but sets spa", async () => {
+      const getApp = async () =>
+        (
+          await request(app)
+            .get(`/api/v1/apps/${appId}`)
+            .set("Authorization", await auth(owner))
+        ).body as { slugRefusal?: string };
+      expect(await getApp()).not.toHaveProperty("slugRefusal");
       setLimits({ ...noLimits, mayChooseSlug: () => false });
+      // The dashboard shows why
+      expect((await getApp()).slugRefusal).toBe(
+        "This account may not choose a slug",
+      );
       const before = unwrap(
         await ctx().serverConfig.stores.apps.getById(appId),
       )!.site!.slug;

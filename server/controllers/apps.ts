@@ -18,6 +18,9 @@ import {
   claimNewSlug,
   deleteSiteFiles,
   changedSite,
+  foreignSiteMessage,
+  foreignSiteUrl,
+  movedToSlug,
   settleSlug,
   siteUrl,
   withSiteUrl,
@@ -146,6 +149,21 @@ export const createApp = createRestHandler(
       res.status(400).send({ message: feeError });
       return;
     }
+    const foreign = foreignSiteUrl(
+      config,
+      [
+        ...(value.url != null ? [{ label: '"url"', url: value.url }] : []),
+        ...(value.redirectUris ?? []).map((url: string, i: number) => ({
+          label: `"redirectUris[${i}]"`,
+          url,
+        })),
+      ],
+      undefined,
+    );
+    if (foreign != null) {
+      res.status(400).send({ message: foreignSiteMessage(config, foreign) });
+      return;
+    }
     if (value.url == null && config.sitesDomain == null) {
       res.status(400).send({ message: '"url" is required' });
       return;
@@ -207,7 +225,15 @@ export const getApp = createRestHandler(
       return;
     }
 
-    res.send(withSiteUrl(config, req, app));
+    // Why its managers may not choose its slug, for the dashboard
+    const owner = await getOwner(stores, app.ownerId, app.ownerType ?? "user");
+    const slugRefusal =
+      owner.success &&
+      owner.value != null &&
+      !limits().mayChooseSlug(owner.value)
+        ? { slugRefusal: limits().refusals.slug }
+        : {};
+    res.send({ ...withSiteUrl(config, req, app), ...slugRefusal });
   },
 );
 
@@ -256,14 +282,36 @@ export const updateApp = createRestHandler(
         return;
       }
     }
+    // A new slug takes the old site address along
+    const old = app.site?.slug;
+    const slug = value.slug ?? old;
+    const url = movedToSlug(config, value.url ?? app.url, old, slug);
+    const redirectUris = (value.redirectUris ?? app.redirectUris).map(
+      (u: string) => movedToSlug(config, u, old, slug),
+    );
+    const foreign = foreignSiteUrl(
+      config,
+      [
+        { label: '"url"', url },
+        ...redirectUris.map((u: string, i: number) => ({
+          label: `"redirectUris[${i}]"`,
+          url: u,
+        })),
+      ],
+      slug,
+    );
+    if (foreign != null) {
+      res.status(400).send({ message: foreignSiteMessage(config, foreign) });
+      return;
+    }
     // Last: it claims a new slug
     const site = await changedSite(stores, app, value, res);
     if (site === null) return;
     const updatedApp = {
       ...app,
       name: value.name ?? app.name,
-      url: value.url ?? app.url,
-      redirectUris: value.redirectUris ?? app.redirectUris,
+      url,
+      redirectUris,
       feePercent: value.feePercent ?? app.feePercent ?? 0,
       ...(site !== undefined && { site }),
     };

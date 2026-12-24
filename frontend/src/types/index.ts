@@ -57,6 +57,9 @@ export type App = {
   ownerId?: string;
   ownerType?: "user" | "org";
   listing?: AppListing;
+  /** Its static site; served at `siteUrl` */
+  site?: { slug: string; spa?: boolean };
+  siteUrl?: string;
 };
 
 /** How an app shows on its owner's public profile */
