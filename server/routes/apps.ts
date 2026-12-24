@@ -24,6 +24,7 @@ import {
   activateDeploy,
   createDeploy,
   deleteDeploys,
+  getSitesDomain,
   putDeployFile,
 } from "../controllers/sites.ts";
 
@@ -38,6 +39,8 @@ export const appRouter = (config: ServerConfig): express.Router => {
   const read = authenticate(config, { tool: "apps:read" });
   const write = authenticate(config, { tool: "apps:write" });
   router.get("/", read, listApps(config));
+  // Before /:appId
+  router.get("/sites-domain", authenticate(config), getSitesDomain(config));
   router.post("/", write, createApp(config));
   router.get("/:appId", read, getApp(config));
   router.put("/:appId", write, updateApp(config));

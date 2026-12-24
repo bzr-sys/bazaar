@@ -24,6 +24,7 @@ import {
 } from "./handler-factory.ts";
 import { limits } from "../limits/hooks.ts";
 import { managedApp } from "./listings.ts";
+import { SLUG_SUFFIX_LENGTH, slugBase } from "../utils/slug-base.ts";
 
 /** As an app file upload */
 export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
@@ -32,27 +33,13 @@ export const MAX_SITE_FILES = 2000;
 /** No vowels (no words), no look-alikes (0/o, 1/l/i) */
 const SLUG_SUFFIX_CHARS = "bcdfghjkmnpqrstvwxz23456789";
 
-/** 5 random characters that end a generated slug */
+/** The random characters that end a generated slug */
 export function randomSlugSuffix(): string {
   let suffix = "";
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < SLUG_SUFFIX_LENGTH; i++) {
     suffix += SLUG_SUFFIX_CHARS[randomInt(SLUG_SUFFIX_CHARS.length)];
   }
   return suffix;
-}
-
-/** An app name as the start of a slug: lowercase, at most 50 characters; `app` if nothing's left */
-export function slugBase(name: string): string {
-  const base = name
-    // é → e: the accent becomes a mark of its own, then goes
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+/, "")
-    .slice(0, 50)
-    .replace(/-+$/, "");
-  return base === "" ? "app" : base;
 }
 
 /**
@@ -446,16 +433,33 @@ export const activateDeploy = createRestHandler(
   },
 );
 
+/** The sites domain with this request's port: `{slug}.` before it is a site's host */
+function sitesHost(config: ServerConfig, req: Request): string | undefined {
+  if (config.sitesDomain == null) return undefined;
+  const port = /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "";
+  return `${config.sitesDomain}${port}`;
+}
+
 /** Where the site is served, on this request's scheme and port */
 export function siteUrl(
   config: ServerConfig,
   req: Request,
   slug: string,
 ): string | undefined {
-  if (config.sitesDomain == null) return undefined;
-  const port = /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "";
-  return `${req.protocol}://${slug}.${config.sitesDomain}${port}`;
+  const host = sitesHost(config, req);
+  return host == null ? undefined : `${req.protocol}://${slug}.${host}`;
 }
+
+/**
+ * Where new apps' sites go, for the dashboard's preview: `{domain}` (with this
+ * request's port) or null when this server has no sites
+ */
+export const getSitesDomain = createRestHandler(
+  {},
+  async ({ config, req, res }) => {
+    res.send({ domain: sitesHost(config, req) ?? null });
+  },
+);
 
 /** Content types by extension; others are `application/octet-stream` */
 const contentTypes: Record<string, string> = {

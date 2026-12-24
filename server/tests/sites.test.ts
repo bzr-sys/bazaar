@@ -15,7 +15,8 @@ import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext } from "./helpers/context.ts";
 import { seedUserWithTeam } from "./helpers/seed.ts";
 import { noLimits, setLimits } from "../limits/hooks.ts";
-import { claimNewSlug, fillSlugs, slugBase } from "../controllers/sites.ts";
+import { claimNewSlug, fillSlugs } from "../controllers/sites.ts";
+import { slugBase } from "../utils/slug-base.ts";
 import { checkSpace, measureOwner } from "../utils/space.ts";
 
 const DOMAIN = "sites.test";
@@ -422,6 +423,23 @@ for (const { factory, name } of getDbCases()) {
       expect(noUrl.status).toBe(400);
       expect((noUrl.body as { message: string }).message).toBe(
         '"url" is required',
+      );
+    });
+
+    it("tells the dashboard where new apps' sites go, or null without sites", async () => {
+      const get = async () =>
+        request(app)
+          .get("/api/v1/apps/sites-domain")
+          .set("Authorization", await auth(owner));
+      const got = await get();
+      expect(got.status).toBe(200);
+      expect((got.body as { domain: string }).domain).toMatch(
+        /^sites\.test(:\d+)?$/,
+      );
+      ctx().serverConfig.sitesDomain = undefined;
+      expect((await get()).body).toEqual({ domain: null });
+      expect((await request(app).get("/api/v1/apps/sites-domain")).status).toBe(
+        401,
       );
     });
 

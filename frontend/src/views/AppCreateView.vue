@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import type { Ref } from "vue";
-import { computed, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getHttpErrorMessage, http } from "@/http";
 import { useStateStore } from "@/stores/state";
 import BaseCard from "@/components/BaseCard.vue";
 import PageHeader from "@/components/PageHeader.vue";
 import TrashIconSVG from "@/components/TrashIconSVG.vue";
+import {
+  SLUG_SUFFIX_LENGTH,
+  slugBase,
+} from "@bzr/bazaar-server/utils/slug-base.js";
 
 const store = useStateStore();
 const router = useRouter();
@@ -20,10 +24,31 @@ const orgId = ref(
 const adminOrgs = computed(() =>
   store.orgs.filter((o) => (o.admins ?? []).includes(store.info.id)),
 );
+// Where new apps' sites go; null: this server has none, so a URL is needed
+const sitesDomain = ref<string | null | undefined>(undefined);
+onMounted(async () => {
+  try {
+    sitesDomain.value = (await http.get("/apps/sites-domain")).data.domain;
+  } catch {
+    sitesDomain.value = null;
+  }
+});
+// The server adds random characters; shown as x
+const slugPreview = computed(() => slugBase(appName.value));
+const suffixPreview = "x".repeat(SLUG_SUFFIX_LENGTH);
+
 const appUrl = ref("");
-const appUrlIsVisible = ref(false);
+const customUrl = ref(false);
+const usesSite = computed(() => sitesDomain.value != null && !customUrl.value);
 const redirectUrisAreVisible = ref(false);
 const redirectUris: Ref<string[]> = ref([""]);
+
+function useSiteAddress(): void {
+  customUrl.value = false;
+  appUrl.value = "";
+  redirectUrisAreVisible.value = false;
+  redirectUris.value = [""];
+}
 
 function showRedirectUris(): void {
   redirectUris.value[0] = appUrl.value;
@@ -39,8 +64,10 @@ function removeRedirectUriInput(index: number): void {
 async function submitCreateApp(): Promise<void> {
   try {
     // Unset url and redirect URIs: the server defaults them to the app's site
-    const url = appUrl.value.trim();
-    const uris = redirectUris.value.map((u) => u.trim()).filter((u) => u);
+    const url = usesSite.value ? "" : appUrl.value.trim();
+    const uris = redirectUrisAreVisible.value
+      ? redirectUris.value.map((u) => u.trim()).filter((u) => u)
+      : [];
     const payload = {
       name: appName.value,
       ...(url !== "" ? { url } : {}),
@@ -95,28 +122,37 @@ async function submitCreateApp(): Promise<void> {
           </p>
         </div>
 
-        <fieldset>
+        <fieldset v-if="sitesDomain !== undefined">
           <legend class="label flex w-full items-center justify-between gap-4">
             <div>App URL</div>
             <button
-              v-if="!appUrlIsVisible"
+              v-if="usesSite"
               class="btn btn-ghost btn-xs"
               type="button"
-              @click="appUrlIsVisible = true"
+              @click="customUrl = true"
             >
-              Add Custom URL
+              Use Your Own URL
+            </button>
+            <button
+              v-else-if="sitesDomain != null"
+              class="btn btn-ghost btn-xs"
+              type="button"
+              @click="useSiteAddress"
+            >
+              Use Site Address
             </button>
           </legend>
-          <template v-if="!appUrlIsVisible">
-            <div
-              class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm opacity-70"
-            >
-              The app's site address
-            </div>
-            <p class="pt-1 text-xs opacity-60">
-              Where <code>bzr apps deploy</code> puts its files.
-            </p>
-          </template>
+          <div
+            v-if="usesSite"
+            data-testid="site-address"
+            class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm break-all"
+          >
+            <span>{{ slugPreview }}</span><span
+              class="opacity-50"
+              :title="`${SLUG_SUFFIX_LENGTH} random characters, set at create`"
+              >-{{ suffixPreview }}</span
+            ><span class="opacity-70">.{{ sitesDomain }}</span>
+          </div>
           <template v-else>
             <label class="sr-only" for="app-url">App URL</label>
             <input
@@ -125,14 +161,12 @@ async function submitCreateApp(): Promise<void> {
               type="text"
               v-model="appUrl"
               placeholder="e.g. https://example.com/"
+              required
             />
-            <p class="pt-1 text-xs opacity-60">
-              Empty: the app's site address.
-            </p>
           </template>
         </fieldset>
 
-        <fieldset>
+        <fieldset v-if="sitesDomain !== undefined && !usesSite">
           <legend class="label flex w-full items-center justify-between gap-4">
             <div>Redirect URIs</div>
             <button
@@ -156,10 +190,10 @@ async function submitCreateApp(): Promise<void> {
             <div
               class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 font-mono text-sm opacity-70"
             >
-              {{ appUrl || "The app's site address" }}
+              {{ appUrl || "The app URL" }}
             </div>
             <p class="pt-1 text-xs opacity-60">
-              Defaults to the app URL. Users return here after signing in.
+              Users return here after signing in.
             </p>
           </template>
           <div v-if="redirectUrisAreVisible" class="flex flex-col gap-2">

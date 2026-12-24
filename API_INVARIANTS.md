@@ -869,6 +869,7 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 |---|---|---|---|
 | `GET` | `/apps/` | Login | List own apps and apps of orgs you administer, each with `siteUrl` |
 | `POST` | `/apps/` | Login | Create a new app; `orgId` creates it for that org (org admins only). It gets a slug (Site slugs below); `url` defaults to its site address (400 `"url" is required` without `SITES_DOMAIN`), `redirectUris` to `[url]`. 201 the app, with `siteUrl` |
+| `GET` | `/apps/sites-domain` | Login | Where new apps' sites go: `{domain}`, the sites domain with the request's port (a site's host is `{slug}.{domain}`), or `null` without one. The dashboard previews a new app's address with it and `slugBase` (`server/utils/slug-base.ts`) |
 | `GET` | `/apps/:appId` | Login | Get app details (full, with `siteUrl`, if owner; limited if other) |
 | `PUT` | `/apps/:appId` | Login | Update own app: `{name?, url?, redirectUris?, feePercent?, slug?, spa?}`, each omitted keeps its value (`feePercent` 0 to `MARKET_MAX_APP_FEE_PERCENT`, default 5). `slug` chooses its site's slug, `spa` sets single-page mode. A taken slug: 409, nothing changed |
 | `DELETE` | `/apps/:appId` | Login | Soft-delete own app |
