@@ -43,6 +43,8 @@ for (const { factory, name } of getDbCases()) {
     ) =>
       request(app)
         [method](`/api/v1${url}`)
+        // Fixed: supertest takes a new port per request, and sites count by port
+        .set("Host", "bazaar.test")
         .set("Authorization", await auth(userId))
         .send(body);
     /** The app update (`PUT /apps/:appId`) with a slug or `spa` alone */
@@ -327,11 +329,17 @@ for (const { factory, name } of getDbCases()) {
       const created = await api("post", "/apps", { name: "Mover" });
       const made = created.body as { id: string; site: { slug: string } };
       const own = `https://${made.site.slug}.${DOMAIN}`;
+      const elsewhere = `https://moved.${DOMAIN}:1`;
       expect(
         (
           await api("put", `/apps/${made.id}`, {
             url: own,
-            redirectUris: [own, `${own}/done`, "https://mover.example/"],
+            redirectUris: [
+              own,
+              `${own}/done`,
+              "https://mover.example/",
+              elsewhere,
+            ],
           })
         ).status,
       ).toBe(200);
@@ -340,7 +348,7 @@ for (const { factory, name } of getDbCases()) {
       const at = `https://moved.${DOMAIN}`;
       expect(moved.body).toMatchObject({
         url: at,
-        redirectUris: [at, `${at}/done`, "https://mover.example/"],
+        redirectUris: [at, `${at}/done`, "https://mover.example/", elsewhere],
       });
     });
 
@@ -363,6 +371,13 @@ for (const { factory, name } of getDbCases()) {
       expect((uriAtCreate.body as { message: string }).message).toBe(
         message('"redirectUris[1]"'),
       );
+      // Another port of the domain serves no site: a dev server's, say
+      const devPort = await api("post", "/apps", {
+        name: "Dev",
+        url: `https://dana.${DOMAIN}:1/`,
+        redirectUris: [`https://priya.${DOMAIN}:1/`],
+      });
+      expect(devPort.status).toBe(201);
 
       await setSite(appId, { slug: "mine" });
       const other = await api("put", `/apps/${appId}`, {

@@ -151,6 +151,7 @@ export const createApp = createRestHandler(
     }
     const foreign = foreignSiteUrl(
       config,
+      req,
       [
         ...(value.url != null ? [{ label: '"url"', url: value.url }] : []),
         ...(value.redirectUris ?? []).map((url: string, i: number) => ({
@@ -161,7 +162,9 @@ export const createApp = createRestHandler(
       undefined,
     );
     if (foreign != null) {
-      res.status(400).send({ message: foreignSiteMessage(config, foreign) });
+      res
+        .status(400)
+        .send({ message: foreignSiteMessage(config, req, foreign) });
       return;
     }
     if (value.url == null && config.sitesDomain == null) {
@@ -285,12 +288,13 @@ export const updateApp = createRestHandler(
     // A new slug takes the old site address along
     const old = app.site?.slug;
     const slug = value.slug ?? old;
-    const url = movedToSlug(config, value.url ?? app.url, old, slug);
+    const url = movedToSlug(config, req, value.url ?? app.url, old, slug);
     const redirectUris = (value.redirectUris ?? app.redirectUris).map(
-      (u: string) => movedToSlug(config, u, old, slug),
+      (u: string) => movedToSlug(config, req, u, old, slug),
     );
     const foreign = foreignSiteUrl(
       config,
+      req,
       [
         { label: '"url"', url },
         ...redirectUris.map((u: string, i: number) => ({
@@ -301,7 +305,9 @@ export const updateApp = createRestHandler(
       slug,
     );
     if (foreign != null) {
-      res.status(400).send({ message: foreignSiteMessage(config, foreign) });
+      res
+        .status(400)
+        .send({ message: foreignSiteMessage(config, req, foreign) });
       return;
     }
     // Last: it claims a new slug

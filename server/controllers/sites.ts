@@ -450,10 +450,10 @@ export function siteUrl(
   return host == null ? undefined : `${req.protocol}://${slug}.${host}`;
 }
 
-/** The host of a URL, or undefined when it doesn't parse */
+/** `url`'s host with its port when not the scheme's default, as `URL.host`; undefined when it doesn't parse */
 function hostOf(url: string): string | undefined {
   try {
-    return new URL(url).hostname;
+    return new URL(url).host;
   } catch {
     return undefined;
   }
@@ -461,44 +461,49 @@ function hostOf(url: string): string | undefined {
 
 /**
  * A URL on another site than `slug`'s, which only the app owning it may use:
- * apps would get each other's logins, or an old address once it's freed. Its
+ * apps would get each other's logins, or an old address once it's freed. Only
+ * where sites are served counts: the sites domain on this server's port (a
+ * dev server on `name.localhost:5199` is no site of the mock's on :3390). Its
  * label for the refusal, else undefined
  */
 export function foreignSiteUrl(
   config: ServerConfig,
+  req: Request,
   urls: { label: string; url: string }[],
   slug: string | undefined,
 ): string | undefined {
-  const domain = config.sitesDomain;
-  if (domain == null) return undefined;
+  const sites = sitesHost(config, req);
+  if (sites == null) return undefined;
   return urls.find(({ url }) => {
     const host = hostOf(url);
     return (
       host != null &&
-      host.endsWith(`.${domain}`) &&
-      (slug == null || host !== `${slug}.${domain}`)
+      host.endsWith(`.${sites}`) &&
+      (slug == null || host !== `${slug}.${sites}`)
     );
   })?.label;
 }
 
 export function foreignSiteMessage(
   config: ServerConfig,
+  req: Request,
   label: string,
 ): string {
-  return `${label} may be on ${config.sitesDomain} only as the app's own site address, which follows its slug`;
+  return `${label} may be on ${sitesHost(config, req)} only as the app's own site address, which follows its slug`;
 }
 
-/** A URL on `old`'s site moved to `slug`'s; others as they are */
+/** `url` on the old slug's site moved to the new slug's, else as it was */
 export function movedToSlug(
   config: ServerConfig,
+  req: Request,
   url: string,
   old: string | undefined,
   slug: string | undefined,
 ): string {
-  const domain = config.sitesDomain;
-  if (domain == null || old == null || slug == null || old === slug) return url;
-  if (hostOf(url) !== `${old}.${domain}`) return url;
-  return url.replace(`//${old}.${domain}`, `//${slug}.${domain}`);
+  const sites = sitesHost(config, req);
+  if (sites == null || old == null || slug == null || old === slug) return url;
+  if (hostOf(url) !== `${old}.${sites}`) return url;
+  return url.replace(`//${old}.${sites}`, `//${slug}.${sites}`);
 }
 
 /**

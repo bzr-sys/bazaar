@@ -328,13 +328,20 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   expect((await get(generated, "/")).status).toBe(404);
   expect(await get(slug, "/")).toEqual({ status: 200, body: "v1" });
 
+  // The app's URL and redirect URIs on its site moved with it
+  const movedTo = `http://${slug}.localhost:3405`;
+  expect(JSON.parse(updated.out)).toMatchObject({
+    url: movedTo,
+    redirectUris: [movedTo],
+  });
+
   const noSpa = await bzr(["apps", "update", id, "--no-spa"]);
   expect(noSpa.code).toBe(0);
   // Only spa changed
   expect(JSON.parse(noSpa.out)).toMatchObject({
     name: app.name,
-    url: app.url,
-    redirectUris: app.redirectUris,
+    url: movedTo,
+    redirectUris: [movedTo],
     site: { slug, spa: false },
   });
   writeFileSync(join(dir, "index.html"), "v2");
