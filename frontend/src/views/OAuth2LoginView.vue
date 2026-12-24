@@ -77,11 +77,6 @@ if (badParam("state")) {
   error.value = "Missing or malformed state query parameters.";
   loaded.value = true;
 }
-if (badParam("scope")) {
-  queryComplete = false;
-  error.value = "Missing or malformed scope query parameters.";
-  loaded.value = true;
-}
 if (badParam("code_challenge")) {
   queryComplete = false;
   error.value = "Missing or malformed code_challenge query parameters.";

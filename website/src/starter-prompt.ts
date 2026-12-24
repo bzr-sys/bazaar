@@ -60,7 +60,7 @@ export function starterPrompt(app: App): { base: string; mine: string } {
   const base = [
     ...(html
       ? [
-          "Build this in vanilla HTML, CSS and JavaScript, with no build step. Load Bazaar from https://unpkg.com/@bzr/bazaar@1.12.0 (it defines BazaarApp).",
+          "Build this in vanilla HTML, CSS and JavaScript, with no build step. Load Bazaar from https://unpkg.com/@bzr/bazaar@1.13.0 (it defines BazaarApp).",
           "Login needs a web address: tell me how to open the app on a local address, not as a double-clicked file.",
           "Use Bazaar for login, data, files and sharing.",
         ]
