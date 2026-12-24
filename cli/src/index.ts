@@ -24,14 +24,14 @@ export const usage = `bzr: Bazaar from the terminal
   bzr logout                                  end the CLI's access
   bzr whoami                                  who you are, and your orgs
   bzr apps list
-  bzr apps get <id>
+  bzr apps get <id>                           its settings, and its site's deploys
   bzr apps create --name <name> [--url <app url>] [--redirect-uri <uri>]... [--org <id>]
   bzr apps update <id> [--name <name>] [--url <app url>]
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
                   [--slug <slug>] [--spa | --no-spa]
   bzr apps delete <id> --yes
   bzr apps deploy <id> <dir>                   publish <dir> at the app's site address
-  bzr apps rollback <id> <deploy id>           serve an earlier deploy again
+  bzr apps rollback <id> <deploy id>           serve an earlier deploy again (IDs: get)
   bzr apps unpublish <id> --yes                delete every deploy; the slug stays
   bzr mcp [--server <url>] [--dev]            the Bazaar tools for an MCP client (stdio)
   bzr mock [options]                          start the mock server (bzr mock -h)

@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import HandleText from "../components/HandleText.vue";
 import type { ComputedRef } from "vue";
-import { AlertType, type App, type AppTransferTarget } from "@/types";
+import {
+  AlertType,
+  type App,
+  type AppTransferTarget,
+  type SiteDeploy,
+} from "@/types";
+import { bytesToString, formatDate } from "@/utils";
 import { getHttpErrorMessage, http } from "@/http";
 import { useStateStore } from "@/stores/state";
 import { computed, ref, watch } from "vue";
@@ -110,7 +116,12 @@ const siteDomain = computed(() => {
 const slugRefusal = ref<string | undefined>(undefined);
 void (async () => {
   try {
-    slugRefusal.value = (await http.get(`/apps/${appId}`)).data.slugRefusal;
+    const fresh = (await http.get(`/apps/${appId}`)).data as App & {
+      slugRefusal?: string;
+    };
+    slugRefusal.value = fresh.slugRefusal;
+    // Deploys made since the app list loaded (bzr apps deploy)
+    if (app.value != null) app.value.site = fresh.site;
   } catch {
     // The app's own load says what went wrong
   }
@@ -146,6 +157,34 @@ async function saveSlug(): Promise<void> {
     store.addAlert(getHttpErrorMessage(e));
   }
   savingSlug.value = false;
+}
+
+// Deploys that were served, newest first: each can be served again
+const deploys = computed(() =>
+  (app.value?.site?.deploys ?? [])
+    .filter((d) => d.activatedAt != null)
+    .reverse(),
+);
+const rollingBack = ref<string | undefined>(undefined);
+
+async function rollBack(deploy: SiteDeploy): Promise<void> {
+  const site = app.value?.site;
+  if (!app.value || !site) return;
+  rollingBack.value = deploy.id;
+  try {
+    const served = (
+      await http.post(`/apps/${app.value.id}/deploys/${deploy.id}/activate`)
+    ).data as SiteDeploy;
+    site.deployId = served.id;
+    site.deploys = site.deploys?.map((d) => (d.id === served.id ? served : d));
+    store.addAlert(
+      `Serving the deploy from ${formatDate(deploy.createdAt, true)}`,
+      AlertType.SUCCESS,
+    );
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+  rollingBack.value = undefined;
 }
 
 // Where the app can move, and why not where it can't
@@ -396,6 +435,51 @@ function copyAppIDToClipboard(): void {
               >
                 {{ slugRefusal }}
               </p>
+            </div>
+
+            <div v-if="app.site">
+              <h3 class="label">Deploys</h3>
+              <p v-if="deploys.length === 0" class="text-xs opacity-60">
+                Nothing deployed yet. Publish a folder with
+                <code class="font-mono break-all"
+                  >bzr apps deploy {{ app.id }} &lt;dir&gt;</code
+                >.
+              </p>
+              <ul
+                v-else
+                data-testid="deploys"
+                class="rounded-field divide-y divide-[var(--color-line)] border border-[var(--color-line)]"
+              >
+                <li
+                  v-for="d in deploys"
+                  :key="d.id"
+                  class="flex items-center justify-between gap-3 px-3 py-2"
+                >
+                  <div class="min-w-0">
+                    <div class="text-sm">
+                      {{ formatDate(d.createdAt, true) }}
+                    </div>
+                    <div class="text-xs opacity-60">
+                      {{ d.files }} {{ d.files === 1 ? "file" : "files" }} ·
+                      {{ bytesToString(d.bytes) }}
+                    </div>
+                  </div>
+                  <span
+                    v-if="d.id === app.site.deployId"
+                    class="badge badge-sm badge-success shrink-0"
+                    >Serving</span
+                  >
+                  <button
+                    v-else
+                    class="btn btn-ghost btn-xs shrink-0"
+                    type="button"
+                    :disabled="rollingBack != null"
+                    @click="rollBack(d)"
+                  >
+                    Roll back
+                  </button>
+                </li>
+              </ul>
             </div>
 
             <div>

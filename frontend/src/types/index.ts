@@ -58,7 +58,14 @@ export type App = {
   ownerType?: "user" | "org";
   listing?: AppListing;
   /** Its static site; served at `siteUrl` */
-  site?: { slug: string; spa?: boolean };
+  site?: {
+    slug: string;
+    spa?: boolean;
+    /** The deploy that is served */
+    deployId?: string;
+    /** Deploys whose files are kept, oldest first */
+    deploys?: SiteDeploy[];
+  };
   siteUrl?: string;
 };
 
@@ -147,3 +154,13 @@ export type Alert = {
   type: AlertType;
   message: string;
 };
+
+/** A deploy of an app's site (`bzr apps deploy`) */
+export interface SiteDeploy {
+  id: string;
+  createdAt: string;
+  files: number;
+  bytes: number;
+  /** When last served; none: never (its upload unfinished, say) */
+  activatedAt?: string;
+}
