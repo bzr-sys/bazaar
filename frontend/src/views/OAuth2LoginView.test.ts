@@ -69,7 +69,11 @@ describe("OAuth2LoginView", () => {
   });
 
   /** alreadyAuthorized: the page asks for the code by itself, with no click */
-  async function open(redirectURL: string, alreadyAuthorized: boolean) {
+  async function open(
+    redirectURL: string,
+    alreadyAuthorized: boolean,
+    query = QUERY,
+  ) {
     vi.spyOn(console, "error").mockImplementation(() => {});
     fakeLocation = { origin: "https://cloud.example.com", href: PAGE };
     Object.defineProperty(window, "location", {
@@ -88,7 +92,7 @@ describe("OAuth2LoginView", () => {
       history: createMemoryHistory(),
       routes: [{ path: "/oauth2", component: OAuth2LoginView }],
     });
-    await router.push(`/oauth2?${QUERY}`);
+    await router.push(`/oauth2?${query}`);
     await router.isReady();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -135,6 +139,15 @@ describe("OAuth2LoginView", () => {
     const back = "https://app.example.com/cb?code=c&state=s";
     await open(back, false);
     expect(fakeLocation.href).toBe(PAGE);
+    await clickAuthorize();
+    expect(fakeLocation.href).toBe(back);
+  });
+
+  // The SDK sends none since 1.13 (app logins have no scopes); older SDKs do
+  it("takes a login without scope", async () => {
+    const back = "https://app.example.com/cb?code=c&state=s";
+    await open(back, false, QUERY.replace("&scope=openid", ""));
+    expect(alerts()).toEqual([]);
     await clickAuthorize();
     expect(fakeLocation.href).toBe(back);
   });

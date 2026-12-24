@@ -88,7 +88,7 @@ Pushing a tag publishes to npm (`.github/workflows/publish-*.yml`). The workflow
 | `cli-vX.Y.Z`   | `@bzr/bazaar-cli`, with the mock, server and dashboard bundled             |
 
 ```bash
-git tag sdk-v1.12.0 && git push origin sdk-v1.12.0
+git tag sdk-v1.13.0 && git push origin sdk-v1.13.0
 ```
 
 ## Deployment
