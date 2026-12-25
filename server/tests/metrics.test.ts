@@ -45,6 +45,28 @@ for (const { factory, name } of getDbCases()) {
       expect(res.text).not.toContain("http_requests_total");
     });
 
+    // A deployment's route that matches and passes the request on; nothing
+    // after it answers, so the request falls out of every router
+    it("labels a request no route answered after one passed it on", async () => {
+      const { serverConfig } = ctx();
+      const passOn = server({
+        ...(serverConfig as unknown as ServerConfig),
+        extensions: {
+          api: (api) => api.post("/auth/pass-on", (_req, _res, next) => next()),
+        },
+      });
+      register.resetMetrics();
+      const res = await request(passOn).post("/api/v1/auth/pass-on");
+      expect(res.status).toBe(404);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const metrics = await request(metricsApp()).get("/metrics");
+      expect(metrics.text).toMatch(
+        /^http_requests_total\{method="POST",route="unmatched",status_code="404"\} 1$/m,
+      );
+      passOn.close();
+    });
+
     it("labels requests by route template, without IDs", async () => {
       register.resetMetrics();
       const app = request(httpServer);
