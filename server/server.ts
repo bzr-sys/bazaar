@@ -147,14 +147,19 @@ export const server = function (config: ServerConfig): http.Server {
   app.use((req, res, next) => {
     const start = process.hrtime.bigint();
     res.on("finish", () => {
-      const durationSec = Number(process.hrtime.bigint() - start) / 1e9;
-      const labels = {
-        method: req.method,
-        route: routeLabel(req),
-        status_code: String(res.statusCode),
-      };
-      httpRequestDuration.observe(labels, durationSec);
-      httpRequestsTotal.inc(labels);
+      // A throw here is uncaught: it would end the process
+      try {
+        const durationSec = Number(process.hrtime.bigint() - start) / 1e9;
+        const labels = {
+          method: req.method,
+          route: routeLabel(req),
+          status_code: String(res.statusCode),
+        };
+        httpRequestDuration.observe(labels, durationSec);
+        httpRequestsTotal.inc(labels);
+      } catch (e) {
+        httpLogger.error({ err: e }, "Request metrics failed");
+      }
     });
     next();
   });

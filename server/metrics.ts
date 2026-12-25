@@ -20,7 +20,11 @@ collectDefaultMetrics({ register });
  */
 export function routeLabel(req: Request): string {
   const route = (req.route as { path?: unknown } | undefined)?.path;
-  if (typeof route !== "string") return "unmatched";
+  // No baseUrl: the request fell out of every router (a route that matched
+  // passed it on with next()), so no route answered it
+  if (typeof route !== "string" || req.baseUrl === undefined) {
+    return "unmatched";
+  }
   // Params of a mount (`/:teamId/permissions`) are in baseUrl as values
   const base = req.baseUrl
     .split("/")
