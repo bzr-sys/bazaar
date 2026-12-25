@@ -20,6 +20,8 @@ const appName = ref("");
 const appUrl = ref<string | null>(null);
 const ownerId = ref("");
 const ownerName = ref("");
+/** Why the link can't be used (it doesn't exist, or was refused) */
+const problem = ref<string | null>(null);
 
 const activateLink = async () => {
   try {
@@ -27,8 +29,7 @@ const activateLink = async () => {
     const activateResp = await http.put(`/links/${route.params.linkId}`);
 
     if (activateResp.data.error != null) {
-      const errorMessage = activateResp.data.error.message;
-      store.addAlert(errorMessage);
+      problem.value = activateResp.data.error.message;
       loaded.value = true;
       return;
     }
@@ -64,6 +65,7 @@ void (async () => {
   if (!loggedIn.value && (await toDashboard())) return;
   if (loggedIn.value) {
     await activateLink();
+    if (problem.value != null) return;
   }
 
   // Not logged in or not authorized, request scopes
@@ -71,13 +73,13 @@ void (async () => {
   try {
     linkResp = await http.get(`/links/${route.params.linkId}`);
   } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
+    problem.value = getHttpErrorMessage(e);
     loaded.value = true;
     return;
   }
 
   if (linkResp.data.error != null) {
-    store.addAlert(linkResp.data.error.message);
+    problem.value = linkResp.data.error.message;
     loaded.value = true;
     return;
   }
@@ -100,6 +102,10 @@ async function doLogin(): Promise<void> {
   <div class="mx-auto max-w-sm pt-10 sm:pt-20">
     <BaseCard>
       <LoadingIndicator v-if="!loaded" />
+      <template v-else-if="problem != null">
+        <h1 class="text-xl font-semibold">This link doesn't work</h1>
+        <p class="text-sm opacity-80">{{ problem }}</p>
+      </template>
       <template v-else>
         <template v-if="loggedIn">
           <h1 class="text-xl font-semibold">Activated link</h1>
