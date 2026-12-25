@@ -33,7 +33,7 @@ describe("router: logged out", () => {
     replace.mockReset();
   });
 
-  // The CLI's consent page is at a region's host; the login is the dashboard's
+  // The CLI's consent page is at the server's host; the login is on another site
   it("opens the page on the login site when that is another one", async () => {
     loggedIn.mockReturnValue(false);
     loginSite.mockResolvedValue(DASHBOARD);
