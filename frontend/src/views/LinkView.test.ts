@@ -101,6 +101,17 @@ describe("LinkView", () => {
     expect(host.textContent).toContain("Dan created this link");
   });
 
+  it("says a link that doesn't exist doesn't work, without a login", async () => {
+    httpGet.mockResolvedValue({
+      data: { error: { message: "Link does not exist." } },
+    });
+    await open(DASHBOARD);
+    expect(host.textContent).toContain("This link doesn't work");
+    expect(host.textContent).toContain("Link does not exist.");
+    expect(host.textContent).not.toContain("created this link");
+    expect(host.textContent).not.toContain("Log In");
+  });
+
   describe("logged in", () => {
     const EVIL = "javascript:document.title='pwned'//";
 
@@ -115,6 +126,17 @@ describe("LinkView", () => {
         data: { data: { ownerName: "Dan", appName: "App", appUrl } },
       });
     }
+
+    it("says a refused link doesn't work, not that it's activated", async () => {
+      loggedIn("https://app.example.com/");
+      httpPut.mockResolvedValue({
+        data: { error: { message: "Link does not exist." } },
+      });
+      await open(DASHBOARD);
+      expect(host.textContent).toContain("This link doesn't work");
+      expect(host.textContent).toContain("Link does not exist.");
+      expect(host.textContent).not.toContain("Activated link");
+    });
 
     it("goes to the app's URL", async () => {
       loggedIn("https://app.example.com/");
