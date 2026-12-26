@@ -115,6 +115,7 @@ export function createBytesServed(
       return {
         message: limits().refusals.downloads(label),
         retryAfterSeconds: secondsToNextMonth(now),
+        limit: "downloads",
       };
     },
     pending,

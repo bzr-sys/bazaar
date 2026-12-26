@@ -345,6 +345,38 @@ export type SubscribeListener<T extends Doc> = {
   onChange?: (oldDoc: T, newDoc: T) => void;
   onDelete?: (doc: T) => void;
   onInitial?: (doc: T) => void;
+  /**
+   * The subscription couldn't be restored after a reconnect, e.g. its
+   * permission is gone. It's tried again on the next reconnect.
+   */
+  onError?: (error: unknown) => void;
+};
+
+// ── Errors ───────────────────────────────────────────────────────────
+
+/**
+ * Which limit refused a call: database storage, file storage, monthly API
+ * calls, monthly downloads, a short-term rate, open subscriptions, products
+ */
+export type LimitName =
+  | "storage"
+  | "files"
+  | "apiCalls"
+  | "downloads"
+  | "rate"
+  | "subscriptions"
+  | "products";
+
+/**
+ * A limit a call was refused for. `whose`: the user's own (they can act on it
+ * in their account), the app's (its owner can), or another owner's, a user or
+ * org whose data it is (they can).
+ */
+export type LimitDetails = {
+  name: LimitName;
+  whose: "yours" | "app" | "other";
+  /** When the limit lets the call through again */
+  retryAfterSeconds?: number;
 };
 
 // ── User / Contact / Team / Org ──────────────────────────────────────

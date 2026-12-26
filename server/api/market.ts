@@ -198,6 +198,10 @@ export const productsCreate = function (config: ServerConfig) {
             config.supportEmail != null
               ? `You reached your product limit. Contact ${config.supportEmail} to increase limit. Please state your desired limit and reason.`
               : "You reached your product limit.",
+          limit: {
+            name: "products",
+            whose: sellerId === socket.userId ? "yours" : "other",
+          },
         },
       });
       return;

@@ -9,6 +9,8 @@ import {
 export interface Refusal {
   message: string;
   retryAfterSeconds: number;
+  /** The calling user's limit that refused */
+  limit: "rate" | "apiCalls" | "downloads";
 }
 
 export interface Watchdog {
@@ -107,6 +109,7 @@ export function rateLimitWatchdog(mode: WatchdogMode): Watchdog {
           return {
             message: `You reached your request limit for ${apiName} (${over.limit.label}). Try again in ${retryAfterSeconds} seconds.`,
             retryAfterSeconds,
+            limit: "rate",
           };
         }
       }

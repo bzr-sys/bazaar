@@ -152,4 +152,17 @@ describe("Subscription", () => {
     await expect(sub.start()).rejects.toThrow("No read");
     expect(listeners.size).toBe(0);
   });
+
+  it("a failed restore goes to the listener's onError, else the console", async () => {
+    const { connection } = fakeConnection();
+    const onError = vi.fn();
+    const gone = new Error("No permission");
+    subscription(connection, async () => [], { ...listener(), onError } as never).failed(gone);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(gone);
+
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    subscription(connection, async () => [], listener()).failed(gone);
+    expect(error).toHaveBeenCalledWith("Could not restore a subscription:", gone);
+    error.mockRestore();
+  });
 });

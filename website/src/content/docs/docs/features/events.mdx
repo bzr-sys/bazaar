@@ -48,4 +48,35 @@ bzr.onApiConnectError(async (bzr, message) => {
 });
 ```
 
-The callback is not called when the network or the server is down. The connection keeps trying by itself and restores your [subscriptions](/docs/features/collections/#subscribe-to-collection-change-events) once it's back. Calls made meanwhile wait up to 10 seconds for the connection, then throw a [`BazaarError`](/docs/features/errors).
+The callback is not called when the network or the server is down. The connection keeps trying by itself and restores your [subscriptions](/docs/features/collections/#subscribe-to-collection-change-events) once it's back. Calls made meanwhile wait up to 10 seconds for the connection, then throw a [`BazaarError`](/docs/features/errors) of type `Offline`.
+
+## Handle a Connection Loss
+
+Execute a callback function when the connection to the API is lost, e.g. to show that the app is offline. `onApiConnect` runs once it's back:
+
+```js
+bzr.onApiDisconnect(async () => {
+  showOffline(true);
+});
+bzr.onApiConnect(async () => {
+  showOffline(false);
+});
+```
+
+`bzr.isConnected()` tells whether the connection is up right now.
+
+## Handle a Limit
+
+Execute a callback function for every call refused over a limit, e.g. a full storage or too many calls. The call still throws, so you can handle it there too. The error's `limit` says which limit and whose it is:
+
+```js
+bzr.onLimitReached(async (bzr, error) => {
+  if (error.limit?.whose === "yours") {
+    showMessage(error.message); // The user can act on it in their account
+  } else {
+    showMessage("Can't save this right now: its owner is out of room.");
+  }
+});
+```
+
+See [errors](/docs/features/errors#limits) for the details.

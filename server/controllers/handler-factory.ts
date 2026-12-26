@@ -95,7 +95,7 @@ export function refuse(res: Response, refusal: Refusal): void {
   res
     .status(429)
     .set("Retry-After", String(refusal.retryAfterSeconds))
-    .json(requestLimitError(refusal.message));
+    .json(requestLimitError(refusal));
 }
 
 /**

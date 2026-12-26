@@ -1,7 +1,13 @@
 import { io, Socket } from "socket.io-client";
 
 import type { BazaarMessage, Doc, SubscribeListener } from "../types/index.js";
-import { BazaarError, deepEqual, ErrorTypes } from "../utils/index.js";
+import {
+  answeredError,
+  BazaarError,
+  deepEqual,
+  ErrorTypes,
+  isLimitError,
+} from "../utils/index.js";
 import { tokenKeyName } from "../constants/index.js";
 
 /** How long a call waits for a connection */
@@ -27,6 +33,15 @@ export class Connection {
    * incomplete). Not called for network or server failures, which are retried.
    */
   onConnectError: (message: string) => Promise<void>;
+
+  /**
+   * Called when a connected socket is lost, other than by closing it. After a
+   * network failure it keeps trying by itself
+   */
+  onDisconnect?: () => Promise<void>;
+
+  /** Called for every call refused over a limit, before the call rejects */
+  onLimitReached?: (error: BazaarError) => void;
 
   /** Called when the last owner is released on a connection that may close */
   private onIdle?: () => void;
@@ -71,6 +86,12 @@ export class Connection {
       if (connectedBefore) await this.restoreSubscriptions();
       connectedBefore = true;
       await this.onConnect();
+    });
+
+    socket.on("disconnect", async (reason) => {
+      // Closed on purpose: no news
+      if (reason === "io client disconnect") return;
+      await this.onDisconnect?.();
     });
 
     socket.on("connect_error", async (error) => {
@@ -154,11 +175,12 @@ export class Connection {
       const timer = setTimeout(() => {
         socket.off("connect", onConnect);
         const reason = this.lastError == null ? "" : `: ${this.lastError}`;
+        // Still trying: the server can't be reached. Else it refused the user
+        const type = socket.active
+          ? ErrorTypes.Offline
+          : ErrorTypes.Unspecified;
         reject(
-          new BazaarError(
-            ErrorTypes.Unspecified,
-            `Timeout waiting for on connect${reason}`,
-          ),
+          new BazaarError(type, `Timeout waiting for on connect${reason}`),
         );
       }, connectTimeoutMs);
       socket.once("connect", onConnect);
@@ -188,22 +210,25 @@ export class Connection {
         (
           timeout: Error | null,
           response: {
-            error?: { type?: number; message: string };
+            error?: Parameters<typeof answeredError>[0] & { message: string };
             [key: string]: unknown;
           },
         ) => {
           if (timeout != null) {
+            // Lost the server meanwhile, or it didn't answer
+            const type = this.connected
+              ? ErrorTypes.Unspecified
+              : ErrorTypes.Offline;
             reject(
-              new BazaarError(
-                ErrorTypes.Unspecified,
-                `No answer from Bazaar (event: ${event})`,
-              ),
+              new BazaarError(type, `No answer from Bazaar (event: ${event})`),
             );
           } else if (response.error !== undefined) {
             reject(
-              new BazaarError(
-                response.error.type ?? ErrorTypes.Unspecified,
-                `${response.error.message} (event: ${event})`,
+              this.refused(
+                answeredError(
+                  response.error,
+                  `${response.error.message} (event: ${event})`,
+                ),
               ),
             );
           } else {
@@ -212,6 +237,12 @@ export class Connection {
         },
       );
     });
+  }
+
+  /** Tells `onLimitReached` about a refusal over a limit. @returns The error */
+  refused<E>(error: E): E {
+    if (isLimitError(error)) this.onLimitReached?.(error);
+    return error;
   }
 
   /** Marks a subscription to be restored when the socket reconnects. */
@@ -237,7 +268,7 @@ export class Connection {
         subscription.run().catch(async (e: unknown) => {
           if (await subscription.followOwner(e)) return;
           // E.g. the permission is gone. Tried again on the next reconnect.
-          console.error("Could not restore a subscription:", e);
+          subscription.failed(e);
         }),
       ),
     );
@@ -323,6 +354,15 @@ export class Subscription<T extends Doc> {
     const heldBack = this.heldBack ?? [];
     this.heldBack = null;
     heldBack.forEach(this.apply);
+  }
+
+  /** Couldn't be restored: tells the listener, or the console if it doesn't listen */
+  failed(error: unknown): void {
+    if (this.listener.onError) {
+      this.listener.onError(error);
+      return;
+    }
+    console.error("Could not restore a subscription:", error);
   }
 
   /** Goes on at another server, reporting what changed meanwhile. */

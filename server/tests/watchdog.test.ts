@@ -29,6 +29,7 @@ describe("rate limit watchdog", () => {
       expect(watchdog.inc(event, "u1", "a1")).toEqual({
         message: `You reached your request limit for ${event} (1200 per minute). Try again in 50 seconds.`,
         retryAfterSeconds: 50,
+        limit: "rate",
       });
     });
 

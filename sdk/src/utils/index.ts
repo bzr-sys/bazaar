@@ -1,5 +1,6 @@
 import {
   type Doc,
+  type LimitDetails,
   SendNotification,
   type SubscribeListener,
 } from "../types/index.js";
@@ -30,6 +31,9 @@ export enum ErrorTypes {
 
   // Account state
   ProfileIncomplete = 31,
+
+  // The SDK's own: Bazaar couldn't be reached
+  Offline = 41,
 }
 
 /**
@@ -37,6 +41,9 @@ export enum ErrorTypes {
  */
 export class BazaarError extends Error {
   type: number;
+
+  /** Refused over a limit (`NoSpace`, `RequestLimit`, `LimitReached`): which, and whose */
+  limit?: LimitDetails;
 
   constructor(type: number, ...params: ConstructorParameters<typeof Error>) {
     super(...params);
@@ -61,6 +68,31 @@ export function isNoAppUserError(e: unknown) {
 
 export function isNoPermissionError(e: unknown) {
   return e instanceof BazaarError && e.type === ErrorTypes.NoPermission;
+}
+
+/** Refused over a limit: storage full, too many calls, or a limit such as products. See `limit` */
+export function isLimitError(e: unknown): e is BazaarError {
+  return (
+    e instanceof BazaarError &&
+    (e.type === ErrorTypes.NoSpace ||
+      e.type === ErrorTypes.RequestLimit ||
+      e.type === ErrorTypes.LimitReached)
+  );
+}
+
+/** Bazaar couldn't be reached: no network, or the server is down */
+export function isOfflineError(e: unknown): e is BazaarError {
+  return e instanceof BazaarError && e.type === ErrorTypes.Offline;
+}
+
+/** The error a call was answered with */
+export function answeredError(
+  answer: { type?: number; message?: string; limit?: LimitDetails },
+  message: string,
+): BazaarError {
+  const error = new BazaarError(answer.type ?? ErrorTypes.Unspecified, message);
+  if (answer.limit != null) error.limit = answer.limit;
+  return error;
 }
 
 /**
@@ -159,6 +191,7 @@ export function arrayMirrorSubscribeListener<T extends Doc>(
         listener.onDelete(doc);
       }
     },
+    onError: listener?.onError,
   };
 }
 
@@ -200,6 +233,7 @@ export function objectMirrorSubscribeListener<T extends Doc>(
         listener.onDelete(doc);
       }
     },
+    onError: listener?.onError,
   };
 }
 

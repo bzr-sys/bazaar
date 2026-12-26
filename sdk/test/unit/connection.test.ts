@@ -112,11 +112,13 @@ describe("Connection", () => {
 
   it("one subscription failing to restore doesn't stop the others", async () => {
     const { connection, socket, onConnect } = setup();
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const run = vi.fn(async () => {});
+    const failed = vi.fn();
+    const noPermission = new Error("No permission");
     connection.add({
-      run: async () => { throw new Error("No permission"); },
+      run: async () => { throw noPermission; },
       followOwner: async () => false,
+      failed,
     } as never);
     connection.add({ run } as never);
 
@@ -124,8 +126,7 @@ describe("Connection", () => {
     socket.emit("connect");
     await vi.waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2));
     expect(run).toHaveBeenCalledOnce();
-    expect(error).toHaveBeenCalled();
-    error.mockRestore();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(noPermission);
   });
 
   it("a subscription whose owner moved goes on there, which is no error", async () => {
@@ -133,15 +134,18 @@ describe("Connection", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const followOwner = vi.fn(async () => true);
     const gone = new BazaarError(ErrorTypes.DatabaseDoesNotExist, "gone");
+    const failed = vi.fn();
     connection.add({
       run: async () => { throw gone; },
       followOwner,
+      failed,
     } as never);
 
     socket.emit("connect");
     socket.emit("connect");
     await vi.waitFor(() => expect(followOwner).toHaveBeenCalledExactlyOnceWith(gone));
     await vi.waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2));
+    expect(failed).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
   });
@@ -173,8 +177,61 @@ describe("Connection", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     const error = (await waiting) as BazaarError;
     expect(error).toBeInstanceOf(BazaarError);
+    expect(error.type).toBe(ErrorTypes.Offline);
     expect(error.message).toContain("xhr poll error");
     expect(socket.listenerCount("connect")).toBe(1);
+  });
+
+  it("waiting while the server refuses the user isn't offline", async () => {
+    const { connection, socket } = setup();
+    socket.active = false;
+    socket.emit("connect_error", connectError("UnauthorizedRequestError: Unauthorized request"));
+    const waiting = connection.ready().catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = (await waiting) as BazaarError;
+    expect(error.type).toBe(ErrorTypes.Unspecified);
+    expect(error.message).toContain("Unauthorized");
+  });
+
+  it("losing the server is reported, closing on purpose isn't", async () => {
+    const { connection, socket } = setup();
+    const onDisconnect = vi.fn(async () => {});
+    connection.onDisconnect = onDisconnect;
+
+    socket.emit("disconnect", "transport close");
+    await vi.waitFor(() => expect(onDisconnect).toHaveBeenCalledOnce());
+    socket.emit("disconnect", "io client disconnect");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onDisconnect).toHaveBeenCalledOnce();
+  });
+
+  it("a call whose answer was lost with the server is offline", async () => {
+    const { connection, socket } = setup();
+    socket.connected = true;
+    socket.ack = (cb) => {
+      socket.connected = false;
+      cb(new Error("operation has timed out"));
+    };
+    const error = (await connection.emit("v1:x", {}).catch((e: unknown) => e)) as BazaarError;
+    expect(error.type).toBe(ErrorTypes.Offline);
+  });
+
+  it("a refusal over a limit says which and whose, and is reported before it throws", async () => {
+    const { connection, socket } = setup();
+    socket.connected = true;
+    const limit = { name: "storage", whose: "app" };
+    socket.ack = (cb) => cb(null, { error: { type: ErrorTypes.NoSpace, message: "Full", limit } });
+    const onLimitReached = vi.fn();
+    connection.onLimitReached = onLimitReached;
+
+    const error = (await connection.emit("v1:x", {}).catch((e: unknown) => e)) as BazaarError;
+    expect(error.type).toBe(ErrorTypes.NoSpace);
+    expect(error.limit).toEqual(limit);
+    expect(onLimitReached).toHaveBeenCalledExactlyOnceWith(error);
+
+    socket.ack = (cb) => cb(null, { error: { type: ErrorTypes.NoPermission, message: "No" } });
+    await connection.emit("v1:x", {}).catch(() => {});
+    expect(onLimitReached).toHaveBeenCalledOnce();
   });
 
   it("releasing an owner's last context lets go of its DB on the server", () => {

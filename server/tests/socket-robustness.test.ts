@@ -208,6 +208,10 @@ for (const { factory, name } of getDbCases()) {
         );
         expect(refused).toHaveLength(20);
         expect(refused[0].error.type).toBe(ErrorTypes.RequestLimit);
+        expect(refused[0].error.limit).toEqual({
+          name: "subscriptions",
+          whose: "yours",
+        });
         expect(refused[0].error.message).toBe(
           `A connection can hold ${maxSubscriptionsPerSocket} subscriptions. Unsubscribe from some first.`,
         );
