@@ -39,7 +39,9 @@ bzr.onApiConnect(async () => {
 
 ## Handle a Connection Error Event
 
-Execute a callback function when the server refuses the user, e.g. because the token expired or is invalid, or the user hasn't finished signing up. It is safe to log out here:
+Without a callback, a user the server refuses is logged out, e.g. because the token expired or is invalid, unless they haven't finished signing up.
+
+Execute your own callback function instead, e.g. to say why before logging out:
 
 ```js
 bzr.onApiConnectError(async (bzr, message) => {
@@ -48,7 +50,7 @@ bzr.onApiConnectError(async (bzr, message) => {
 });
 ```
 
-The callback is not called when the network or the server is down. The connection keeps trying by itself and restores your [subscriptions](/docs/features/collections/#subscribe-to-collection-change-events) once it's back. Calls made meanwhile wait up to 10 seconds for the connection, then throw a [`BazaarError`](/docs/features/errors) of type `Offline`.
+The callback is not called when the network or the server is down. The connection keeps trying by itself and restores your [subscriptions](/docs/features/collections/#subscribe-to-collection-change-events) once it's back. Calls made meanwhile wait up to 10 seconds for the connection, then throw a [`BazaarError`](/docs/features/errors) of type `Offline`; without a network they throw at once. When the app comes back to the front or the device back online, the connection tries again right away.
 
 ## Handle a Connection Loss
 

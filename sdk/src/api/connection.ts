@@ -30,9 +30,10 @@ export class Connection {
 
   /**
    * Called when the server refuses this user (invalid or expired token, profile
-   * incomplete). Not called for network or server failures, which are retried.
+   * incomplete), with the refusal's error type if it has one. Not called for
+   * network or server failures, which are retried.
    */
-  onConnectError: (message: string) => Promise<void>;
+  onConnectError: (message: string, type?: number) => Promise<void>;
 
   /**
    * Called when a connected socket is lost, other than by closing it. After a
@@ -54,13 +55,15 @@ export class Connection {
   private socket?: Socket;
   private lastError?: string;
   private retryTimer?: ReturnType<typeof setTimeout>;
+  /** Tries again now, when the app is back in front or the device back online */
+  private wake?: () => void;
   private subscriptions = new Set<Subscription<never>>();
   private owners = new Map<string, number>();
 
   constructor(
     uri: () => string | null,
     onConnect: () => Promise<void>,
-    onConnectError: (message: string) => Promise<void>,
+    onConnectError: (message: string, type?: number) => Promise<void>,
     onIdle?: () => void,
   ) {
     this.uri = uri;
@@ -120,13 +123,29 @@ export class Connection {
       } else if (error.message.includes("TokenExpiredError")) {
         errorMessage = "Token expired";
       }
-      await this.onConnectError(errorMessage);
+      await this.onConnectError(errorMessage, data?.type);
     });
+
+    // A socket waits out its backoff before it tries again, up to seconds,
+    // while a phone that just woke up or got its network back can connect now
+    this.wake = () => {
+      if (document.visibilityState !== "visible") return;
+      if (socket.connected || !socket.active) return;
+      // connect() alone waits for the backoff: start over
+      socket.disconnect().connect();
+    };
+    window.addEventListener("online", this.wake);
+    document.addEventListener("visibilitychange", this.wake);
   }
 
   /** Closes the socket. Subscriptions on it are gone. */
   close(): void {
     clearTimeout(this.retryTimer);
+    if (this.wake !== undefined) {
+      window.removeEventListener("online", this.wake);
+      document.removeEventListener("visibilitychange", this.wake);
+      this.wake = undefined;
+    }
     this.socket?.close();
     this.socket = undefined;
     this.subscriptions.clear();
@@ -169,6 +188,10 @@ export class Connection {
       );
     }
     if (socket.connected) return socket.id!;
+    // No network at all: no use waiting for it
+    if (socket.active && navigator.onLine === false) {
+      throw new BazaarError(ErrorTypes.Offline, "No network connection");
+    }
 
     return new Promise((resolve, reject) => {
       const onConnect = () => {

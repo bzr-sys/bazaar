@@ -8,14 +8,18 @@ class FakeSocket extends EventEmitter {
   id = "s1";
   connect = vi.fn();
   close = vi.fn();
+  disconnect = vi.fn((): FakeSocket => this);
   ack: (cb: (err: Error | null, response?: unknown) => void) => void = (cb) =>
     cb(new Error("operation has timed out"));
   timeoutMs?: number;
   timeout(ms: number) {
     this.timeoutMs = ms;
     return {
-      emit: (_event: string, _payload: unknown, cb: (err: Error | null, r?: unknown) => void) =>
-        this.ack(cb),
+      emit: (
+        _event: string,
+        _payload: unknown,
+        cb: (err: Error | null, r?: unknown) => void,
+      ) => this.ack(cb),
     };
   }
 }
@@ -30,11 +34,16 @@ vi.mock("socket.io-client", () => ({
 }));
 
 const { Connection } = await import("../../src/api/connection");
+const { BazaarApp } = await import("../../src/index");
 
 function setup() {
   const onConnect = vi.fn(async () => {});
   const onConnectError = vi.fn(async () => {});
-  const connection = new Connection(() => "http://x", onConnect, onConnectError);
+  const connection = new Connection(
+    () => "http://x",
+    onConnect,
+    onConnectError,
+  );
   connection.connect();
   return { connection, onConnect, onConnectError, socket: sockets.at(-1)! };
 }
@@ -54,14 +63,22 @@ describe("Connection", () => {
 
   it("doesn't connect without a server", () => {
     const before = sockets.length;
-    new Connection(() => null, async () => {}, async () => {}).connect();
+    new Connection(
+      () => null,
+      async () => {},
+      async () => {},
+    ).connect();
     expect(sockets.length).toBe(before);
   });
 
   it("doesn't connect without a token", () => {
     localStorage.clear();
     const before = sockets.length;
-    new Connection(() => "http://x", async () => {}, async () => {}).connect();
+    new Connection(
+      () => "http://x",
+      async () => {},
+      async () => {},
+    ).connect();
     expect(sockets.length).toBe(before);
   });
 
@@ -75,21 +92,36 @@ describe("Connection", () => {
   it("the server refusing the user is reported", () => {
     const { socket, onConnectError } = setup();
     socket.active = false;
-    socket.emit("connect_error", connectError("UnauthorizedRequestError: Unauthorized request"));
-    expect(onConnectError).toHaveBeenCalledExactlyOnceWith("Unauthorized");
+    socket.emit(
+      "connect_error",
+      connectError("UnauthorizedRequestError: Unauthorized request"),
+    );
+    expect(onConnectError).toHaveBeenCalledExactlyOnceWith(
+      "Unauthorized",
+      undefined,
+    );
   });
 
   it("an incomplete profile is reported", () => {
     const { socket, onConnectError } = setup();
     socket.active = false;
-    socket.emit("connect_error", connectError("Finish your profile", { type: 31 }));
-    expect(onConnectError).toHaveBeenCalledExactlyOnceWith("Finish your profile");
+    socket.emit(
+      "connect_error",
+      connectError("Finish your profile", { type: 31 }),
+    );
+    expect(onConnectError).toHaveBeenCalledExactlyOnceWith(
+      "Finish your profile",
+      31,
+    );
   });
 
   it("a failure on the server's side isn't a refusal: it tries again", () => {
     const { socket, onConnectError } = setup();
     socket.active = false;
-    socket.emit("connect_error", connectError("DB down", { type: ErrorTypes.Unspecified }));
+    socket.emit(
+      "connect_error",
+      connectError("DB down", { type: ErrorTypes.Unspecified }),
+    );
     expect(onConnectError).not.toHaveBeenCalled();
     expect(socket.connect).not.toHaveBeenCalled();
     vi.advanceTimersByTime(5000);
@@ -116,7 +148,9 @@ describe("Connection", () => {
     const failed = vi.fn();
     const noPermission = new Error("No permission");
     connection.add({
-      run: async () => { throw noPermission; },
+      run: async () => {
+        throw noPermission;
+      },
       followOwner: async () => false,
       failed,
     } as never);
@@ -136,14 +170,18 @@ describe("Connection", () => {
     const gone = new BazaarError(ErrorTypes.DatabaseDoesNotExist, "gone");
     const failed = vi.fn();
     connection.add({
-      run: async () => { throw gone; },
+      run: async () => {
+        throw gone;
+      },
       followOwner,
       failed,
     } as never);
 
     socket.emit("connect");
     socket.emit("connect");
-    await vi.waitFor(() => expect(followOwner).toHaveBeenCalledExactlyOnceWith(gone));
+    await vi.waitFor(() =>
+      expect(followOwner).toHaveBeenCalledExactlyOnceWith(gone),
+    );
     await vi.waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2));
     expect(failed).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
@@ -153,7 +191,9 @@ describe("Connection", () => {
   it("a call no one answers fails instead of hanging", async () => {
     const { connection, socket } = setup();
     socket.connected = true;
-    const error = await connection.emit("v1:x", { secret: "s3cret" }).catch((e: unknown) => e);
+    const error = await connection
+      .emit("v1:x", { secret: "s3cret" })
+      .catch((e: unknown) => e);
     expect(socket.timeoutMs).toBeGreaterThan(0);
     expect(error).toBeInstanceOf(BazaarError);
     expect((error as BazaarError).type).toBe(ErrorTypes.Unspecified);
@@ -164,7 +204,9 @@ describe("Connection", () => {
     const { connection, socket } = setup();
     socket.connected = true;
     socket.ack = (cb) => cb(null, { error: { type: 2, message: "No" } });
-    const error = await connection.emit("v1:x", { secret: "s3cret" }).catch((e: unknown) => e);
+    const error = await connection
+      .emit("v1:x", { secret: "s3cret" })
+      .catch((e: unknown) => e);
     expect((error as BazaarError).type).toBe(2);
     expect((error as Error).message).toBe("No (event: v1:x)");
   });
@@ -185,12 +227,120 @@ describe("Connection", () => {
   it("waiting while the server refuses the user isn't offline", async () => {
     const { connection, socket } = setup();
     socket.active = false;
-    socket.emit("connect_error", connectError("UnauthorizedRequestError: Unauthorized request"));
+    socket.emit(
+      "connect_error",
+      connectError("UnauthorizedRequestError: Unauthorized request"),
+    );
     const waiting = connection.ready().catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(10_000);
     const error = (await waiting) as BazaarError;
     expect(error.type).toBe(ErrorTypes.Unspecified);
     expect(error.message).toContain("Unauthorized");
+  });
+
+  it("without a network a call doesn't wait for one", async () => {
+    const { connection } = setup();
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    // No timers advanced: it settles at once
+    const error = (await connection
+      .ready()
+      .catch((e: unknown) => e)) as BazaarError;
+    expect(error.type).toBe(ErrorTypes.Offline);
+    expect(error.message).toBe("No network connection");
+    vi.restoreAllMocks();
+  });
+
+  describe("waking up", () => {
+    let visibility: DocumentVisibilityState;
+    beforeEach(() => {
+      visibility = "visible";
+      vi.spyOn(document, "visibilityState", "get").mockImplementation(
+        () => visibility,
+      );
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("back in front, a socket waiting to try again starts over now", () => {
+      const { socket } = setup();
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(socket.disconnect).toHaveBeenCalledOnce();
+      expect(socket.connect).toHaveBeenCalledOnce();
+    });
+
+    it("back online too", () => {
+      const { socket } = setup();
+      window.dispatchEvent(new Event("online"));
+      expect(socket.connect).toHaveBeenCalledOnce();
+    });
+
+    it("leaves a connected socket, a refused one, and one in the background", () => {
+      const { socket } = setup();
+      socket.connected = true;
+      window.dispatchEvent(new Event("online"));
+      socket.connected = false;
+      socket.active = false;
+      window.dispatchEvent(new Event("online"));
+      socket.active = true;
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(socket.disconnect).not.toHaveBeenCalled();
+      expect(socket.connect).not.toHaveBeenCalled();
+    });
+
+    it("a closed connection stays closed", () => {
+      const { connection, socket } = setup();
+      connection.close();
+      window.dispatchEvent(new Event("online"));
+      expect(socket.connect).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an app the server refuses", () => {
+    const app = (options: { onApiConnectError?: () => Promise<void> } = {}) => {
+      localStorage.setItem("bazaar_api_uri", "http://x");
+      const bzr = new BazaarApp({
+        appId: "a",
+        loginRedirectUri: location.origin,
+        ...options,
+      });
+      const logOut = vi.spyOn(bzr, "logOut").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const socket = sockets.at(-1)!;
+      socket.active = false;
+      return { logOut, socket };
+    };
+    afterEach(() => vi.restoreAllMocks());
+
+    it("logs out when the token is no good", async () => {
+      const { logOut, socket } = app();
+      socket.emit(
+        "connect_error",
+        connectError("Invalid token: unknown or expired"),
+      );
+      await vi.waitFor(() => expect(logOut).toHaveBeenCalledOnce());
+    });
+
+    it("stays logged in with an incomplete profile", async () => {
+      const { logOut, socket } = app();
+      socket.emit(
+        "connect_error",
+        connectError("Finish your profile", { type: 31 }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      expect(console.error).toHaveBeenCalled();
+      expect(logOut).not.toHaveBeenCalled();
+    });
+
+    it("leaves it to the app's own callback", async () => {
+      const onApiConnectError = vi.fn(async () => {});
+      const { logOut, socket } = app({ onApiConnectError });
+      socket.emit(
+        "connect_error",
+        connectError("Invalid token: unknown or expired"),
+      );
+      await vi.waitFor(() => expect(onApiConnectError).toHaveBeenCalledOnce());
+      expect(logOut).not.toHaveBeenCalled();
+    });
   });
 
   it("losing the server is reported, closing on purpose isn't", async () => {
@@ -212,7 +362,9 @@ describe("Connection", () => {
       socket.connected = false;
       cb(new Error("operation has timed out"));
     };
-    const error = (await connection.emit("v1:x", {}).catch((e: unknown) => e)) as BazaarError;
+    const error = (await connection
+      .emit("v1:x", {})
+      .catch((e: unknown) => e)) as BazaarError;
     expect(error.type).toBe(ErrorTypes.Offline);
   });
 
@@ -220,16 +372,20 @@ describe("Connection", () => {
     const { connection, socket } = setup();
     socket.connected = true;
     const limit = { name: "storage", whose: "app" };
-    socket.ack = (cb) => cb(null, { error: { type: ErrorTypes.NoSpace, message: "Full", limit } });
+    socket.ack = (cb) =>
+      cb(null, { error: { type: ErrorTypes.NoSpace, message: "Full", limit } });
     const onLimitReached = vi.fn();
     connection.onLimitReached = onLimitReached;
 
-    const error = (await connection.emit("v1:x", {}).catch((e: unknown) => e)) as BazaarError;
+    const error = (await connection
+      .emit("v1:x", {})
+      .catch((e: unknown) => e)) as BazaarError;
     expect(error.type).toBe(ErrorTypes.NoSpace);
     expect(error.limit).toEqual(limit);
     expect(onLimitReached).toHaveBeenCalledExactlyOnceWith(error, "v1:x");
 
-    socket.ack = (cb) => cb(null, { error: { type: ErrorTypes.NoPermission, message: "No" } });
+    socket.ack = (cb) =>
+      cb(null, { error: { type: ErrorTypes.NoPermission, message: "No" } });
     await connection.emit("v1:x", {}).catch(() => {});
     expect(onLimitReached).toHaveBeenCalledOnce();
   });
@@ -245,12 +401,19 @@ describe("Connection", () => {
     connection.releaseOwner("o1");
     expect(emit).not.toHaveBeenCalled();
     connection.releaseOwner("o1");
-    expect(emit).toHaveBeenCalledExactlyOnceWith("v1:releaseContext", { ownerId: "o1" });
+    expect(emit).toHaveBeenCalledExactlyOnceWith("v1:releaseContext", {
+      ownerId: "o1",
+    });
   });
 
   it("a connection to another server closes with its last owner", () => {
     const onIdle = vi.fn();
-    const connection = new Connection(() => "http://other", async () => {}, async () => {}, onIdle);
+    const connection = new Connection(
+      () => "http://other",
+      async () => {},
+      async () => {},
+      onIdle,
+    );
     connection.connect();
     const socket = sockets.at(-1)!;
 
@@ -264,8 +427,6 @@ describe("Connection", () => {
   });
 });
 
-const { BazaarApp } = await import("../../src/index");
-
 describe("an app's onLimitReached", () => {
   beforeEach(() => {
     localStorage.setItem("bazaar_token", "t");
@@ -275,13 +436,26 @@ describe("an app's onLimitReached", () => {
 
   function app() {
     const onLimitReached = vi.fn(async () => {});
-    const bzr = new BazaarApp({ appId: "a", loginRedirectUri: "http://x", onLimitReached });
+    const bzr = new BazaarApp({
+      appId: "a",
+      loginRedirectUri: "http://x",
+      onLimitReached,
+    });
     const socket = sockets.at(-1)!;
     socket.connected = true;
-    const connection = (bzr as unknown as { connection: InstanceType<typeof Connection> }).connection;
+    const connection = (
+      bzr as unknown as { connection: InstanceType<typeof Connection> }
+    ).connection;
     const full = (cb: (err: Error | null, response?: unknown) => void) =>
-      cb(null, { error: { type: ErrorTypes.NoSpace, message: "Full", limit: { name: "storage", whose: "yours" } } });
-    const fine = (cb: (err: Error | null, response?: unknown) => void) => cb(null, { ok: true });
+      cb(null, {
+        error: {
+          type: ErrorTypes.NoSpace,
+          message: "Full",
+          limit: { name: "storage", whose: "yours" },
+        },
+      });
+    const fine = (cb: (err: Error | null, response?: unknown) => void) =>
+      cb(null, { ok: true });
     return { onLimitReached, socket, connection, full, fine };
   }
 
