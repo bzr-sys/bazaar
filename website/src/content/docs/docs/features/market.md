@@ -14,7 +14,12 @@ To sell, the seller needs a plan that allows selling (Creator for users, Busines
 
 ```js
 bzr.market.openPopup();
+bzr.market.openPopup({}, () => {
+  // popup closed: check again
+});
 ```
+
+`openPopup(onClose)` still works but is deprecated.
 
 Check whether the logged-in user can sell (plan and payout account both set up), and if not, open the setup:
 

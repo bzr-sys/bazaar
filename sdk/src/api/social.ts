@@ -16,20 +16,29 @@ export class SocialAPI {
   /**
    * Opens social management in a popup (`window.open`).
    * Iframe and dialog modals are disabled.
+   * @param options - `onSelect` gets the ID of the user the user picks.
+   * @param onClose - Called when the popup closes.
    */
   openPopup(
-    withId: ((userId: string) => void) | null = null,
+    options?: { onSelect?: (userId: string) => void },
+    onClose?: (() => void) | null,
+  ): void;
+  /** @deprecated Use `openPopup({ onSelect }, onClose)`. */
+  openPopup(
+    withId: ((userId: string) => void) | null,
+    onClose?: (() => void) | null,
+  ): void;
+  openPopup(
+    options:
+      | { onSelect?: (userId: string) => void }
+      | ((userId: string) => void)
+      | null = {},
     onClose: (() => void) | null = null,
   ) {
-    if (withId && typeof withId === "function") {
-      this.api.openPopup(
-        "/m/social?hasOnMessage",
-        withId,
-        onClose ?? undefined,
-      );
-      return;
-    }
-    this.api.openPopup("/m/social", undefined, onClose ?? undefined);
+    const { onSelect } =
+      typeof options === "function" ? { onSelect: options } : (options ?? {});
+    const path = onSelect ? "/m/social?hasOnMessage" : "/m/social";
+    this.api.openPopup(path, onSelect, onClose ?? undefined);
   }
 
   /**

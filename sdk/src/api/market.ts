@@ -22,9 +22,21 @@ export class MarketAPI {
   /**
    * Opens the seller setup in a popup (`window.open`).
    * Iframe and dialog modals are disabled.
+   * @param options - None yet.
+   * @param onClose - Called when the popup closes.
    */
-  openPopup(onClose: (() => void) | null = null) {
-    this.api.openPopup("/m/market", undefined, onClose ?? undefined);
+  openPopup(
+    options?: Record<string, never>,
+    onClose?: (() => void) | null,
+  ): void;
+  /** @deprecated Use `openPopup({}, onClose)`. */
+  openPopup(onClose: (() => void) | null): void;
+  openPopup(
+    options: Record<string, never> | (() => void) | null = {},
+    onClose: (() => void) | null = null,
+  ) {
+    const close = typeof options === "function" ? options : onClose;
+    this.api.openPopup("/m/market", undefined, close ?? undefined);
   }
 
   /**

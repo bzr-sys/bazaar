@@ -62,12 +62,15 @@ type Team = {
 
 ## Manage Orgs
 
-Open org management in a popup. Both callbacks are optional:
+Open org management in a popup. Options and the close callback are optional:
 
 ```js
 bzr.orgs.openPopup(
-  (teamId) => {
-    // The user picked a team
+  {
+    orgId, // open this org's members instead of the list
+    onSelect: (teamId) => {
+      // The user picked a team
+    },
   },
   () => {
     // The popup closed: load orgs again, they may have changed
@@ -75,10 +78,6 @@ bzr.orgs.openPopup(
 );
 ```
 
-To open one org's members directly, pass its ID:
-
-```js
-bzr.orgs.openPopup(null, null, { orgId });
-```
+The positional form `openPopup(onSelect, onClose)` still works but is deprecated.
 
 Call it from a click: browsers block popups opened otherwise.

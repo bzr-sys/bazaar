@@ -15,20 +15,33 @@ export class OrganizationsAPI {
   /**
    * Opens org management in a popup (`window.open`).
    * Iframe and dialog modals are disabled.
-   * @param options - `orgId` opens that org directly, instead of the list.
+   * @param options - `orgId` opens that org instead of the list; `onSelect`
+   * gets the ID of the team the user picks.
+   * @param onClose - Called when the popup closes.
    */
   openPopup(
-    withId: ((teamId: string) => void) | null = null,
+    options?: { orgId?: string; onSelect?: (teamId: string) => void },
+    onClose?: (() => void) | null,
+  ): void;
+  /** @deprecated Use `openPopup({ onSelect }, onClose)`. */
+  openPopup(
+    withId: ((teamId: string) => void) | null,
+    onClose?: (() => void) | null,
+  ): void;
+  openPopup(
+    options:
+      | { orgId?: string; onSelect?: (teamId: string) => void }
+      | ((teamId: string) => void)
+      | null = {},
     onClose: (() => void) | null = null,
-    options: { orgId?: string } = {},
   ) {
-    const onMessage = typeof withId === "function" ? withId : undefined;
+    const { orgId, onSelect } =
+      typeof options === "function" ? { onSelect: options } : (options ?? {});
     const query = [];
-    if (onMessage) query.push("hasOnMessage");
-    if (options.orgId !== undefined)
-      query.push(`orgId=${encodeURIComponent(options.orgId)}`);
+    if (onSelect) query.push("hasOnMessage");
+    if (orgId !== undefined) query.push(`orgId=${encodeURIComponent(orgId)}`);
     const path = query.length ? `/m/org?${query.join("&")}` : "/m/org";
-    this.api.openPopup(path, onMessage, onClose ?? undefined);
+    this.api.openPopup(path, onSelect, onClose ?? undefined);
   }
 
   /**
