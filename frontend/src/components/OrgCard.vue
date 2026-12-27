@@ -110,29 +110,39 @@ const ownerCandidates = computed(() => {
 const newOwnerId = ref("");
 const confirmingOwnerRemoval = ref<string | null>(null);
 
+// Keys of the actions whose request runs: their buttons stay disabled
+const busy = ref(new Set<string>());
+
+async function run(key: string, request: () => Promise<unknown>) {
+  if (busy.value.has(key)) return;
+  busy.value.add(key);
+  try {
+    await request();
+    await fetchOrg();
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  } finally {
+    busy.value.delete(key);
+  }
+}
+
 async function addOwner() {
   if (!newOwnerId.value) return;
-  try {
+  await run("addOwner", async () => {
     await http.put(`/organizations/${orgId}/addAdmin`, {
       userId: newOwnerId.value,
     });
     newOwnerId.value = "";
-    await fetchOrg();
     await store.fetchOrgs();
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+  });
 }
 
 async function removeOwner(userId: string) {
-  confirmingOwnerRemoval.value = null;
-  try {
+  await run(`owner:${userId}`, async () => {
     await http.put(`/organizations/${orgId}/removeAdmin`, { userId });
-    await fetchOrg();
     await store.fetchOrgs();
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+  });
+  confirmingOwnerRemoval.value = null;
 }
 
 // GET /apps lists apps of orgs you own
@@ -160,111 +170,65 @@ watch(
   { immediate: true },
 );
 
-async function demoteAdmin(teamId: string, userId: string) {
-  try {
-    await http.put(`/teams/${teamId}/demoteAdmin`, { userId: userId });
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function demoteAdmin(teamId: string, userId: string) {
+  return run(`admin:${userId}`, () =>
+    http.put(`/teams/${teamId}/demoteAdmin`, { userId }),
+  );
 }
 
-async function requestMembership(teamId: string) {
-  try {
-    await http.put(`/teams/${teamId}/requestMembership`);
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-    // maybe just show text, hide button
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function requestMembership(teamId: string) {
+  return run("requestMembership", () =>
+    http.put(`/teams/${teamId}/requestMembership`),
+  );
 }
 
 async function inviteMember(teamId: string) {
   if (inviteMemberQuery.value === "") {
     return;
   }
-  try {
+  await run("inviteMember", async () => {
     await http.put(`/teams/${teamId}/inviteMember`, {
       query: inviteMemberQuery.value,
     });
-    // await store.fetchTeams();
-    await fetchOrg();
     showInviteMember.value = false;
     inviteMemberQuery.value = "";
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+  });
 }
 
-async function promoteAdmin(teamId: string, userId: string) {
-  try {
-    await http.put(`/teams/${teamId}/promoteAdmin`, { userId: userId });
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function promoteAdmin(teamId: string, userId: string) {
+  return run(`member:${userId}`, () =>
+    http.put(`/teams/${teamId}/promoteAdmin`, { userId }),
+  );
 }
 
-async function removeMember(teamId: string, userId: string) {
-  try {
-    await http.put(`/teams/${teamId}/removeMember`, { userId: userId });
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function removeMember(teamId: string, userId: string) {
+  return run(`member:${userId}`, () =>
+    http.put(`/teams/${teamId}/removeMember`, { userId }),
+  );
 }
 
-async function leaveMembership(teamId: string) {
-  try {
-    await http.put(`/teams/${teamId}/leaveMembership`);
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function leaveMembership(teamId: string) {
+  return run(`member:${info.value.id}`, () =>
+    http.put(`/teams/${teamId}/leaveMembership`),
+  );
 }
 
-async function acceptInvite(teamId: string) {
-  try {
-    await http.put(`/teams/${teamId}/acceptInvite`);
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function acceptInvite(teamId: string) {
+  return run(`invite:${info.value.id}`, () =>
+    http.put(`/teams/${teamId}/acceptInvite`),
+  );
 }
 
-async function rescindInvite(teamId: string, userId: string) {
-  try {
-    await http.put(`/teams/${teamId}/rescindInvite`, { userId: userId });
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function rescindInvite(teamId: string, userId: string) {
+  return run(`invite:${userId}`, () =>
+    http.put(`/teams/${teamId}/rescindInvite`, { userId }),
+  );
 }
 
-async function acceptRequest(teamId: string, userId: string) {
-  try {
-    await http.put(`/teams/${teamId}/acceptRequest`, { userId: userId });
-    // await store.fetchTeams();
-    await fetchOrg();
-    // TODO update selected team
-  } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
-  }
+function acceptRequest(teamId: string, userId: string) {
+  return run(`request:${userId}`, () =>
+    http.put(`/teams/${teamId}/acceptRequest`, { userId }),
+  );
 }
 </script>
 
@@ -358,7 +322,11 @@ async function acceptRequest(teamId: string, userId: string) {
               >
                 Keep
               </button>
-              <button class="btn btn-xs btn-error" @click="removeOwner(admin)">
+              <button
+                class="btn btn-xs btn-error"
+                :disabled="busy.has(`owner:${admin}`)"
+                @click="removeOwner(admin)"
+              >
                 {{ admin === info.id ? "Stop being owner" : "Remove owner" }}
               </button>
             </template>
@@ -390,7 +358,9 @@ async function acceptRequest(teamId: string, userId: string) {
             {{ getUserHandle(id) ? `(@${getUserHandle(id)})` : "" }}
           </option>
         </select>
-        <button class="btn btn-sm">Make owner</button>
+        <button class="btn btn-sm" :disabled="busy.has('addOwner')">
+          Make owner
+        </button>
       </form>
       <p v-if="isOrgAdmin && !isModal" class="pt-1 text-xs opacity-50">
         Owners manage the org's apps and email domains, and export its data.
@@ -462,6 +432,7 @@ async function acceptRequest(teamId: string, userId: string) {
           >
             <button
               class="btn btn-ghost btn-xs"
+              :disabled="busy.has(`admin:${admin}`)"
               @click="demoteAdmin(org.primaryTeam.id, admin)"
             >
               Demote
@@ -490,6 +461,7 @@ async function acceptRequest(teamId: string, userId: string) {
         <button
           v-else-if="notInTeam && !requestedMembership"
           class="btn btn-xs btn-primary"
+          :disabled="busy.has('requestMembership')"
           @click="requestMembership(org.primaryTeam.id)"
         >
           Request Membership
@@ -525,7 +497,12 @@ async function acceptRequest(teamId: string, userId: string) {
             >
               Cancel
             </button>
-            <button class="btn btn-sm btn-primary">Invite Member</button>
+            <button
+              class="btn btn-sm btn-primary"
+              :disabled="busy.has('inviteMember')"
+            >
+              Invite Member
+            </button>
           </div>
         </form>
       </div>
@@ -554,6 +531,7 @@ async function acceptRequest(teamId: string, userId: string) {
             <button
               v-if="isTeamAdmin"
               class="btn btn-ghost btn-xs"
+              :disabled="busy.has(`member:${member}`)"
               @click="promoteAdmin(org.primaryTeam.id, member)"
             >
               Promote
@@ -561,6 +539,7 @@ async function acceptRequest(teamId: string, userId: string) {
             <button
               v-if="isTeamAdmin"
               class="btn btn-ghost btn-xs text-error"
+              :disabled="busy.has(`member:${member}`)"
               @click="removeMember(org.primaryTeam.id, member)"
             >
               Remove
@@ -568,6 +547,7 @@ async function acceptRequest(teamId: string, userId: string) {
             <button
               v-if="member === info.id"
               class="btn btn-ghost btn-xs text-error"
+              :disabled="busy.has(`member:${member}`)"
               @click="leaveMembership(org.primaryTeam.id)"
             >
               Leave Membership
@@ -615,6 +595,7 @@ async function acceptRequest(teamId: string, userId: string) {
             <button
               v-if="isTeamAdmin"
               class="btn btn-ghost btn-xs text-error"
+              :disabled="busy.has(`invite:${invite}`)"
               @click="rescindInvite(org.primaryTeam.id, invite)"
             >
               Rescind
@@ -622,6 +603,7 @@ async function acceptRequest(teamId: string, userId: string) {
             <button
               v-else-if="invite === info.id"
               class="btn btn-xs btn-primary"
+              :disabled="busy.has(`invite:${invite}`)"
               @click="acceptInvite(org.primaryTeam.id)"
             >
               Accept
@@ -661,6 +643,7 @@ async function acceptRequest(teamId: string, userId: string) {
           </div>
           <button
             class="btn btn-xs btn-primary ml-auto"
+            :disabled="busy.has(`request:${request}`)"
             @click="acceptRequest(org.primaryTeam.id, request)"
           >
             Accept
