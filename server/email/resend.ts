@@ -60,10 +60,7 @@ export function createResendProvider(apiKey: string): EmailProvider {
     ): Promise<void> {
       const audienceId = process.env.RESEND_AUDIENCE_ID;
       if (audienceId == null || audienceId === "") {
-        debugEmail(
-          "RESEND_AUDIENCE_ID not set, skipping contact creation for",
-          email,
-        );
+        debugEmail("RESEND_AUDIENCE_ID not set, skipping contact creation");
         return;
       }
       const { error } = await resend.contacts.create({
