@@ -69,23 +69,22 @@ Finding a user or managing contacts opens a popup on the Bazaar origin:
 bzr.social.openPopup();
 ```
 
-You can also pass a callback to do something with the user ID selected in the popup:
+Pass `onSelect` to do something with the user ID selected in the popup, and a second argument to run when the popup closes:
 
 ```js
-bzr.social.openPopup((userId) => {
-  // do something with userId, e.g., create a permission
-});
+bzr.social.openPopup(
+  {
+    onSelect: (userId) => {
+      // do something with userId, e.g., create a permission
+    },
+  },
+  () => {
+    // popup closed
+  },
+);
 ```
 
-Pass a second callback to run when the popup closes:
-
-```js
-bzr.social.openPopup(null, () => {
-  // popup closed
-});
-```
-
-`openModal` is a deprecated alias of `openPopup`.
+The positional form `openPopup(onSelect, onClose)` still works but is deprecated. `openModal` is a deprecated alias of `openPopup`.
 
 :::note
 Finding users and managing contacts can also be done from your [Bazaar Dashboard](https://cloud.bzr.dev/).
