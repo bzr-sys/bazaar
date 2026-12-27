@@ -261,7 +261,6 @@ async function submitUpdateApp(): Promise<void> {
     updateButtonText.value = updateButtonTextInitial;
   }, 1000);
 
-  void router.push({ name: "developers" });
   store.addAlert("App updated!", AlertType.SUCCESS);
 }
 
@@ -651,6 +650,18 @@ function copyAppIDToClipboard(): void {
           title="Transfer ownership"
           heading-level="h2"
         >
+          <div>
+            <div class="label">Current owner</div>
+            <div
+              data-testid="app-owner"
+              class="rounded-field border border-dashed border-[var(--color-line)] px-3 py-2 text-sm"
+            >
+              <template v-if="app.ownerType === 'org'">{{
+                ownerOrg?.name ?? "An organization"
+              }}</template>
+              <template v-else>You</template>
+            </div>
+          </div>
           <form
             class="flex flex-col gap-3 sm:flex-row sm:items-end"
             @submit.prevent="transferApp"

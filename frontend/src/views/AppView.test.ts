@@ -1,6 +1,11 @@
 import { createApp, h, nextTick, type App } from "vue";
 import { createPinia, setActivePinia } from "pinia";
-import { RouterView, createMemoryHistory, createRouter } from "vue-router";
+import {
+  RouterView,
+  createMemoryHistory,
+  createRouter,
+  type Router,
+} from "vue-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const httpGet = vi.hoisted(() => vi.fn());
@@ -21,6 +26,7 @@ vi.mock("@/http", () => ({
 
 import AppView from "./AppView.vue";
 import { useStateStore } from "@/stores/state";
+import type { Org } from "@/types";
 
 const blank = { render: () => h("div") };
 const site = "https://puzzles-k3x9m.sites.test";
@@ -41,9 +47,10 @@ async function flush() {
   }
 }
 
-describe("AppView: site address", () => {
+describe("AppView", () => {
   let host: HTMLDivElement;
   let app: App;
+  let router: Router;
 
   afterEach(() => {
     app?.unmount();
@@ -51,15 +58,32 @@ describe("AppView: site address", () => {
     vi.clearAllMocks();
   });
 
-  /** The app page; `fresh`: more of the app as its own load (not the list) gets it */
-  async function open(fresh: object = {}) {
+  /**
+   * The app page; `fresh`: more of the app as its own load (not the list) gets it;
+   * `listed`: more of it in the app list; `targets`: where it can move; `orgs`: the user's
+   */
+  async function open(
+    fresh: object = {},
+    {
+      listed = {},
+      targets = [],
+      orgs = [],
+    }: { listed?: object; targets?: object[]; orgs?: Org[] } = {},
+  ) {
     httpGet.mockImplementation(async (url: string) => ({
-      data: url === "/apps/a1" ? { ...puzzles, ...fresh } : [],
+      data:
+        url === "/apps/a1"
+          ? { ...puzzles, ...fresh }
+          : url === "/apps/a1/transfer"
+            ? targets
+            : [],
     }));
     const pinia = createPinia();
     setActivePinia(pinia);
-    useStateStore().addApp(structuredClone(puzzles));
-    const router = createRouter({
+    const store = useStateStore();
+    store.addApp(structuredClone({ ...puzzles, ...listed }));
+    store.orgs = orgs;
+    router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: "/apps/:appId", name: "app", component: AppView },
@@ -164,5 +188,47 @@ describe("AppView: site address", () => {
     expect(host.querySelector('[data-testid="deploys"]')).toBeNull();
     expect(host.textContent).toContain("Nothing deployed yet");
     expect(host.textContent).toContain("bzr apps deploy a1 <dir>");
+  });
+
+  it("saving settings stays on the app page and says so", async () => {
+    await open();
+    httpPut.mockResolvedValue({ data: {} });
+    const name = host.querySelector<HTMLInputElement>("#app-name")!;
+    name.value = "Puzzles 2";
+    name.dispatchEvent(new Event("input"));
+    button("Update").closest("form")!.requestSubmit();
+    await flush();
+
+    expect(httpPut).toHaveBeenCalledWith(
+      "/apps/a1",
+      expect.objectContaining({ name: "Puzzles 2" }),
+    );
+    expect(router.currentRoute.value.name).toBe("app");
+    expect(useStateStore().alerts).toContainEqual(
+      expect.objectContaining({ message: "App updated!" }),
+    );
+  });
+
+  const owner = () =>
+    host.querySelector('[data-testid="app-owner"]')?.textContent?.trim();
+
+  it("shows the current owner above the new one: you", async () => {
+    await open(
+      {},
+      { targets: [{ ownerId: "o1", ownerType: "org", name: "Acme" }] },
+    );
+    expect(owner()).toBe("You");
+  });
+
+  it("shows the current owner above the new one: an org", async () => {
+    await open(
+      {},
+      {
+        listed: { ownerType: "org", ownerId: "o1" },
+        orgs: [{ id: "o1", name: "Acme" } as Org],
+        targets: [{ ownerId: "u1", ownerType: "user", name: "You" }],
+      },
+    );
+    expect(owner()).toBe("Acme");
   });
 });
