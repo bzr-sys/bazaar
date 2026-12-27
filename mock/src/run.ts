@@ -158,6 +158,7 @@ export async function runMock(options: {
 
   await stores.apps.insert({
     id: args.appId,
+    ownerType: "user",
     ownerId,
     name: args.appName,
     url: args.appUrl,

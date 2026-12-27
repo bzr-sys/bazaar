@@ -333,3 +333,22 @@ describe("orgs from the config", () => {
     );
   });
 });
+
+describe("the app", () => {
+  it("is its owner's, as a user", async () => {
+    // The owner the mock seeds already has a handle
+    const dev = await post("/auth/dev-login", { email: "owner@example.com" });
+    const token = dev.body.token as string;
+    const headers = { authorization: `Bearer ${token}` };
+    const me = (await fetch(`${url}/api/v1/users/`, { headers }).then((r) =>
+      r.json(),
+    )) as { id: string };
+    const apps = (await fetch(`${url}/api/v1/apps`, { headers }).then((r) =>
+      r.json(),
+    )) as { id: string; ownerType: string; ownerId: string }[];
+    expect(apps.find((a) => a.id === app)).toMatchObject({
+      ownerType: "user",
+      ownerId: me.id,
+    });
+  });
+});
