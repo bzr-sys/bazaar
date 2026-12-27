@@ -94,10 +94,10 @@ export async function handleUserLoginSideEffects(
 ) {
   if (user.lastLogin == null || user.lastLogin === "") {
     try {
-      const r = await email.createContact(user.email, user.name!, user.handle!);
-      debugEmail("Created contact", user.email, "with response", r);
+      await email.createContact(user.email, user.name!, user.handle!);
+      debugEmail("Created contact for user", user.id);
     } catch (e) {
-      debugEmail("Error creating contact for", user.email, ":", e);
+      debugEmail("Error creating contact for user", user.id, ":", e);
     }
 
     usersCreatedTotal.inc();
