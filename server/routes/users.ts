@@ -8,6 +8,7 @@ import {
   getUser,
   findUser,
   getApiUsage,
+  getStorage,
   logoutEverywhere,
 } from "../controllers/users.ts";
 
@@ -25,6 +26,7 @@ export const userRouter = (config: ServerConfig): express.Router => {
   router.put("/", auth, updateMyself(config)); // TODO Currently unused, allows name change
   router.post("/find", auth, findUser(config));
   router.get("/api-usage", auth, getApiUsage(config));
+  router.get("/storage", auth, getStorage(config));
   router.get("/:userId", auth, getUser(config));
 
   return router;

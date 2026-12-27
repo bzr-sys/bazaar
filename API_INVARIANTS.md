@@ -607,6 +607,7 @@ A new DB's grants (`<owner>`: its owner):
 | `POST` | `/users/logout-everywhere` | Login | Log out everywhere: every dashboard login issued so far, this one included, answers 401 from now on; every app login and tool grant ends. 204 |
 | `POST` | `/users/find` | Login | Search for users by handle or email |
 | `GET` | `/users/api-usage` | Login | Your API calls and downloaded file bytes in `?month=YYYY-MM` (default this month), per app and app DB (`count`, `downloadBytes`), your allowance, your monthly download limit (`downloadLimitBytes`), and every month's totals. The month's and this month's `downloadBytes` include bytes not yet flushed; the per-app ones don't |
+| `GET` | `/users/storage` | Login | What you store, measured now, biggest first: per DB of a team you own (`own`: your personal team, `team` with `teamName`, `app`: your app's own DB) its `dbBytes` (null when the backend can't tell) and `fileBytes` (`_files` sizes), and per app of yours with a site its kept deploys' bytes (`site`, `dbBytes` 0). An org's data isn't in it |
 
 **Contacts (REST):**
 
@@ -639,6 +640,7 @@ A new DB's grants (`<owner>`: its owner):
 - User CANNOT add duplicate contacts
 - User CANNOT see other users' contact lists
 - User CANNOT see another user's API usage or downloads. `GET /users/api-usage` reads only the caller's rows
+- User CANNOT see another user's stored data. `GET /users/storage` measures only teams and apps the caller owns
 - A profile lists an app only while its owner may list (`Limits.mayList`; everyone without limits), and only apps it owns (`ownerType` matches), not deleted, with `listing.listed`. Checked at read time
 
 ### Edge Cases

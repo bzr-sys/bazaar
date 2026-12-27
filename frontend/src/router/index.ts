@@ -15,6 +15,7 @@ import OrgModalView from "../views/OrgModalView.vue";
 import ProfileModalView from "../views/ProfileModalView.vue";
 import AccountView from "../views/AccountView.vue";
 import ApiUsageView from "../views/ApiUsageView.vue";
+import StorageView from "../views/StorageView.vue";
 import OrgView from "../views/OrgView.vue";
 import NotFoundView from "../views/NotFoundView.vue";
 import AuthCallbackView from "@/views/AuthCallbackView.vue";
@@ -125,6 +126,11 @@ const routes: Array<RouteRecordRaw> = [
     path: "/api-usage",
     name: "apiUsage",
     component: ApiUsageView,
+  },
+  {
+    path: "/storage",
+    name: "storage",
+    component: StorageView,
   },
   {
     path: "/org",

@@ -38,20 +38,10 @@ export async function measureOwner(
   let blob = 0;
   for (const teamId of teamIds) {
     for (const dbName of databases.filter((n) => isDbOwner(n, teamId))) {
-      const appDb = await appData.open(dbName);
-      if (!appDb.success) continue;
-      const stats = await appDb.value.db.getStats?.();
-      if ((stats as { storageBytes?: unknown })?.storageBytes === undefined) {
-        db = null;
-      } else if (db !== null) {
-        db += storageBytes(stats);
-      }
-      const filesResult = await appDb.value.stores.files.getAll();
-      if (filesResult.success) {
-        for (const file of filesResult.value) {
-          blob += ((file as Record<string, unknown>).size as number) ?? 0;
-        }
-      }
+      const measured = await measureDb(appData, dbName);
+      if (measured === null) continue;
+      db = db === null || measured.db === null ? null : db + measured.db;
+      blob += measured.blob;
     }
   }
   // Apps' sites count against their owner's own files
@@ -59,6 +49,31 @@ export async function measureOwner(
     const owned = await stores.apps.getAll({ filter: { ownerId } });
     if (owned.success) {
       for (const app of owned.value) blob += siteBytes(app.site);
+    }
+  }
+  return { db, blob };
+}
+
+/**
+ * What an app DB holds: its own bytes (null when the backend can't tell) and
+ * its files' (`_files` sizes). Null when it can't be opened
+ */
+export async function measureDb(
+  appData: AppData,
+  dbName: string,
+): Promise<{ db: number | null; blob: number } | null> {
+  const appDb = await appData.open(dbName);
+  if (!appDb.success) return null;
+  const stats = await appDb.value.db.getStats?.();
+  const db =
+    (stats as { storageBytes?: unknown })?.storageBytes === undefined
+      ? null
+      : storageBytes(stats);
+  let blob = 0;
+  const filesResult = await appDb.value.stores.files.getAll();
+  if (filesResult.success) {
+    for (const file of filesResult.value) {
+      blob += ((file as Record<string, unknown>).size as number) ?? 0;
     }
   }
   return { db, blob };
