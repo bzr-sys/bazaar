@@ -16,7 +16,7 @@ function removeAlert(index: number): void {
 <template>
   <div
     v-if="alerts && alerts.length > 0"
-    class="max-w-md w-full fixed top-0 left-1/2 -translate-x-1/2 opacity-90 pt-2 px-4 z-10"
+    class="max-w-md w-full fixed top-0 left-1/2 -translate-x-1/2 opacity-90 pt-2 px-4 z-40"
   >
     <div
       v-for="({ type, message }, index) of alerts"
