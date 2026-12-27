@@ -15,16 +15,20 @@ export class OrganizationsAPI {
   /**
    * Opens org management in a popup (`window.open`).
    * Iframe and dialog modals are disabled.
+   * @param options - `orgId` opens that org directly, instead of the list.
    */
   openPopup(
     withId: ((teamId: string) => void) | null = null,
     onClose: (() => void) | null = null,
+    options: { orgId?: string } = {},
   ) {
-    if (withId && typeof withId === "function") {
-      this.api.openPopup("/m/org?hasOnMessage", withId, onClose ?? undefined);
-      return;
-    }
-    this.api.openPopup("/m/org", undefined, onClose ?? undefined);
+    const onMessage = typeof withId === "function" ? withId : undefined;
+    const query = [];
+    if (onMessage) query.push("hasOnMessage");
+    if (options.orgId !== undefined)
+      query.push(`orgId=${encodeURIComponent(options.orgId)}`);
+    const path = query.length ? `/m/org?${query.join("&")}` : "/m/org";
+    this.api.openPopup(path, onMessage, onClose ?? undefined);
   }
 
   /**

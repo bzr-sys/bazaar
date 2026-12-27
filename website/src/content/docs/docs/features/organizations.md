@@ -75,4 +75,10 @@ bzr.orgs.openPopup(
 );
 ```
 
+To open one org's members directly, pass its ID:
+
+```js
+bzr.orgs.openPopup(null, null, { orgId });
+```
+
 Call it from a click: browsers block popups opened otherwise.
