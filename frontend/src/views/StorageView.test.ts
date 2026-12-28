@@ -24,15 +24,15 @@ const router = createRouter({
 /** Text with no-break spaces as spaces */
 const text = (w: { text(): string }) => w.text().replaceAll("\u00a0", " ");
 
-/** A table row's cells */
-const row = (tr: { findAll(s: string): { text(): string }[] }) =>
-  tr
-    .findAll("th, td")
-    .map((c) => text(c))
+/** A row's label and amount */
+const row = (li: { findAll(s: string): { text(): string }[] }) =>
+  li
+    .findAll("span")
+    .map((s) => text(s))
     .join(" | ");
 
 describe("StorageView", () => {
-  it("groups by app, biggest app first, each part with its DB and files apart", async () => {
+  it("groups by app, biggest app first, a database row and a files row per part, one row per site", async () => {
     get.mockResolvedValue({
       data: [
         {
@@ -74,15 +74,17 @@ describe("StorageView", () => {
     expect(get).toHaveBeenCalledWith("/users/storage");
     const apps = wrapper.findAll("main li.card, ul > li.card");
     expect(apps.map((a) => text(a.find("h2")))).toEqual(["Alpha", "Beta"]);
-    expect(apps[0]!.findAll("tr").map(row)).toEqual([
-      "Part | Database | Files",
-      "The app's own data | 2 MB | 1 MB",
-      "Sales team data | \u2014 | 2 MB",
-      "Site | \u2014 | 3 MB",
+    expect(apps[0]!.findAll("ul li").map(row)).toEqual([
+      "App database | 2 MB",
+      "App files | 1 MB",
+      "Sales team database | \u2014",
+      "Sales team files | 2 MB",
+      "Site | 3 MB",
     ]);
     expect(text(apps[0]!)).toContain("8 MB");
-    expect(apps[1]!.findAll("tbody tr").map(row)).toEqual([
-      "Your personal data | 1 MB | 5 MB",
+    expect(apps[1]!.findAll("ul li").map(row)).toEqual([
+      "Personal database | 1 MB",
+      "Personal files | 5 MB",
     ]);
   });
 

@@ -52,22 +52,32 @@ const apps = computed(() => {
 
 const biggest = computed(() => Math.max(1, ...apps.value.map(size)));
 
-function label(i: StorageItem): string {
+/** Whose data, for the row labels */
+function owner(i: StorageItem): string {
   switch (i.kind) {
-    case "own":
-      return "Your personal data";
     case "team":
-      return `${i.teamName ?? "Team"} team data`;
+      return `${i.teamName ?? "Team"} team`;
     case "app":
-      return "The app's own data";
-    case "site":
-      return "Site";
+      return "App";
+    default:
+      return "Personal";
   }
 }
 
-/** DB size, "—" when it has none (sites) or isn't measured */
-const db = (i: StorageItem) =>
-  i.dbBytes !== null && i.dbBytes > 0 ? bytesToString(i.dbBytes) : "\u2014";
+/** A part's rows: its database and its files, or a site's files */
+function rows(i: StorageItem): { label: string; amount: string }[] {
+  if (i.kind === "site") {
+    return [{ label: "Site", amount: bytesToString(i.fileBytes) }];
+  }
+  return [
+    {
+      label: `${owner(i)} database`,
+      // Null: the backend can't measure it
+      amount: i.dbBytes === null ? "\u2014" : bytesToString(i.dbBytes),
+    },
+    { label: `${owner(i)} files`, amount: bytesToString(i.fileBytes) },
+  ];
+}
 </script>
 
 <template>
@@ -104,28 +114,16 @@ const db = (i: StorageItem) =>
           :value="size(app)"
           :max="biggest"
         ></progress>
-        <table class="text-xs">
-          <thead class="opacity-60">
-            <tr>
-              <th class="pt-1 text-left font-normal">
-                <span class="sr-only">Part</span>
-              </th>
-              <th class="w-20 pt-1 text-right font-normal">Database</th>
-              <th class="w-20 pt-1 text-right font-normal">Files</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(i, n) in app.items" :key="n">
-              <th class="pt-1 text-left font-normal opacity-60">
-                {{ label(i) }}
-              </th>
-              <td class="pt-1 text-right tabular-nums">{{ db(i) }}</td>
-              <td class="pt-1 text-right tabular-nums">
-                {{ bytesToString(i.fileBytes) }}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        <ul class="text-xs">
+          <li
+            v-for="(r, n) in app.items.flatMap(rows)"
+            :key="n"
+            class="flex items-baseline justify-between gap-3 pt-1"
+          >
+            <span class="min-w-0 opacity-60">{{ r.label }}</span>
+            <span class="shrink-0 tabular-nums">{{ r.amount }}</span>
+          </li>
+        </ul>
       </li>
     </ul>
   </div>
