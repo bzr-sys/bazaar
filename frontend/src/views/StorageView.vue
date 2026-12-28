@@ -65,14 +65,9 @@ function label(i: StorageItem): string {
   }
 }
 
-/** DB (when it has a size) and files. Breaks only between the two */
-function amounts(i: StorageItem): string {
-  const nb = (text: string) => text.replaceAll(" ", "\u00a0");
-  const files = nb(`files ${bytesToString(i.fileBytes)}`);
-  return (i.dbBytes ?? 0) > 0
-    ? `${nb(`DB ${bytesToString(i.dbBytes ?? 0)}`)} · ${files}`
-    : files;
-}
+/** DB size, "—" when it has none (sites) or isn't measured */
+const db = (i: StorageItem) =>
+  i.dbBytes !== null && i.dbBytes > 0 ? bytesToString(i.dbBytes) : "\u2014";
 </script>
 
 <template>
@@ -109,16 +104,28 @@ function amounts(i: StorageItem): string {
           :value="size(app)"
           :max="biggest"
         ></progress>
-        <ul class="text-xs opacity-60">
-          <li
-            v-for="(i, n) in app.items"
-            :key="n"
-            class="flex items-baseline justify-between gap-3 pt-1"
-          >
-            <span class="min-w-0">{{ label(i) }}</span>
-            <span class="shrink-0 tabular-nums">{{ amounts(i) }}</span>
-          </li>
-        </ul>
+        <table class="text-xs">
+          <thead class="opacity-60">
+            <tr>
+              <th class="pt-1 text-left font-normal">
+                <span class="sr-only">Part</span>
+              </th>
+              <th class="w-20 pt-1 text-right font-normal">Database</th>
+              <th class="w-20 pt-1 text-right font-normal">Files</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(i, n) in app.items" :key="n">
+              <th class="pt-1 text-left font-normal opacity-60">
+                {{ label(i) }}
+              </th>
+              <td class="pt-1 text-right tabular-nums">{{ db(i) }}</td>
+              <td class="pt-1 text-right tabular-nums">
+                {{ bytesToString(i.fileBytes) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </li>
     </ul>
   </div>
