@@ -439,21 +439,45 @@ export const activateDeploy = createRestHandler(
   },
 );
 
-/** The sites domain with this request's port: `{slug}.` before it is a site's host */
-function sitesHost(config: ServerConfig, req: Request): string | undefined {
-  if (config.sitesDomain == null) return undefined;
-  const port = /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "";
-  return `${config.sitesDomain}${port}`;
+/**
+ * The scheme and port sites are served on: this server's public URL's, else
+ * this request's. A request's aren't always the public ones: the MCP tools call
+ * the API from inside (routes/mcp.ts), and a caller chooses its `Host`
+ */
+function sitesOrigin(
+  config: ServerConfig,
+  req: Request,
+): { scheme: string; port: string } {
+  const publicUrl = config.publicUrl?.();
+  if (publicUrl != null && URL.canParse(publicUrl)) {
+    const { protocol, port } = new URL(publicUrl);
+    return {
+      scheme: protocol.replace(":", ""),
+      port: port === "" ? "" : `:${port}`,
+    };
+  }
+  return {
+    scheme: req.protocol,
+    port: /:\d+$/.exec(req.get("host") ?? "")?.[0] ?? "",
+  };
 }
 
-/** Where the site is served, on this request's scheme and port */
+/** The sites domain with its port: `{slug}.` before it is a site's host */
+function sitesHost(config: ServerConfig, req: Request): string | undefined {
+  if (config.sitesDomain == null) return undefined;
+  return `${config.sitesDomain}${sitesOrigin(config, req).port}`;
+}
+
+/** Where the site is served */
 export function siteUrl(
   config: ServerConfig,
   req: Request,
   slug: string,
 ): string | undefined {
   const host = sitesHost(config, req);
-  return host == null ? undefined : `${req.protocol}://${slug}.${host}`;
+  return host == null
+    ? undefined
+    : `${sitesOrigin(config, req).scheme}://${slug}.${host}`;
 }
 
 /** `url`'s host with its port when not the scheme's default, as `URL.host`; undefined when it doesn't parse */
@@ -513,8 +537,8 @@ export function movedToSlug(
 }
 
 /**
- * Where new apps' sites go, for the dashboard's preview: `{domain}` (with this
- * request's port) or null when this server has no sites
+ * Where new apps' sites go, for the dashboard's preview: `{domain}` (with its
+ * port) or null when this server has no sites
  */
 export const getSitesDomain = createRestHandler(
   {},

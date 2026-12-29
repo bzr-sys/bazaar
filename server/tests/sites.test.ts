@@ -114,6 +114,51 @@ for (const { factory, name } of getDbCases()) {
       fs.rmSync(blobDir, { recursive: true, force: true });
     });
 
+    it("site addresses follow publicUrl, whatever the request's scheme and Host", async () => {
+      const sc = ctx().serverConfig as unknown as Record<string, unknown>;
+      sc.publicUrl = () => "https://api.bazaar.test";
+      // As the MCP tools' calls arrive: plain HTTP, on the server's own port
+      const inside = async (
+        method: "post" | "put",
+        url: string,
+        body: object,
+      ) =>
+        request(app)
+          [method](`/api/v1${url}`)
+          .set("Host", "10.0.0.1:3377")
+          .set("Authorization", await auth(owner))
+          .send(body);
+      const created = await inside("post", "/apps", { name: "Inside" });
+      expect(created.status).toBe(201);
+      const mine = created.body as {
+        id: string;
+        url: string;
+        redirectUris: string[];
+        siteUrl: string;
+        site: { slug: string };
+      };
+      expect(mine.siteUrl).toBe(`https://${mine.site.slug}.${DOMAIN}`);
+      expect(mine.url).toBe(mine.siteUrl);
+      expect(mine.redirectUris).toEqual([mine.siteUrl]);
+
+      // Another app's address is refused, also with a port in Host
+      const taken = await inside("put", `/apps/${mine.id}`, {
+        redirectUris: [`https://puzzles.${DOMAIN}`],
+      });
+      expect(taken.status).toBe(400);
+      expect((taken.body as { message: string }).message).toContain(
+        `may be on ${DOMAIN} only as`,
+      );
+
+      // The app's URLs follow its slug
+      const moved = await inside("put", `/apps/${mine.id}`, { slug: "inside" });
+      expect(moved.body).toMatchObject({
+        url: `https://inside.${DOMAIN}`,
+        redirectUris: [`https://inside.${DOMAIN}`],
+        siteUrl: `https://inside.${DOMAIN}`,
+      });
+    });
+
     it("serves the active deploy at its slug", async () => {
       expect((await setSite(appId, { slug: "puzzles" })).status).toBe(200);
       await deploy({
