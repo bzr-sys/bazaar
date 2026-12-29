@@ -139,7 +139,7 @@ export async function readManifest(
 }
 
 /** Delete a deploy's files and manifest */
-async function deleteDeploy(
+export async function deleteDeploy(
   store: BlobStore,
   appId: string,
   deployId: string,
@@ -148,7 +148,7 @@ async function deleteDeploy(
   await store.delete(manifestKey(appId, deployId));
 }
 
-async function saveSite(
+export async function saveSite(
   stores: BazaarStores,
   app: App,
   site: AppSite | undefined,
@@ -266,6 +266,62 @@ const deploySchema = Joi.object<SiteManifest>({
     }),
 });
 
+/** Who owns the app, or answers */
+export async function ownerOf(
+  stores: BazaarStores,
+  app: App,
+  res: Response,
+): Promise<UserRecord | Organization | null> {
+  const owner: Result<UserRecord | Organization | null, DbError> =
+    app.ownerType === "org"
+      ? await stores.orgs.getById(app.ownerId)
+      : await stores.users.account(app.ownerId);
+  return sendResultOr404(res, owner, "Owner does not exist");
+}
+
+/**
+ * Whether `bytes` more fit in the owner's own file storage (an org's: its
+ * primary team, of its ID), or answers 413
+ */
+export async function siteFits(
+  config: ServerConfig,
+  app: App,
+  userId: string,
+  bytes: number,
+  res: Response,
+): Promise<boolean> {
+  const room = await checkBlobStorageQuota(config.stores, userId, app.ownerId, {
+    bytes,
+    appData: config.appData,
+  });
+  if (!room.success) res.status(413).json(room.error);
+  return room.success;
+}
+
+/**
+ * The site with `deploy` added, and the deploys that go for it: the served one
+ * and the newest others stay, as many as the owner may keep
+ */
+export function withDeploy(
+  site: AppSite,
+  deploy: SiteDeploy,
+  owner: UserRecord | Organization,
+): { site: AppSite; dropped: SiteDeploy[] } {
+  const others = (site.deploys ?? []).filter((d) => d.id !== site.deployId);
+  const kept = Math.max(2, limits().siteDeploys(owner)) - 1;
+  const dropped = others.slice(0, Math.max(0, others.length + 1 - kept));
+  return {
+    site: {
+      ...site,
+      deploys: [
+        ...(site.deploys ?? []).filter((d) => !dropped.includes(d)),
+        deploy,
+      ],
+    },
+    dropped,
+  };
+}
+
 /**
  * Start a deploy: the files it will have. Upload each, then activate it
  * Request param is appId
@@ -292,22 +348,10 @@ export const createDeploy = createRestHandler(
       }
       paths.add(file.path);
     }
-    const ownerResult: Result<UserRecord | Organization | null, DbError> =
-      app.ownerType === "org"
-        ? await stores.orgs.getById(app.ownerId)
-        : await stores.users.account(app.ownerId);
-    const owner = sendResultOr404(res, ownerResult, "Owner does not exist");
+    const owner = await ownerOf(stores, app, res);
     if (owner === null) return;
     const bytes = value.files.reduce((sum, f) => sum + f.size, 0);
-    // The owner's own file storage (an org's: its primary team, of its ID)
-    const room = await checkBlobStorageQuota(stores, userId, app.ownerId, {
-      bytes,
-      appData: config.appData,
-    });
-    if (!room.success) {
-      res.status(413).json(room.error);
-      return;
-    }
+    if (!(await siteFits(config, app, userId, bytes, res))) return;
 
     const store = siteStore(config);
     const deploy: SiteDeploy = {
@@ -323,19 +367,7 @@ export const createDeploy = createRestHandler(
       "application/json",
     );
 
-    // Keep the served deploy and the newest others, as many as the owner may
-    const others = (app.site.deploys ?? []).filter(
-      (d) => d.id !== app.site?.deployId,
-    );
-    const kept = Math.max(2, limits().siteDeploys(owner)) - 1;
-    const dropped = others.slice(0, Math.max(0, others.length + 1 - kept));
-    const site: AppSite = {
-      ...app.site,
-      deploys: [
-        ...(app.site.deploys ?? []).filter((d) => !dropped.includes(d)),
-        deploy,
-      ],
-    };
+    const { site, dropped } = withDeploy(app.site, deploy, owner);
     if (sendResult(res, await saveSite(stores, app, site)) === null) {
       await store.delete(manifestKey(app.id, deploy.id));
       return;

@@ -5,6 +5,7 @@ import type { DevMockProvider } from "./dev/dev-provider.ts";
 import { register as registerAccount } from "./tools/account.ts";
 import { register as registerApps } from "./tools/apps.ts";
 import { register as registerData } from "./tools/data.ts";
+import { register as registerDeploy } from "./tools/deploy.ts";
 import { register as registerDev } from "./tools/dev.ts";
 import { safe, text, type LocalFiles } from "./tools/format.ts";
 import { register as registerGroups } from "./tools/groups.ts";
@@ -13,8 +14,10 @@ import { register as registerSharing } from "./tools/sharing.ts";
 export type ServerOptions = {
   /** Logging in from the tools (bazaar_connect); leave out when the MCP client logs in (hosted) */
   connect?: ConnectFlow;
-  /** For a server on the user's computer: tools that write files there (collection_export) */
+  /** For a server on the user's computer: tools that use files there (collection_export, apps_deploy) */
   files?: LocalFiles;
+  /** For a hosted server: its address as its clients reach it, for uploads to it (apps_deploy) */
+  publicUrl?: string;
 };
 
 /** The Bazaar tools, acting as the user `auth` stands for. */
@@ -26,6 +29,7 @@ export function buildServer(
   const ctx = { auth, ...opts };
   registerAccount(server, ctx);
   registerApps(server, ctx);
+  registerDeploy(server, ctx);
   registerData(server, ctx);
   registerSharing(server, ctx);
   registerGroups(server, ctx);

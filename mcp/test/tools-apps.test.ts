@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -93,13 +93,14 @@ async function setup(begin: () => Promise<Login> = page().begin) {
 }
 
 describe("tools", () => {
-  it("lists exactly the 26 tools with annotations", async () => {
+  it("lists exactly the 27 tools with annotations", async () => {
     const { client } = await setup();
     const tools = (await client.listTools()).tools;
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         "apps_create",
         "apps_delete",
+        "apps_deploy",
         "apps_get",
         "apps_list",
         "apps_update",
@@ -135,6 +136,7 @@ describe("tools", () => {
     expect(by.collection_export?.readOnlyHint).toBe(false);
     expect(by.collection_export?.destructiveHint).toBe(true);
     expect(by.apps_update?.destructiveHint).toBe(true);
+    expect(by.apps_deploy?.destructiveHint).toBe(true);
     expect(by.collection_delete?.destructiveHint).toBe(true);
     expect(by.collection_drop?.destructiveHint).toBe(true);
     for (const n of [
@@ -411,6 +413,7 @@ describe("every connected tool without a usable connection", () => {
     ["apps_create", { name: "x", url: "http://localhost:1/" }],
     ["apps_update", { ...A, name: "y" }],
     ["apps_delete", { ...A, confirm: true }],
+    ["apps_deploy", { appId: "a1", dir: "/nowhere" }],
     ["collections_list", A],
     ["collection_query", { ...A, collection: "c" }],
     ["collection_get", { ...A, collection: "c", id: "1" }],
@@ -485,7 +488,9 @@ describe("app ownership", () => {
       ["apps_get", { appId: other.id }],
       ["apps_update", { appId: other.id, name: "Mine now" }],
       ["apps_delete", { appId: other.id }],
+      ["apps_deploy", { appId: "a1", dir: "/nowhere" }],
       ["apps_delete", { appId: other.id, confirm: true }],
+      ["apps_deploy", { appId: "a1", dir: "/nowhere" }],
     ] as const) {
       const r = await call(name, args);
       expect(r.isError, name).toBe(true);
@@ -622,5 +627,83 @@ describe("storage formatting", () => {
         }),
       ),
     ).toEqual(["Storage, app databases: 5 B used, no limit"]);
+  });
+});
+
+describe("apps_deploy", () => {
+  /** The connected user's new app: its id and site address */
+  async function app(call: Awaited<ReturnType<typeof setup>>["call"]) {
+    current = token;
+    const made = await call("apps_create", { name: "Deployed" });
+    expect(made.isError, made.text).toBe(false);
+    return JSON.parse(made.text.slice(made.text.indexOf("{"))) as {
+      id: string;
+      siteUrl: string;
+    };
+  }
+
+  it("publishes a folder on this computer", async () => {
+    const { call } = await setup();
+    const { id, siteUrl } = await app(call);
+    const site = await mkdtemp(join(tmpdir(), "bazaar-site-"));
+    try {
+      const deploy = () => call("apps_deploy", { appId: id, dir: site });
+      await writeFile(join(site, ".env"), "SECRET");
+      const none = await deploy();
+      expect(none.isError).toBe(true);
+      expect(none.text).toContain("No index.html at the top of");
+
+      await writeFile(join(site, "index.html"), "hi");
+      await mkdir(join(site, "assets"));
+      await writeFile(join(site, "assets", "a b.js"), "js");
+      const done = await deploy();
+      expect(done.isError, done.text).toBe(false);
+      expect(done.text).toContain(`Published 2 files of "Deployed" (${id})`);
+      expect(done.text).toContain(` at ${siteUrl}.`);
+    } finally {
+      await rm(site, { recursive: true, force: true });
+    }
+  });
+
+  it("never publishes the folder that keeps the login, or one around it", async () => {
+    const { call } = await setup();
+    const { id } = await app(call);
+    await writeFile(join(dir, "index.html"), "hi");
+    for (const from of [dir, tmpdir(), "/"]) {
+      const res = await call("apps_deploy", { appId: id, dir: from });
+      expect(res.isError).toBe(true);
+      expect(res.text).toContain("the Bazaar login is kept there");
+    }
+    const relative = await call("apps_deploy", { appId: id, dir: "dist" });
+    expect(relative.text).toContain("is a relative path");
+  });
+
+  it("refuses apps that aren't the user's", async () => {
+    const { call } = await setup();
+    current = token;
+    const res = await call("apps_deploy", { appId: "test", dir: "/nowhere" });
+    expect(res.text).toContain("not one of your apps");
+  });
+
+  it("without files here or an address to send them to, there's none", async () => {
+    const auth = new TokenAuth({ baseUrl: mock.url, token: async () => token });
+    for (const [opts, has] of [
+      [{}, false],
+      [{ publicUrl: "https://bazaar.example" }, true],
+    ] as const) {
+      const client = new Client({ name: "test", version: "0" });
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      await Promise.all([
+        buildServer(auth, opts).connect(a),
+        client.connect(b),
+      ]);
+      const tool = (await client.listTools()).tools.find(
+        (t) => t.name === "apps_deploy",
+      );
+      expect(tool != null).toBe(has);
+      // A hosted server takes no path: it would be one on the server
+      if (has)
+        expect(Object.keys(tool!.inputSchema.properties!)).toEqual(["appId"]);
+    }
   });
 });

@@ -65,7 +65,7 @@ export const mcpRouter = (config: ServerConfig): express.Router => {
         baseUrl: selfUrl(req),
         token: async () => token,
       });
-      const server = buildServer(auth);
+      const server = buildServer(auth, { publicUrl: serverUrl(config, req) });
       const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

@@ -121,6 +121,8 @@ export interface AppSite {
   deployId?: string;
   /** Deploys whose files are kept, oldest first */
   deploys?: SiteDeploy[];
+  /** The last upload link used: it and earlier ones no longer work */
+  uploadLink?: string;
 }
 
 export interface SiteDeploy {

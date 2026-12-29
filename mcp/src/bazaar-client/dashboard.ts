@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { BazaarToolError } from "../errors.ts";
+import { deploySite, type SiteFile } from "../site-files.ts";
 import { request, throwIfErrorBody } from "./http.ts";
 import { pkce } from "./pkce.ts";
 import type { App, Me, StorageUse } from "./types.ts";
@@ -146,6 +147,28 @@ export class DashboardClient {
 
   async deleteApp(id: string): Promise<void> {
     await this.req("DELETE", `/api/v1/apps/${encodeURIComponent(id)}`);
+  }
+
+  /** Where to send the app's site as a .tar.gz, once: a path on the server */
+  async uploadLink(id: string): Promise<{ path: string; expiresAt: string }> {
+    return this.req(
+      "POST",
+      `/api/v1/apps/${encodeURIComponent(id)}/deploys/upload-link`,
+    );
+  }
+
+  /** Publish these files as the app's site */
+  async deploy(
+    id: string,
+    files: SiteFile[],
+  ): Promise<{ id: string; url?: string }> {
+    return deploySite<{ url?: string }>(files, id, (method, path, body) =>
+      request(this.baseUrl, this.token, method, `/api/v1${path}`, {
+        ...(body instanceof Uint8Array
+          ? { bytes: body as Uint8Array<ArrayBuffer> }
+          : { json: body }),
+      }),
+    );
   }
 
   async authorizeApp(

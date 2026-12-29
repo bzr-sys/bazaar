@@ -2,10 +2,8 @@
  * `bzr` commands for a real Bazaar server: log in, see who you are, manage
  * your apps (`bzr mock` is bzr.ts).
  */
-import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
-import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
+import { deploySite, siteFiles } from "@bzr/bazaar-mcp";
 import type { App } from "@bzr/bazaar-server/types/db-records.ts";
 import {
   CliError,
@@ -89,27 +87,6 @@ function showApp(app: ShownApp, print: Print): void {
       print(`    deploy ${d.id}  ${d.createdAt}  ${d.files} files${serving}`);
     }
   }
-}
-
-/** Every file under `dir` but hidden ones (`.git`, `.env`), except `.well-known` */
-async function siteFiles(
-  dir: string,
-): Promise<{ path: string; file: string; size: number; sha256: string }[]> {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-  const files = [];
-  for (const e of entries) {
-    if (!e.isFile()) continue;
-    const file = join(e.parentPath, e.name);
-    const path = relative(dir, file).split(sep).join("/");
-    const hidden = path
-      .split("/")
-      .some((s) => s.startsWith(".") && s !== ".well-known");
-    if (hidden) continue;
-    const data = await readFile(file);
-    const sha256 = createHash("sha256").update(data).digest("hex");
-    files.push({ path, file, size: data.length, sha256 });
-  }
-  return files.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** Runs `argv` (no `bzr`); returns the exit code */
@@ -328,37 +305,16 @@ async function apps(
       return 0;
     }
     case "deploy": {
-      const appPath = `/apps/${needId()}`;
+      needId();
       if (arg == null) {
         throw new CliError("bzr apps deploy <id> <dir>", 2);
       }
       const files = await siteFiles(arg);
       if (files.length === 0) throw new CliError(`No files in ${arg}`, 2);
-      const deploy = await api<{ id: string }>("POST", `${appPath}/deploys`, {
-        files: files.map(({ path, size, sha256 }) => ({
-          path,
-          size,
-          sha256,
-        })),
-      });
-      const base = `${appPath}/deploys/${deploy.id}`;
-      // A few uploads at once
-      const queue = [...files];
-      await Promise.all(
-        Array.from({ length: 4 }, async () => {
-          for (let f = queue.shift(); f != null; f = queue.shift()) {
-            const route = f.path.split("/").map(encodeURIComponent).join("/");
-            await api("PUT", `${base}/files/${route}`, await readFile(f.file));
-          }
-        }),
-      );
-      const done = await api<{ id: string; url?: string }>(
-        "POST",
-        `${base}/activate`,
-      );
+      const done = await deploySite<{ url?: string }>(files, id!, api);
       out(done, () =>
         print(
-          `Deployed ${files.length} files (${deploy.id})${done.url != null ? ` to ${done.url}` : ""}`,
+          `Deployed ${files.length} files (${done.id})${done.url != null ? ` to ${done.url}` : ""}`,
         ),
       );
       return 0;
