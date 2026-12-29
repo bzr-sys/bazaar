@@ -24,6 +24,7 @@ export type {
   ApiUsageSummary,
   AppTransferTarget,
   ApiUsageContext,
+  StorageItem,
   OtherUser,
   SearchResultUser,
 } from "@bzr/bazaar-server/api-types.js";

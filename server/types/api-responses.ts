@@ -83,6 +83,22 @@ export interface ApiUsageContext {
   downloadBytes: number;
 }
 
+/** Data you store for an app, one owner of it (`GET /users/storage`) */
+export interface StorageItem {
+  appId: string;
+  appName: string;
+  /**
+   * `own`: your personal data. `team`: a team of yours' data. `app`: the app's
+   * own DB (your app storage). `site`: the app's site deploys (your files).
+   */
+  kind: "own" | "team" | "app" | "site";
+  /** The team's name, for `team` */
+  teamName?: string;
+  /** DB bytes; null when the server can't tell, 0 for `site` */
+  dbBytes: number | null;
+  fileBytes: number;
+}
+
 /** Where an app can move (`GET /apps/:appId/transfer`) */
 export interface AppTransferTarget {
   ownerId: string;

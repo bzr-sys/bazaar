@@ -115,7 +115,7 @@ describe("AccountUsage", async () => {
   it("mounts and renders stats", () => {
     const wrapper = mountWithPlugins(AccountUsage);
     expect(wrapper.exists()).toBe(true);
-    expect(wrapper.find("[aria-label='Storage usage']").exists()).toBe(true);
+    expect(wrapper.find("[aria-label='Your data']").exists()).toBe(true);
   });
 });
 

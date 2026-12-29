@@ -2,6 +2,7 @@ import type { OtherUser } from "../types/index.ts";
 import type {
   ApiUsageContext,
   ApiUsageSummary,
+  StorageItem,
 } from "../types/api-responses.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import Joi from "joi";
@@ -17,6 +18,9 @@ import { isProfileComplete } from "../utils/profile.ts";
 import { ownUser, publicUser, userFor } from "../utils/shown.ts";
 import { appStoragePool } from "../db/lifecycle/quota.ts";
 import { closeRevoked } from "../utils/revoked.ts";
+import { localStores } from "../bazaar/stores.ts";
+import { getAppIdFromDb, isDbOwner } from "../db/names.ts";
+import { measureDb, siteBytes } from "../utils/space.ts";
 
 const updateMyselfSchema = Joi.object({
   name: Joi.string().required(),
@@ -59,6 +63,73 @@ export const getMyself = createRestHandler(
       appBlobStorageUsedBytes: user.appBlobStorageUsedBytes ?? 0,
       appBlobStorageLimitBytes: finite(pool.blob),
     });
+  },
+);
+
+/**
+ * What you store, measured now: per DB of your teams (personal, other teams,
+ * your apps' own) its bytes and its files', and your apps' site deploys.
+ * Biggest first
+ */
+export const getStorage = createRestHandler(
+  {},
+  async ({ userId, stores, appData, res }) => {
+    const local = localStores(stores);
+    const teams = sendResult(
+      res,
+      await local.teams.getAll({ filter: { ownerId: userId } }),
+    );
+    if (teams === null) return;
+    const apps = sendResult(
+      res,
+      await local.apps.getAll({ filter: { ownerId: userId } }),
+    );
+    if (apps === null) return;
+
+    const appNames = new Map(apps.map((a) => [a.id, a.name]));
+    async function appName(appId: string): Promise<string> {
+      if (!appNames.has(appId)) {
+        const app = await stores.apps.getById(appId);
+        appNames.set(
+          appId,
+          (app.success ? app.value?.name : undefined) ?? appId,
+        );
+      }
+      return appNames.get(appId)!;
+    }
+
+    const items: StorageItem[] = [];
+    const databases = await appData.list();
+    for (const team of teams) {
+      for (const dbName of databases.filter((n) => isDbOwner(n, team.id))) {
+        const measured = await measureDb(appData, dbName);
+        if (measured === null) continue;
+        const appId = getAppIdFromDb(dbName);
+        const kind =
+          team.kind === "app" ? "app" : team.primary ? "own" : "team";
+        items.push({
+          appId,
+          appName: await appName(appId),
+          kind,
+          ...(kind === "team" && { teamName: team.name }),
+          dbBytes: measured.db,
+          fileBytes: measured.blob,
+        });
+      }
+    }
+    for (const app of apps) {
+      const bytes = siteBytes(app.site);
+      if (bytes === 0) continue;
+      items.push({
+        appId: app.id,
+        appName: app.name,
+        kind: "site",
+        dbBytes: 0,
+        fileBytes: bytes,
+      });
+    }
+    const size = (i: StorageItem) => (i.dbBytes ?? 0) + i.fileBytes;
+    res.send(items.sort((a, b) => size(b) - size(a)));
   },
 );
 
