@@ -27,6 +27,8 @@ import {
 } from "./sites.ts";
 import { insecureRedirectMessage, secureRedirect } from "./oauth2.ts";
 import { siteKeys } from "../utils/site-slug.ts";
+import { measureDb } from "../utils/space.ts";
+import { getDbName } from "../db/names.ts";
 
 /**
  * The dashboard navigates to these, so `javascript:` would run in its origin.
@@ -210,7 +212,7 @@ export const createApp = createRestHandler(
  */
 export const getApp = createRestHandler(
   {},
-  async ({ userId, stores, config, req, res }) => {
+  async ({ userId, stores, appData, config, req, res }) => {
     const app = sendResultOr404(
       res,
       await stores.apps.getById(req.params.appId!),
@@ -236,7 +238,13 @@ export const getApp = createRestHandler(
       !limits().mayChooseSlug(owner.value)
         ? { slugRefusal: limits().refusals.slug }
         : {};
-    res.send({ ...withSiteUrl(config, req, app), ...slugRefusal });
+    // The app's own DB, measured now; null until it has one
+    const measured = await measureDb(appData, getDbName(app.id, app.id));
+    const appDb =
+      measured == null
+        ? null
+        : { dbBytes: measured.db, fileBytes: measured.blob };
+    res.send({ ...withSiteUrl(config, req, app), ...slugRefusal, appDb });
   },
 );
 
