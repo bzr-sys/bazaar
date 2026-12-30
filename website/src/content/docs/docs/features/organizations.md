@@ -80,4 +80,8 @@ bzr.orgs.openPopup(
 
 The positional form `openPopup(onSelect, onClose)` still works but is deprecated.
 
-Call it from a click: browsers block popups opened otherwise.
+Call it from a click: browsers block popups opened otherwise. It returns `false` when the browser blocked the popup; `onClose` is not called then:
+
+```js
+if (!bzr.orgs.openPopup()) showRetryButton();
+```

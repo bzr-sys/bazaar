@@ -1,4 +1,4 @@
-import { describe, it } from "vitest";
+import { describe, it, expectTypeOf } from "vitest";
 import type { BazaarApp } from "../../src/index";
 
 describe("openPopup", () => {
@@ -15,6 +15,18 @@ describe("openPopup", () => {
       bzr.orgs.openPopup({ orgId: 1 });
       // @ts-expect-error the seller setup takes no options yet
       bzr.market.openPopup({ orgId: "o" });
+    };
+    void check;
+  });
+
+  it("returns whether it opened", () => {
+    const check = (bzr: BazaarApp) => {
+      expectTypeOf(bzr.orgs.openPopup()).toEqualTypeOf<boolean>();
+      expectTypeOf(bzr.social.openPopup()).toEqualTypeOf<boolean>();
+      expectTypeOf(bzr.market.openPopup()).toEqualTypeOf<boolean>();
+      expectTypeOf(
+        bzr.market.purchases.openPopup({ productId: "p" }),
+      ).toEqualTypeOf<boolean>();
     };
     void check;
   });

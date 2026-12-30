@@ -24,19 +24,21 @@ export class MarketAPI {
    * Iframe and dialog modals are disabled.
    * @param options - None yet.
    * @param onClose - Called when the popup closes.
+   * @returns `false` when the browser blocked the popup: `onClose` won't be
+   * called, so tell the user to allow popups or try again from a click.
    */
   openPopup(
     options?: Record<string, never>,
     onClose?: (() => void) | null,
-  ): void;
+  ): boolean;
   /** @deprecated Use `openPopup({}, onClose)`. */
-  openPopup(onClose: (() => void) | null): void;
+  openPopup(onClose: (() => void) | null): boolean;
   openPopup(
     options: Record<string, never> | (() => void) | null = {},
     onClose: (() => void) | null = null,
   ) {
     const close = typeof options === "function" ? options : onClose;
-    this.api.openPopup("/m/market", undefined, close ?? undefined);
+    return this.api.openPopup("/m/market", undefined, close ?? undefined);
   }
 
   /**
@@ -44,7 +46,7 @@ export class MarketAPI {
    * (`window.open`); iframe and dialog modals are disabled.
    */
   openModal(onClose: (() => void) | null = null) {
-    this.openPopup(onClose);
+    return this.openPopup(onClose);
   }
 
   /**
@@ -54,6 +56,8 @@ export class MarketAPI {
     /**
      * Opens a popup to buy products or buy, change, or cancel subscriptions.
      * Iframe and dialog modals are disabled.
+     * @returns `false` when the browser blocked the popup: `onClose` won't be
+     * called.
      */
     openPopup: (
       options:
@@ -61,41 +65,39 @@ export class MarketAPI {
         | { purchaseId: string }
         | { sellerId: string; group: string },
       onClose: (() => void) | null = null,
-    ) => {
+    ): boolean => {
       if ("productId" in options) {
-        this.api.openPopup(
+        return this.api.openPopup(
           `/m/purchase?product=${options.productId}`,
           undefined,
           onClose ?? undefined,
         );
-        return;
       }
       if ("purchaseId" in options) {
-        this.api.openPopup(
+        return this.api.openPopup(
           `/m/purchase?purchase=${options.purchaseId}`,
           undefined,
           onClose ?? undefined,
         );
-        return;
       }
       if ("sellerId" in options && "group" in options) {
-        this.api.openPopup(
+        return this.api.openPopup(
           `/m/purchase?app=${this.appId}&seller=${encodeURIComponent(options.sellerId)}&group=${encodeURIComponent(options.group)}`,
           undefined,
           onClose ?? undefined,
         );
-        return;
       }
+      return false;
     },
 
     /** Opens the popup to buy a product: `openPopup({ productId })`. */
     make: (productId: string, onClose: (() => void) | null = null) => {
-      this.purchases.openPopup({ productId }, onClose);
+      return this.purchases.openPopup({ productId }, onClose);
     },
 
     /** Opens the popup to change or cancel a purchase: `openPopup({ purchaseId })`. */
     manage: (purchaseId: string, onClose: (() => void) | null = null) => {
-      this.purchases.openPopup({ purchaseId }, onClose);
+      return this.purchases.openPopup({ purchaseId }, onClose);
     },
 
     /**
@@ -109,7 +111,7 @@ export class MarketAPI {
         | { sellerId: string; group: string },
       onClose: (() => void) | null = null,
     ) => {
-      this.purchases.openPopup(options, onClose);
+      return this.purchases.openPopup(options, onClose);
     },
 
     /**

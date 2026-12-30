@@ -1314,12 +1314,15 @@ export class API {
    * another site would get partitioned storage and would be blocked
    * from framing AuthKit. The opened page posts the selected id string
    * to `window.opener`.
+   *
+   * @returns `false` when the popup didn't open (the browser blocked it):
+   * `onClose` is not called then.
    */
   openPopup(
     path: string,
     onMessage: ((msg: string) => void) | undefined = undefined,
     onClose: (() => void) | undefined = undefined,
-  ) {
+  ): boolean {
     this.detachModalListeners();
     this.onModalClose = undefined;
 
@@ -1329,7 +1332,7 @@ export class API {
       url = new URL(path, this.bazaarUri).href;
       expectedOrigin = new URL(this.bazaarUri).origin;
     } catch {
-      return;
+      return false;
     }
 
     this.onModalClose = onClose;
@@ -1363,7 +1366,7 @@ export class API {
       console.error(
         "Bazaar could not open the management window. Allow pop-ups for this site.",
       );
-      return;
+      return false;
     }
     this.modalWindow = opened;
     opened.focus();
@@ -1373,6 +1376,7 @@ export class API {
         this.closeModal();
       }
     }, 400);
+    return true;
   }
 
   /**
@@ -1384,7 +1388,7 @@ export class API {
     onMessage: ((msg: string) => void) | undefined = undefined,
     onClose: (() => void) | undefined = undefined,
   ) {
-    this.openPopup(path, onMessage, onClose);
+    return this.openPopup(path, onMessage, onClose);
   }
 
   // ---------------------------------------------------------------------------
