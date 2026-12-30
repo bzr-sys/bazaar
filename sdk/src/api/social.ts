@@ -18,16 +18,18 @@ export class SocialAPI {
    * Iframe and dialog modals are disabled.
    * @param options - `onSelect` gets the ID of the user the user picks.
    * @param onClose - Called when the popup closes.
+   * @returns `false` when the browser blocked the popup: `onClose` won't be
+   * called, so tell the user to allow popups or try again from a click.
    */
   openPopup(
     options?: { onSelect?: (userId: string) => void },
     onClose?: (() => void) | null,
-  ): void;
+  ): boolean;
   /** @deprecated Use `openPopup({ onSelect }, onClose)`. */
   openPopup(
     withId: ((userId: string) => void) | null,
     onClose?: (() => void) | null,
-  ): void;
+  ): boolean;
   openPopup(
     options:
       | { onSelect?: (userId: string) => void }
@@ -38,7 +40,7 @@ export class SocialAPI {
     const { onSelect } =
       typeof options === "function" ? { onSelect: options } : (options ?? {});
     const path = onSelect ? "/m/social?hasOnMessage" : "/m/social";
-    this.api.openPopup(path, onSelect, onClose ?? undefined);
+    return this.api.openPopup(path, onSelect, onClose ?? undefined);
   }
 
   /**
@@ -49,7 +51,7 @@ export class SocialAPI {
     withId: ((userId: string) => void) | null = null,
     onClose: (() => void) | null = null,
   ) {
-    this.openPopup(withId, onClose);
+    return this.openPopup(withId, onClose);
   }
 
   /**

@@ -18,16 +18,18 @@ export class OrganizationsAPI {
    * @param options - `orgId` opens that org instead of the list; `onSelect`
    * gets the ID of the team the user picks.
    * @param onClose - Called when the popup closes.
+   * @returns `false` when the browser blocked the popup: `onClose` won't be
+   * called, so tell the user to allow popups or try again from a click.
    */
   openPopup(
     options?: { orgId?: string; onSelect?: (teamId: string) => void },
     onClose?: (() => void) | null,
-  ): void;
+  ): boolean;
   /** @deprecated Use `openPopup({ onSelect }, onClose)`. */
   openPopup(
     withId: ((teamId: string) => void) | null,
     onClose?: (() => void) | null,
-  ): void;
+  ): boolean;
   openPopup(
     options:
       | { orgId?: string; onSelect?: (teamId: string) => void }
@@ -41,7 +43,7 @@ export class OrganizationsAPI {
     if (onSelect) query.push("hasOnMessage");
     if (orgId !== undefined) query.push(`orgId=${encodeURIComponent(orgId)}`);
     const path = query.length ? `/m/org?${query.join("&")}` : "/m/org";
-    this.api.openPopup(path, onSelect, onClose ?? undefined);
+    return this.api.openPopup(path, onSelect, onClose ?? undefined);
   }
 
   /**
@@ -52,7 +54,7 @@ export class OrganizationsAPI {
     withId: ((teamId: string) => void) | null = null,
     onClose: (() => void) | null = null,
   ) {
-    this.openPopup(withId, onClose);
+    return this.openPopup(withId, onClose);
   }
 
   /**

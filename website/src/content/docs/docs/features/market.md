@@ -21,6 +21,8 @@ bzr.market.openPopup({}, () => {
 
 `openPopup(onClose)` still works but is deprecated.
 
+Every popup here (`openPopup`, `purchases.openPopup`, `make`, `manage`) returns `false` when the browser blocked it; `onClose` is not called then. Open them from a click: browsers block popups opened otherwise.
+
 Check whether the logged-in user can sell (plan and payout account both set up), and if not, open the setup:
 
 ```js

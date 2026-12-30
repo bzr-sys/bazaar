@@ -86,6 +86,8 @@ bzr.social.openPopup(
 
 The positional form `openPopup(onSelect, onClose)` still works but is deprecated. `openModal` is a deprecated alias of `openPopup`.
 
+Call it from a click: browsers block popups opened otherwise. It returns `false` when the browser blocked the popup; `onClose` is not called then.
+
 :::note
 Finding users and managing contacts can also be done from your [Bazaar Dashboard](https://cloud.bzr.dev/).
 :::

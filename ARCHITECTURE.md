@@ -241,7 +241,7 @@ Each seam has a spec in `server/tests/<seam>-spec/`. `rules.ts` is what a human 
 ## Login and popups
 
 - Management UI (login, purchases, account) opens in a `window.open` popup on the Bazaar origin, not an iframe: Chrome partitions `localStorage` by top-level site, so a dashboard iframe inside an app doesn't see its token. WorkOS AuthKit's hosted UI also sends its own `frame-ancestors` list, with no customer allowlist ([workos/authkit#70](https://github.com/workos/authkit/issues/70)).
-- Popups post to `window.opener` (a popup's `window.parent` is itself). `window.open` must run in the click handler before any `await`, or the browser blocks it.
+- Popups post to `window.opener` (a popup's `window.parent` is itself). `window.open` must run in the click handler before any `await`, or the browser blocks it. Blocked: login falls back to a redirect (or rejects with `type: POPUP`); the other popups return `false` and never call `onClose`.
 - A login path that sends a new user to `/onboarding` stores `authReturnTo` first, or an OAuth popup sign-up ends on the dashboard without a token. Never store a `/login` URL there (loops). `sessionStorage` doesn't survive a hop between the API and dashboard hosts.
 - Incomplete profiles are gated per surface (`server/middleware/profile-gate.ts`): a new dashboard route is gated unless mounted with `allowIncompleteProfile: true`. The dashboard sends a 403 `type: 31` to onboarding, a 401 to logout.
 - App OAuth is our own (`controllers/oauth2.ts`, `oauth2/model.ts`), no library: authorization code with PKCE S256, one token per login, no refresh tokens.
