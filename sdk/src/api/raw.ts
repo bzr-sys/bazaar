@@ -43,7 +43,12 @@ import type {
   FileMetadata,
   OnProgress,
 } from "../types/index.js";
-import { BazaarError, ErrorTypes, isNoAppUserError } from "../utils/index.js";
+import {
+  answeredError,
+  BazaarError,
+  ErrorTypes,
+  isNoAppUserError,
+} from "../utils/index.js";
 import { tokenKeyName } from "../constants/index.js";
 import { Connection, Subscription } from "./connection.js";
 
@@ -171,9 +176,7 @@ export class API {
     this.connection = connection;
     await Promise.all(
       [...this.subscriptions].map((s) =>
-        s.moveTo(connection).catch((e: unknown) => {
-          console.error("Could not restore a subscription:", e);
-        }),
+        s.moveTo(connection).catch((e: unknown) => s.failed(e)),
       ),
     );
     old.releaseOwner(ownerId);
@@ -1485,18 +1488,24 @@ export class API {
         formData,
         token,
         options.onProgress,
+      ).then(
+        (answer) => this.answered(answer, "files:upload"),
+        (e: unknown) => {
+          throw this.connection.refused(e, "files:upload");
+        },
       );
     }
 
-    const resp = await fetch(`${this.dataUri()}/sdk-api/v1/files`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-
-    if (!resp.ok) {
-      throw await restError(resp, "Upload failed");
-    }
+    const resp = await this.rest(
+      "files:upload",
+      `${this.dataUri()}/sdk-api/v1/files`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      },
+      "Upload failed",
+    );
 
     return resp.json() as Promise<{ data: BazaarFile }>;
   }
@@ -1523,20 +1532,48 @@ export class API {
         formData,
         token,
         options.onProgress,
+      ).then(
+        (answer) => this.answered(answer, "files:replace"),
+        (e: unknown) => {
+          throw this.connection.refused(e, "files:replace");
+        },
       );
     }
 
-    const resp = await fetch(url, {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-
-    if (!resp.ok) {
-      throw await restError(resp, "Replace failed");
-    }
+    const resp = await this.rest(
+      "files:replace",
+      url,
+      {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      },
+      "Replace failed",
+    );
 
     return resp.json() as Promise<{ data: BazaarFile }>;
+  }
+
+  /** A REST call. Throws `Offline` if the server can't be reached, and the answer's error if it refused */
+  private async rest(
+    call: string,
+    url: string,
+    init: RequestInit,
+    failed: string,
+  ): Promise<Response> {
+    const resp = await fetch(url, init).catch(() => {
+      throw new BazaarError(ErrorTypes.Offline, "Network error");
+    });
+    if (!resp.ok) {
+      throw this.connection.refused(await restError(resp, failed), call);
+    }
+    return this.answered(resp, call);
+  }
+
+  /** Tells the connection a call went through. @returns The answer */
+  private answered<T>(answer: T, call: string): T {
+    this.connection.onAnswered?.(call);
+    return answer;
   }
 
   /** @beta Download a file's binary content (REST). */
@@ -1549,17 +1586,15 @@ export class API {
       this.context.ownerId != null && this.context.ownerId !== ""
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`
         : "";
-    const resp = await fetch(
+    const resp = await this.rest(
+      "files:download",
       `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}${params}`,
       {
         method: "GET",
         headers: { Authorization: `Bearer ${token}` },
       },
+      "Download failed",
     );
-
-    if (!resp.ok) {
-      throw await restError(resp, "Download failed");
-    }
 
     if (options?.onProgress && resp.body) {
       const contentLength = resp.headers.get("Content-Length");
@@ -1616,7 +1651,7 @@ function xhrUpload<T>(
     };
 
     xhr.onload = () => {
-      let body: { type?: number; message?: string } & Partial<T> = {};
+      let body: Parameters<typeof answeredError>[0] & Partial<T> = {};
       try {
         body = JSON.parse(xhr.responseText) as typeof body;
       } catch {
@@ -1626,16 +1661,11 @@ function xhrUpload<T>(
         resolve(body as T);
         return;
       }
-      reject(
-        new BazaarError(
-          body.type ?? ErrorTypes.Unspecified,
-          body.message ?? "Upload failed",
-        ),
-      );
+      reject(answeredError(body, body.message ?? "Upload failed"));
     };
 
     xhr.onerror = () => {
-      reject(new BazaarError(ErrorTypes.Unspecified, "Network error"));
+      reject(new BazaarError(ErrorTypes.Offline, "Network error"));
     };
 
     xhr.send(formData);
@@ -1644,12 +1674,8 @@ function xhrUpload<T>(
 
 /** The error a failed REST call answered with */
 async function restError(resp: Response, fallback: string) {
-  const body = (await resp.json().catch(() => ({}))) as {
-    type?: number;
-    message?: string;
-  };
-  return new BazaarError(
-    body.type ?? ErrorTypes.Unspecified,
-    body.message ?? fallback,
-  );
+  const body = (await resp.json().catch(() => ({}))) as Parameters<
+    typeof answeredError
+  >[0];
+  return answeredError(body, body.message ?? fallback);
 }

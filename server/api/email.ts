@@ -237,7 +237,7 @@ export const emailSendMessage = function (config: ServerConfig) {
       targetUsers.length,
     );
     if (refusal) {
-      callback({ error: requestLimitError(refusal.message) });
+      callback({ error: requestLimitError(refusal) });
       return;
     }
 
@@ -360,7 +360,7 @@ export const emailSendCalendarInvite = function (config: ServerConfig) {
       targetUsers.length,
     );
     if (refusal) {
-      callback({ error: requestLimitError(refusal.message) });
+      callback({ error: requestLimitError(refusal) });
       return;
     }
 

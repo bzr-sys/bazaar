@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import {
   arrayMirrorSubscribeListener,
   BazaarApp,
+  ErrorTypes,
   GranteeType,
   PermissionType,
   type BazaarContext,
@@ -143,6 +144,53 @@ describe("Connection", () => {
     expect(await app.collections.list()).toBeInstanceOf(Array);
   }, 20000);
 
+  it("the app sees the connection go and come back", async () => {
+    const onApiDisconnect = vi.fn(async () => {});
+    const app = appWithToken(client.auth.accessToken, { onApiDisconnect });
+    await connected(app);
+    expect(app.isConnected()).toBe(true);
+
+    await dropConnection(app);
+    expect(app.isConnected()).toBe(false);
+    await vi.waitFor(() => expect(onApiDisconnect).toHaveBeenCalledOnce());
+    await connected(app);
+    expect(app.isConnected()).toBe(true);
+    expect(onApiDisconnect).toHaveBeenCalledOnce();
+  }, 20000);
+
+  it("a subscription that can't come back tells its listener", async () => {
+    const owner = await createTestClient();
+    const name = uniqueCollectionName("reconnect_gone");
+    const col = owner.bzr.collection<Note>(name, {
+      onCreate: async () => {
+        await owner.bzr.permissions.create({
+          collectionName: name,
+          granteeType: GranteeType.ANY,
+          types: [PermissionType.READ],
+        });
+      },
+    });
+    await col.insertOne({ title: "first" });
+
+    const reader = appWithToken(client.auth.accessToken);
+    const ctx = await reader.createContext({ ownerId: owner.userId });
+    const onError = vi.fn();
+    await ctx.collection<Note>(name).subscribeAll({}, { onError });
+
+    await dropConnection(reader);
+    for (const permission of await owner.bzr.permissions.list({
+      collectionName: name,
+    })) {
+      await owner.bzr.permissions.delete(permission.id);
+    }
+    await vi.waitFor(() => expect(onError).toHaveBeenCalledOnce(), {
+      timeout: 8000,
+    });
+    expect(onError.mock.calls[0]![0]).toMatchObject({
+      type: ErrorTypes.NoPermission,
+    });
+  }, 20000);
+
   it("a call while reconnecting waits for the connection", async () => {
     const app = appWithToken(client.auth.accessToken);
     await connected(app);
@@ -160,9 +208,13 @@ describe("Connection", () => {
       loginRedirectUri: LOGIN_REDIRECT_URI,
       onApiConnectError,
     });
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // A call gives up after 10 seconds, as offline
+    await expect(app.collections.list()).rejects.toMatchObject({
+      type: ErrorTypes.Offline,
+    });
     expect(onApiConnectError).not.toHaveBeenCalled();
     expect(app.isLoggedIn()).toBe(true);
+    expect(app.isConnected()).toBe(false);
     (
       app as unknown as { connection: { close: () => void } }
     ).connection.close();

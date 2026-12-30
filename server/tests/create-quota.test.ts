@@ -79,6 +79,7 @@ for (const { factory, name } of getDbCases()) {
       expect(collection.error).toEqual({
         type: ErrorTypes.NoSpace,
         message: neutralRefusals.storage,
+        limit: { name: "storage", whose: "app" },
       });
       const table = await emit("tables:create", {
         tableName: "items",
@@ -87,6 +88,7 @@ for (const { factory, name } of getDbCases()) {
       expect(table.error).toEqual({
         type: ErrorTypes.NoSpace,
         message: neutralRefusals.storage,
+        limit: { name: "storage", whose: "app" },
       });
 
       expect((await emit("collections:list", {})).data).not.toContain("labels");

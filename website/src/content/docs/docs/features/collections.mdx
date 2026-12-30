@@ -235,6 +235,7 @@ type SubscribeListener<T extends Doc> = {
   onChange?: (oldDoc: T, newDoc: T) => void;
   onDelete?: (doc: T) => void;
   onInitial?: (doc: T) => void;
+  onError?: (error: unknown) => void;
 };
 ```
 
@@ -311,6 +312,8 @@ const unsubscribe = await exampleCollection.subscribeOne(
 ### Connection Losses
 
 A subscription lasts over connection losses. Once the connection is back, your listener gets `onAdd`, `onChange` and `onDelete` for what changed meanwhile, so a mirrored array or object catches up by itself.
+
+If the subscription can't come back, e.g. because the owner took away the user's permission meanwhile, your listener's `onError` gets the [`BazaarError`](/docs/features/errors). It's tried again on the next reconnect. Without `onError`, it goes to the console.
 
 ### Reserved field names and values
 

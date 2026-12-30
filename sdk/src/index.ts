@@ -22,6 +22,7 @@ import { BazaarContext } from "./api/context.js";
 import { EmailAPI } from "./api/email.js";
 import { MarketAPI, MonetizationAPI } from "./api/market.js";
 import { FilesAPI } from "./api/files.js";
+import { BazaarError } from "./utils/index.js";
 
 /**
  * Types of errors that can return from the API
@@ -32,6 +33,8 @@ export {
   isUserDoesNotExistError,
   isNoAppUserError,
   isNoPermissionError,
+  isLimitError,
+  isOfflineError,
   arrayMirrorSubscribeListener,
   objectMirrorSubscribeListener,
   noSharingNotification,
@@ -92,6 +95,8 @@ export type {
   AnyDoc,
   DeepPartial,
   SubscribeListener,
+  LimitDetails,
+  LimitName,
   BazaarOptions,
   APIOptions,
   CollectionOptions,
@@ -221,6 +226,12 @@ export class BazaarApp {
         console.error("API connection error:", message);
       },
     );
+    this.connection.onDisconnect = async () => {
+      await options.onApiDisconnect?.(this);
+    };
+    this.limitCallback = options.onLimitReached;
+    this.connection.onLimitReached = this.limitReached;
+    this.connection.onAnswered = this.answered;
     this.api = new API({ bazaarUri: this.bazaarUri }, this.connection);
     this.connection.connect();
 
@@ -282,6 +293,69 @@ export class BazaarApp {
       await f(this, message);
     };
   }
+
+  /**
+   * Sets a callback function an app can run when the connection to the API is
+   * lost, e.g. to show "offline". The connection keeps trying by itself:
+   * `onApiConnect` runs once it's back.
+   */
+  onApiDisconnect(f: (bzr: BazaarApp) => Promise<void>) {
+    this.connection.onDisconnect = async () => {
+      await f(this);
+    };
+  }
+
+  /**
+   * Whether the connection to the API is up. Calls made while it's down wait
+   * for it, up to 10 seconds, then throw a `BazaarError` of type `Offline`.
+   */
+  isConnected(): boolean {
+    return this.connection.connected;
+  }
+
+  /**
+   * Sets a callback function an app can run when a call is refused over a
+   * limit, e.g. to tell the user their storage is full. Once per limit: again
+   * only after a call it refused went through. Each refused call still throws.
+   * The error's `limit` says which limit, and whose it is.
+   */
+  onLimitReached(f: (bzr: BazaarApp, error: BazaarError) => Promise<void>) {
+    this.limitCallback = f;
+  }
+
+  private limitCallback?: BazaarOptions["onLimitReached"];
+
+  /** Limits reported, each with the calls it refused since */
+  private limitsReported = new Map<string, Set<string>>();
+
+  /** Runs `onLimitReached` for a call refused on any connection, once per limit */
+  private limitReached = (error: BazaarError, call: string): void => {
+    const key =
+      error.limit == null
+        ? String(error.type)
+        : `${error.limit.name} ${error.limit.whose}`;
+    const refused = this.limitsReported.get(key);
+    if (refused) {
+      refused.add(call);
+      return;
+    }
+    this.limitsReported.set(key, new Set([call]));
+
+    const callback = this.limitCallback;
+    if (callback === undefined) return;
+    Promise.resolve()
+      .then(() => callback(this, error))
+      .catch((e: unknown) => {
+        console.error("onLimitReached failed:", e);
+      });
+  };
+
+  /** A call went through: the limits that refused it are lifted */
+  private answered = (call: string): void => {
+    for (const [key, refused] of this.limitsReported) {
+      if (refused.has(call)) this.limitsReported.delete(key);
+    }
+  };
 
   //
   // Login methods
@@ -398,6 +472,8 @@ export class BazaarApp {
         },
         () => this.otherConnections.delete(uri),
       );
+      connection.onLimitReached = this.limitReached;
+      connection.onAnswered = this.answered;
       connection.connect();
       this.otherConnections.set(uri, connection);
     }

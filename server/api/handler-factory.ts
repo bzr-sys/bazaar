@@ -292,7 +292,7 @@ export function refuseOverSubscriptionCap(
   const message = overSubscriptionCap(socket);
   if (message == null) return false;
   cursor.close();
-  callback({ error: requestLimitError(message) });
+  callback({ error: requestLimitError({ message, limit: "subscriptions" }) });
   return true;
 }
 

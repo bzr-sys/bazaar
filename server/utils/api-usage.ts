@@ -195,6 +195,7 @@ export function createApiUsage(
       return {
         message: limits().refusals.apiCalls(label),
         retryAfterSeconds: secondsToNextMonth(now),
+        limit: "apiCalls",
       };
     },
     flush: () => counter.flush(),

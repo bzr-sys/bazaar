@@ -174,6 +174,12 @@ async function hasRoom(
   return true;
 }
 
+/** The user's own storage, or another user's or an org's */
+const whoseStorage = (
+  owner: UserRecord | Organization,
+  userId: string,
+): "yours" | "other" => (owner.id === userId ? "yours" : "other");
+
 /**
  * Check if the CollectionDB owner has storage quota remaining.
  * Returns ok if under quota, err with noSpaceError if over.
@@ -193,13 +199,13 @@ export async function checkStorageQuota(
     const used = owner.appDbStorageUsedBytes ?? 0;
     return (await hasRoom(deps, { ...pool, apps: true, used, limit }, write))
       ? ok(undefined)
-      : err(noSpaceError().error);
+      : err(noSpaceError("storage", "app").error);
   }
   const limit = limits().storageLimit(owner, StorageKind.DB, isOrgTeam);
   const used = (owner.dbStorageUsedBytes as number) || 0;
   return (await hasRoom(deps, { ...pool, apps: false, used, limit }, write))
     ? ok(undefined)
-    : err(noSpaceError().error);
+    : err(noSpaceError("storage", whoseStorage(owner, userId)).error);
 }
 
 /**
@@ -221,11 +227,11 @@ export async function checkBlobStorageQuota(
     const used = owner.appBlobStorageUsedBytes ?? 0;
     return (await hasRoom(deps, { ...pool, apps: true, used, limit }, write))
       ? ok(undefined)
-      : err(noSpaceError().error);
+      : err(noSpaceError("files", "app").error);
   }
   const limit = limits().storageLimit(owner, StorageKind.BLOB, isOrgTeam);
   const used = (owner.blobStorageUsedBytes as number) || 0;
   return (await hasRoom(deps, { ...pool, apps: false, used, limit }, write))
     ? ok(undefined)
-    : err(noSpaceError().error);
+    : err(noSpaceError("files", whoseStorage(owner, userId)).error);
 }

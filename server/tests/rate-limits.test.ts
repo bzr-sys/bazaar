@@ -203,6 +203,11 @@ for (const { factory, name } of getDbCases()) {
             message: expect.stringContaining(
               `You reached your request limit for ${event} (1200 per minute)`,
             ),
+            limit: {
+              name: "rate",
+              whose: "yours",
+              retryAfterSeconds: expect.any(Number),
+            },
           });
           await apiUsage.flush();
           expect(unwrap(await dbs.stores.apiUsage.of(me))).toEqual([]);
@@ -278,6 +283,11 @@ for (const { factory, name } of getDbCases()) {
             message: expect.stringContaining(
               `You reached your request limit for email (100 recipients per hour)`,
             ),
+            limit: {
+              name: "rate",
+              whose: "yours",
+              retryAfterSeconds: expect.any(Number),
+            },
           });
           expect(sendUserEmail).not.toHaveBeenCalled();
 
@@ -350,6 +360,11 @@ for (const { factory, name } of getDbCases()) {
             `You reached your request limit for ${limit}`,
           );
           expect(Number(res.headers["retry-after"])).toBeGreaterThan(0);
+          expect(res.body.limit).toEqual({
+            name: "rate",
+            whose: "yours",
+            retryAfterSeconds: Number(res.headers["retry-after"]),
+          });
         }
 
         it("a malformed upload is 400 and counts no error", async () => {

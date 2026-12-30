@@ -197,7 +197,7 @@ export const ioEvents = function (config: ServerConfig) {
         config.watchdog.inc(known, socket.userId, socket.appId);
       if (refusal) {
         if (typeof callback === "function") {
-          callback({ error: requestLimitError(refusal.message) });
+          callback({ error: requestLimitError(refusal) });
         }
         return;
       }

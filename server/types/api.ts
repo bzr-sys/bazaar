@@ -1,3 +1,4 @@
+import type { LimitDetails } from "@bzr/bazaar-types";
 import type { Socket } from "socket.io";
 
 // Socket.IO socket with custom properties set by auth middleware
@@ -30,6 +31,8 @@ export interface SubscriptionCursor {
 export interface ApiError {
   type: number;
   message: string;
+  /** Refused over a limit: which, and whose */
+  limit?: LimitDetails;
 }
 
 export type ApiCallback = (response: {

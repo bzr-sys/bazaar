@@ -1,4 +1,5 @@
 import debug from "debug";
+import type { LimitDetails } from "@bzr/bazaar-types";
 const debugApi = debug(debugPrefix + "api");
 
 import { reservedCollectionNamePrefix } from "../db/names.ts";
@@ -41,18 +42,30 @@ export const reservedCollectionNameError = {
 };
 
 /**
- * Answer to a call over a rate limit.
+ * Answer to a call over one of the calling user's request limits.
  */
-export const requestLimitError = (message: string) => ({
-  type: ErrorTypes.RequestLimit,
-  message,
-});
+export const requestLimitError = (refusal: {
+  message: string;
+  limit: "rate" | "apiCalls" | "downloads" | "subscriptions";
+  retryAfterSeconds?: number;
+}): ApiError => {
+  const limit: LimitDetails = { name: refusal.limit, whose: "yours" };
+  if (refusal.retryAfterSeconds != null) {
+    limit.retryAfterSeconds = refusal.retryAfterSeconds;
+  }
+  return { type: ErrorTypes.RequestLimit, message: refusal.message, limit };
+};
 
-/** Callback argument for a no space error */
-export const noSpaceError = (): {
-  error: { type: number; message: string };
-} => ({
-  error: { type: ErrorTypes.NoSpace, message: limits().refusals.storage },
+/** Callback argument for a no space error: whose database or file storage is full */
+export const noSpaceError = (
+  name: "storage" | "files",
+  whose: LimitDetails["whose"],
+): { error: ApiError } => ({
+  error: {
+    type: ErrorTypes.NoSpace,
+    message: limits().refusals.storage,
+    limit: { name, whose },
+  },
 });
 
 export const getErrorMessage = (e: unknown): string => {

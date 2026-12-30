@@ -11,6 +11,7 @@ import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext } from "./helpers/context.ts";
 import { seedUserWithTeam } from "./helpers/seed.ts";
 import { noMarket, setMarket } from "../market/hooks.ts";
+import { ErrorTypes } from "../errors/api.ts";
 
 type Reply = { data?: unknown; error?: { type: number; message: string } };
 type Handler = (
@@ -106,6 +107,14 @@ for (const { factory, name } of getDbCases()) {
     it("names no address without one", async () => {
       const reply = await create();
       expect(reply.error?.message).toBe("You reached your product limit.");
+    });
+
+    it("says the limit is the seller's own", async () => {
+      const reply = await create();
+      expect(reply.error).toMatchObject({
+        type: ErrorTypes.LimitReached,
+        limit: { name: "products", whose: "yours" },
+      });
     });
   });
 }

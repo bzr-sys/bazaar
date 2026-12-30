@@ -1,6 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
 import {
+  arrayMirrorSubscribeListener,
+  BazaarError,
   deepEqual,
+  ErrorTypes,
+  isLimitError,
+  isOfflineError,
   objectMirrorSubscribeListener,
 } from "../../src/utils/index";
 
@@ -45,5 +50,28 @@ describe("objectMirrorSubscribeListener", () => {
     const listener = objectMirrorSubscribeListener<Item>({}, { onChange });
     listener.onChange({ id: "a" }, { id: "a", title: "two" });
     expect(onChange).toHaveBeenCalledWith({ id: "a" }, { id: "a", title: "two" });
+  });
+});
+
+describe("mirror listeners", () => {
+  it("pass a failed restore on to the listener", () => {
+    const onError = vi.fn();
+    const gone = new Error("gone");
+    arrayMirrorSubscribeListener([], { onError }).onError?.(gone);
+    objectMirrorSubscribeListener({}, { onError }).onError?.(gone);
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("error checks", () => {
+  it("tell limit refusals and offline apart from the rest", () => {
+    const of = (type: ErrorTypes) => new BazaarError(type, "x");
+    for (const type of [ErrorTypes.NoSpace, ErrorTypes.RequestLimit, ErrorTypes.LimitReached]) {
+      expect(isLimitError(of(type))).toBe(true);
+    }
+    expect(isLimitError(of(ErrorTypes.NoPermission))).toBe(false);
+    expect(isLimitError(new Error("x"))).toBe(false);
+    expect(isOfflineError(of(ErrorTypes.Offline))).toBe(true);
+    expect(isOfflineError(of(ErrorTypes.Unspecified))).toBe(false);
   });
 });

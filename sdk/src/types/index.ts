@@ -1,4 +1,4 @@
-import { BazaarApp } from "../index.js";
+import { BazaarApp, BazaarError } from "../index.js";
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import type { API } from "../api/raw.js";
 
@@ -47,6 +47,19 @@ export type BazaarOptions = {
    * Network and server failures don't count: the connection keeps trying, and restores subscriptions once it's back.
    */
   onApiConnectError?: (bzr: BazaarApp, message: string) => Promise<void>;
+
+  /**
+   * Provide a callback for when the connection to the API is lost, e.g. to show "offline".
+   * The connection keeps trying by itself: `onApiConnect` is called once it's back.
+   */
+  onApiDisconnect?: (bzr: BazaarApp) => Promise<void>;
+
+  /**
+   * Provide a callback for when a call is refused over a limit, e.g. to tell the user their storage is full.
+   * Once per limit: again only after a call it refused went through. Each refused call still throws.
+   * The error's `limit` says which limit, and whose it is.
+   */
+  onLimitReached?: (bzr: BazaarApp, error: BazaarError) => Promise<void>;
 };
 
 export type AuthOptions = {
