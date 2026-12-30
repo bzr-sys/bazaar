@@ -312,6 +312,13 @@ export interface OrgView {
 const orgPublic = ["id", "handle", "name"];
 const orgInvitee = [...orgPublic, "admins"];
 const orgMember = [...orgInvitee, "createdAt"];
+/** The org's storage used, its own and its app storage pool's */
+const orgUsage = [
+  "dbStorageUsedBytes",
+  "blobStorageUsedBytes",
+  "appDbStorageUsedBytes",
+  "appBlobStorageUsedBytes",
+];
 const views = {
   public: {
     org: orgPublic,
@@ -330,7 +337,7 @@ const views = {
     team: { admins: "all", members: "all", invites: "all", requests: "all" },
   },
   owner: {
-    org: orgMember,
+    org: [...orgMember, ...orgUsage],
     team: { admins: "all", members: "all", invites: "all", requests: "all" },
   },
 } as const satisfies Record<string, OrgView>;
@@ -342,7 +349,7 @@ const views = {
 export const orgRules: Rule<typeof orgViewerDims, OrgView>[] = [
   {
     id: "owner",
-    text: "Owners see what members see, and manage it",
+    text: "Owners see what members see and its storage used, and manage it",
     when: { owner: ["yes"] },
     then: views.owner,
   },
@@ -448,6 +455,15 @@ export const ownUserFields = [
 
 /** What `/users` adds to your own record: the limits on your storage and app storage pool */
 export const ownUserPool = [
+  "dbStorageLimitBytes",
+  "blobStorageLimitBytes",
+  "appDbStorageLimitBytes",
+  "appBlobStorageLimitBytes",
+];
+
+/** What `GET /organizations` (one or all yours) adds for owners: the org's storage used (0 before it's measured) and the limits on it and its app storage pool */
+export const orgPool = [
+  ...orgUsage,
   "dbStorageLimitBytes",
   "blobStorageLimitBytes",
   "appDbStorageLimitBytes",

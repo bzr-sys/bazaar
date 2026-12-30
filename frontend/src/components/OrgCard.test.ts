@@ -55,7 +55,7 @@ describe("OrgCard", () => {
   let host: HTMLDivElement;
   let app: App;
 
-  async function mountCard(data: typeof org = org) {
+  async function mountCard(data: Record<string, unknown> = org) {
     httpGet.mockImplementation((url: string) => {
       if (url === "/organizations/org-1") return Promise.resolve({ data });
       if (url.startsWith("/users/")) {
@@ -141,5 +141,31 @@ describe("OrgCard", () => {
     await flush();
     expect(accept.disabled).toBe(false);
     expect(useStateStore().alerts.map((a) => a.message)).toContain("nope");
+  });
+
+  const group = (label: string) =>
+    host.querySelector(`[role='group'][aria-label="${label}"]`)?.textContent;
+
+  it("shows owners the org's storage and its apps' pool, used of the limit", async () => {
+    await mountCard({
+      ...org,
+      dbStorageUsedBytes: 250_000,
+      dbStorageLimitBytes: 1_000_000,
+      blobStorageUsedBytes: 0,
+      blobStorageLimitBytes: null,
+      appDbStorageUsedBytes: 100_000,
+      appDbStorageLimitBytes: 400_000,
+      appBlobStorageUsedBytes: 0,
+      appBlobStorageLimitBytes: 800_000,
+    });
+    expect(host.textContent).toContain("Storage");
+    expect(group("Database")).toContain("25% of");
+    expect(group("Files")).not.toContain("% of");
+    expect(group("Apps' own data")).toContain("25% of");
+  });
+
+  it("shows no storage without it (not an owner)", async () => {
+    await mountCard();
+    expect(group("Database")).toBeUndefined();
   });
 });

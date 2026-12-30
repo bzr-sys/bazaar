@@ -110,7 +110,13 @@ const orgFields = {
   invitee: inviteeFields,
   member: memberFields,
   teamAdmin: memberFields,
-  owner: memberFields,
+  owner: [
+    ...memberFields,
+    "dbStorageUsedBytes",
+    "blobStorageUsedBytes",
+    "appDbStorageUsedBytes",
+    "appBlobStorageUsedBytes",
+  ],
 } as const satisfies Record<OrgTier, readonly (keyof Organization)[]>;
 
 /** An org at a tier */

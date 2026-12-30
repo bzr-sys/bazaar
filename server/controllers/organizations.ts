@@ -6,7 +6,7 @@ import { handleValidation } from "./login.ts";
 import { claimHandle, releaseHandle } from "../utils/handles.ts";
 import { debugPrefix } from "../utils/names.ts";
 import { safeTry } from "../utils/safe-try.ts";
-import { orgTier, orgView, teamFor } from "../utils/shown.ts";
+import { orgTier, orgView, teamFor, type OrgTier } from "../utils/shown.ts";
 import {
   createRestHandler,
   sendNullable,
@@ -17,6 +17,9 @@ import debug from "debug";
 import { syncOrgAppTeams } from "../utils/app-team.ts";
 import { joinPrimaryTeam } from "../utils/team-membership.ts";
 import { orgsCreatedTotal } from "../metrics.ts";
+import { limits } from "../limits/hooks.ts";
+import { appStoragePool } from "../db/lifecycle/quota.ts";
+import type { BazaarStores } from "../bazaar/stores.ts";
 
 const debugEmail = debug(debugPrefix + "email");
 
@@ -32,6 +35,31 @@ const createOrgSchema = Joi.object({
 const adminUserIdSchema = Joi.object({
   userId: Joi.string().required(),
 });
+
+/**
+ * What an org's owners see of its storage, besides the used bytes `orgView`
+ * shows them: those before the first space check, and the limits (null: none)
+ * on its own storage and its app storage pool (for the DBs of its apps)
+ */
+async function orgStorage(
+  stores: Pick<BazaarStores, "users" | "teams" | "orgs">,
+  org: Organization,
+  tier: OrgTier,
+) {
+  if (tier !== "owner") return {};
+  const finite = (n: number) => (Number.isFinite(n) ? n : null);
+  const pool = await appStoragePool(stores, org);
+  return {
+    dbStorageUsedBytes: 0,
+    blobStorageUsedBytes: 0,
+    appDbStorageUsedBytes: 0,
+    appBlobStorageUsedBytes: 0,
+    dbStorageLimitBytes: finite(limits().storageLimit(org, "db", true)),
+    blobStorageLimitBytes: finite(limits().storageLimit(org, "blob", true)),
+    appDbStorageLimitBytes: finite(pool.db),
+    appBlobStorageLimitBytes: finite(pool.blob),
+  };
+}
 
 /**
  * Get organizations you are associated with
@@ -61,6 +89,7 @@ export const getMyOrgs = createRestHandler(
       if (org) {
         const tier = orgTier(org, team, userId);
         orgs.push({
+          ...(await orgStorage(stores, org, tier)),
           ...orgView(org, tier, config.extensions?.shown),
           primaryTeam: teamFor(team, userId, tier),
         });
@@ -98,6 +127,7 @@ export const getOrg = createRestHandler(
 
     const tier = orgTier(org, team, userId);
     res.status(200).send({
+      ...(await orgStorage(stores, org, tier)),
       ...orgView(org, tier, config.extensions?.shown),
       primaryTeam: teamFor(team, userId, tier),
     });

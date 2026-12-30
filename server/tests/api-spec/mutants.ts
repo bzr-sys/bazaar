@@ -89,7 +89,13 @@ export const mutants: Mutant[] = [
   [
     "an org shows everything to anyone",
     "controllers/organizations.ts",
-    "    res.status(200).send({\n      ...orgView(org, tier, config.extensions?.shown),\n      primaryTeam: teamFor(team, userId, tier),\n    });",
+    "    res.status(200).send({\n      ...(await orgStorage(stores, org, tier)),\n      ...orgView(org, tier, config.extensions?.shown),\n      primaryTeam: teamFor(team, userId, tier),\n    });",
     "    res.status(200).send({ ...org, primaryTeam: team });",
+  ],
+  [
+    "an org's storage to every viewer",
+    "controllers/organizations.ts",
+    '  if (tier !== "owner") return {};\n',
+    "",
   ],
 ];

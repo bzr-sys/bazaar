@@ -83,6 +83,8 @@ export const blocks: Record<string, () => string> = {
       "",
       table(perm.orgViewerDims, perm.orgRules, orgView),
       "",
+      `To owners, \`GET /organizations\` (one org, or yours) adds ${list(perm.orgPool)}: used bytes before the org's storage is measured are 0, a limit is null without one.`,
+      "",
       "An org, to an app (`organizations:get`; `organizations:list` with its primary team):",
       "",
       table(perm.orgViewerDims, perm.appOrgRules, orgView),

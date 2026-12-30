@@ -9,6 +9,7 @@ import AvatarInitials from "./AvatarInitials.vue";
 import CopyField from "./CopyField.vue";
 import OrgDatabases from "./OrgDatabases.vue";
 import OrgDomains from "./OrgDomains.vue";
+import StorageUsage, { type Usage } from "./StorageUsage.vue";
 import TeamPermissions from "./TeamPermissions.vue";
 import { useOrgStatus } from "@/composables/orgStatus";
 import { extensions } from "@/extensions";
@@ -43,6 +44,22 @@ async function fetchOrg() {
     loadError.value = getHttpErrorMessage(e);
   }
 }
+
+// Owners get the org's storage: used, and the limits on it and its apps' pool
+const usage: ComputedRef<Usage | null> = computed(() => {
+  const o = org.value;
+  if (o?.dbStorageUsedBytes == null) return null;
+  return {
+    dbStorageUsedBytes: o.dbStorageUsedBytes,
+    dbStorageLimitBytes: o.dbStorageLimitBytes ?? null,
+    blobStorageUsedBytes: o.blobStorageUsedBytes ?? 0,
+    blobStorageLimitBytes: o.blobStorageLimitBytes ?? null,
+    appDbStorageUsedBytes: o.appDbStorageUsedBytes ?? 0,
+    appDbStorageLimitBytes: o.appDbStorageLimitBytes ?? null,
+    appBlobStorageUsedBytes: o.appBlobStorageUsedBytes ?? 0,
+    appBlobStorageLimitBytes: o.appBlobStorageLimitBytes ?? null,
+  };
+});
 
 const isOrgAdmin: ComputedRef<boolean> = computed(() => {
   if (!org.value) {
@@ -690,6 +707,12 @@ function acceptRequest(teamId: string, userId: string) {
       <p v-if="orgApps.length === 0" class="pt-1 text-sm opacity-50">
         This organization doesn't own any apps yet.
       </p>
+    </section>
+
+    <!-- The org's storage, to its owners -->
+    <section v-if="usage && !isModal">
+      <h2 class="eyebrow pb-2">Storage</h2>
+      <StorageUsage :usage="usage" />
     </section>
 
     <!-- The org's data in apps -->

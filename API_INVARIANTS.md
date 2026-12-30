@@ -33,11 +33,13 @@ What clients see (`perm-spec`, `api-spec`). An org, by viewer (`owner`: in its `
 
 | Rule | owner | primaryTeam | Outcome |
 | --- | --- | --- | --- |
-| Owners see what members see, and manage it | yes | any | `id`, `handle`, `name`, `admins`, `createdAt`; team admins: all, members: all, invites: all, requests: all |
+| Owners see what members see and its storage used, and manage it | yes | any | `id`, `handle`, `name`, `admins`, `createdAt`, `dbStorageUsedBytes`, `blobStorageUsedBytes`, `appDbStorageUsedBytes`, `appBlobStorageUsedBytes`; team admins: all, members: all, invites: all, requests: all |
 | Admins of its primary team also see who's invited and who asked | no | admin | `id`, `handle`, `name`, `admins`, `createdAt`; team admins: all, members: all, invites: all, requests: all |
 | Members also see its members and creation date | no | member | `id`, `handle`, `name`, `admins`, `createdAt`; team admins: all, members: all, invites: own, requests: own |
 | Invitees also see its owners and its team's admins | no | invited | `id`, `handle`, `name`, `admins`; team admins: all, members: none, invites: own, requests: own |
 | Anyone, requesters too, sees its ID, handle, name, and their own request | no | requested, none, unknown | `id`, `handle`, `name`; team admins: none, members: none, invites: own, requests: own |
+
+To owners, `GET /organizations` (one org, or yours) adds `dbStorageUsedBytes`, `blobStorageUsedBytes`, `appDbStorageUsedBytes`, `appBlobStorageUsedBytes`, `dbStorageLimitBytes`, `blobStorageLimitBytes`, `appDbStorageLimitBytes`, `appBlobStorageLimitBytes`: used bytes before the org's storage is measured are 0, a limit is null without one.
 
 An org, to an app (`organizations:get`; `organizations:list` with its primary team):
 

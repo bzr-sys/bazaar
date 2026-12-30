@@ -18,6 +18,7 @@ import { getDbCases } from "../helpers/db-cases.ts";
 import { createTestContext, type TestContext } from "../helpers/context.ts";
 import { cases, checkRules, decide, type Case } from "../spec/decide.ts";
 import {
+  orgPool,
   orgRules,
   ownUserFields,
   ownUserPool,
@@ -327,9 +328,13 @@ for (const t of getDbCases()) {
         } & Record<string, unknown>;
         const { org: fields, team: seen } = decide(orgRules, v).then;
         expect(Object.keys(shown).sort(), viewer).toEqual(
-          Object.keys(record)
-            .filter((k) => fields.includes(k))
-            .sort(),
+          [
+            ...new Set([
+              ...Object.keys(record).filter((k) => fields.includes(k)),
+              // GET adds the org's storage for owners
+              ...(v.owner === "yes" ? orgPool : []),
+            ]),
+          ].sort(),
         );
         for (const list of [
           "admins",
