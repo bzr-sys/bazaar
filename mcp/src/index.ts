@@ -13,6 +13,7 @@ export { TokenAuth } from "./auth/token-auth.ts";
 export { DevMockProvider, stopOnStdinClose } from "./dev/dev-provider.ts";
 export type { MockCommand } from "./dev/mock-process.ts";
 export { runMockChild } from "./dev/mock-child.ts";
+export { deploySite, siteFiles } from "./site-files.ts";
 export type { LocalFiles } from "./tools/format.ts";
 export { BrowserConnect, type Login } from "./auth/browser-connect.ts";
 export { BazaarToolError } from "./errors.ts";

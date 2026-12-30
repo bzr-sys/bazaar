@@ -10,6 +10,8 @@ export { redact };
 
 export type RequestOptions = {
   json?: unknown;
+  /** A raw body (a file) */
+  bytes?: Uint8Array<ArrayBuffer>;
   form?: Record<string, string>;
   /** Send the Authorization header (default true). */
   auth?: boolean;
@@ -75,10 +77,13 @@ export async function request<T>(
 ): Promise<T> {
   const headers: Record<string, string> = { accept: "application/json" };
   if (opts.auth !== false) headers.authorization = `Bearer ${token}`;
-  let body: string | undefined;
+  let body: string | Uint8Array<ArrayBuffer> | undefined;
   if (opts.json !== undefined) {
     headers["content-type"] = "application/json";
     body = JSON.stringify(opts.json);
+  } else if (opts.bytes) {
+    headers["content-type"] = "application/octet-stream";
+    body = opts.bytes;
   } else if (opts.form) {
     headers["content-type"] = "application/x-www-form-urlencoded";
     body = new URLSearchParams(opts.form).toString();

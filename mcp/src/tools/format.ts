@@ -15,6 +15,8 @@ export type ToolContext = {
   connect?: ConnectFlow;
   /** Tools that use files on this computer (collection_export); none on a hosted server */
   files?: LocalFiles;
+  /** A hosted server's own address, for what it asks to be run elsewhere (apps_deploy's upload) */
+  publicUrl?: string;
 };
 
 /** Files on the computer the server runs on, for a server that runs on the user's own */

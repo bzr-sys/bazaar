@@ -27,6 +27,11 @@ import {
   getSitesDomain,
   putDeployFile,
 } from "../controllers/sites.ts";
+import {
+  authenticateUpload,
+  createUploadLink,
+  uploadSite,
+} from "../controllers/site-upload.ts";
 
 const iconUpload = multer({
   storage: multer.memoryStorage(),
@@ -48,6 +53,13 @@ export const appRouter = (config: ServerConfig): express.Router => {
   // Site deploys: tools (bzr deploy) may too
   router.post("/:appId/deploys", write, createDeploy(config));
   router.delete("/:appId/deploys", write, deleteDeploys(config));
+  // A whole site in one request, by a link: the MCP tools' apps_deploy
+  router.post("/:appId/deploys/upload-link", write, createUploadLink(config));
+  router.put(
+    "/:appId/deploys/upload",
+    authenticateUpload(config),
+    uploadSite(config),
+  );
   router.put(
     "/:appId/deploys/:deployId/files/*path",
     write,

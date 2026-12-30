@@ -43,7 +43,7 @@ export const register: ToolModule = (server, ctx) => {
     "apps_create",
     {
       description:
-        "Creates a new Bazaar app. If url is omitted it is the app's own site address, where `bzr apps deploy` puts its files; if redirectUris is omitted it is set to the app's URL. The result states the redirect URIs that were registered.",
+        "Creates a new Bazaar app. If url is omitted it is the app's own site address, where apps_deploy (or `bzr apps deploy`) puts its files; if redirectUris is omitted it is set to the app's URL. The result states the redirect URIs that were registered.",
       inputSchema: {
         name: z.string().min(1),
         url: z

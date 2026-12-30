@@ -224,6 +224,29 @@ for (const { factory, name } of getDbCases()) {
         });
       });
 
+      it("gives apps their public site address, not the one the tools call", async () => {
+        const token = await connect(await login("mcpsite@example.com"));
+        const sc = ctx().serverConfig as unknown as Record<string, unknown>;
+        sc.sitesDomain = "sites.test";
+        sc.publicUrl = () => "https://api.bazaar.test";
+        try {
+          const { call } = await mcp(token);
+          const created = await call("apps_create", { name: "Sited" });
+          expect(created.isError, created.text).toBe(false);
+          const [app] = JSON.parse((await call("apps_list", {})).text) as {
+            url: string;
+            redirectUris: string[];
+            siteUrl: string;
+          }[];
+          expect(app!.siteUrl).toMatch(/^https:\/\/sited-\w{5}\.sites\.test$/);
+          expect(app!.url).toBe(app!.siteUrl);
+          expect(app!.redirectUris).toEqual([app!.siteUrl]);
+        } finally {
+          delete sc.sitesDomain;
+          delete sc.publicUrl;
+        }
+      });
+
       it("serves the tools with a tool token: apps, then the app's data", async () => {
         const jwt = await login("mcptools@example.com");
         const { client, call } = await mcp(await connect(jwt));

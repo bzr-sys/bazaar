@@ -7,7 +7,12 @@ import type { BazaarStores } from "../bazaar/stores.ts";
 import type { SessionRecord, ToolLogin } from "../types/db-records.ts";
 import { ok, type Result } from "../types/result.ts";
 import { appAdmins } from "../utils/app-team.ts";
-import { dataScopes, reaches, toolDataMessage } from "./index.ts";
+import {
+  dataScopes,
+  reaches,
+  toolDataMessage,
+  type ToolScope,
+} from "./index.ts";
 
 export const toolGrantEndedMessage = "The tool's connection ended";
 
@@ -29,12 +34,13 @@ export function inUse(session: SessionRecord): session is ToolLogin {
   );
 }
 
-/** Why tool login `grantId` of `userId` no longer reaches `appId`'s data, if so */
+/** Why tool login `grantId` of `userId` no longer reaches `appId` with one of `scopes` (its data), if so */
 export async function toolTokenRefusal(
   stores: BazaarStores,
   grantId: string,
   userId: string,
   appId: string,
+  scopes: ToolScope[] = dataScopes,
 ): Promise<Result<string | undefined, { message: string }>> {
   const found = await stores.sessions.getById(grantId);
   if (!found.success) return found;
@@ -43,7 +49,7 @@ export async function toolTokenRefusal(
     grant == null ||
     grant.userId !== userId ||
     !inUse(grant) ||
-    !dataScopes.some((s) => grant.scope.includes(s)) ||
+    !scopes.some((s) => grant.scope.includes(s)) ||
     !reaches(grant.apps, appId)
   ) {
     return ok(toolGrantEndedMessage);
