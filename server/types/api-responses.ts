@@ -172,6 +172,16 @@ export type Org = Prettify<
     // REST returns the team record with invites and requests, as far as the tier shows them.
     primaryTeam: Team;
     createdAt?: string;
+    /** Owners only: the org's storage, as `MyUser`'s; limits null: none */
+    dbStorageUsedBytes?: number;
+    blobStorageUsedBytes?: number;
+    dbStorageLimitBytes?: number | null;
+    blobStorageLimitBytes?: number | null;
+    /** Owners only: app storage pool, for the DBs of the org's apps */
+    appDbStorageUsedBytes?: number;
+    appDbStorageLimitBytes?: number | null;
+    appBlobStorageUsedBytes?: number;
+    appBlobStorageLimitBytes?: number | null;
   }
 >;
 
