@@ -355,6 +355,37 @@ export type SubscribeListener<T extends Doc> = {
 // ── Errors ───────────────────────────────────────────────────────────
 
 /**
+ * What kind of error a call failed with: `BazaarError.type` in the SDK, and
+ * `type` in the server's answers
+ */
+export enum ErrorTypes {
+  BadRequest = 0,
+  Unspecified = 1,
+  NoPermission = 2,
+  ReservedCollectionName = 3,
+  CollectionDoesNotExist = 4,
+  DatabaseDoesNotExist = 5,
+  AlreadyExists = 6,
+
+  // Entity does not exist
+  UserDoesNotExist = 11,
+  OrgDoesNotExist = 12,
+  TeamDoesNotExist = 13,
+  FileDoesNotExist = 14,
+
+  // Limits
+  NoSpace = 21,
+  RequestLimit = 22,
+  LimitReached = 23,
+
+  // Account state
+  ProfileIncomplete = 31,
+
+  // The SDK's own, never sent by the server: Bazaar couldn't be reached
+  Offline = 41,
+}
+
+/**
  * Which limit refused a call: database storage, file storage, monthly API
  * calls, monthly downloads, a short-term rate, open subscriptions, products
  */

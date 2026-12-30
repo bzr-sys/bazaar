@@ -10,9 +10,6 @@ export type ProfileFields = {
   name?: string | null;
 };
 
-/** Error type for an action that needs a finished profile (see ErrorTypes). */
-export const profileIncompleteErrorType = 31;
-
 function isMissing(value: string | null | undefined): boolean {
   return value == null || value === "";
 }

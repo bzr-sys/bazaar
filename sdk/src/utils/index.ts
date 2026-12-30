@@ -1,40 +1,12 @@
 import {
   type Doc,
+  ErrorTypes,
   type LimitDetails,
   SendNotification,
   type SubscribeListener,
 } from "../types/index.js";
 
-/**
- * Constant of all the error types
- *
- */
-export enum ErrorTypes {
-  BadRequest = 0,
-  Unspecified = 1,
-  NoPermission = 2,
-  ReservedCollectionName = 3,
-  CollectionDoesNotExist = 4,
-  DatabaseDoesNotExist = 5,
-  AlreadyExists = 6,
-
-  // Entity does not exist
-  UserDoesNotExist = 11,
-  OrgDoesNotExist = 12,
-  TeamDoesNotExist = 13,
-  FileDoesNotExist = 14,
-
-  // Limits
-  NoSpace = 21,
-  RequestLimit = 22,
-  LimitReached = 23,
-
-  // Account state
-  ProfileIncomplete = 31,
-
-  // The SDK's own: Bazaar couldn't be reached
-  Offline = 41,
-}
+export { ErrorTypes };
 
 /**
  *

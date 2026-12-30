@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@bzr/bazaar-server": "workspace:*",
+    "@bzr/bazaar-types": "workspace:*",
     "@bzr/brand": "workspace:*",
     "@fontsource-variable/geist": "5.3.0",
     "@fontsource-variable/geist-mono": "5.3.0",

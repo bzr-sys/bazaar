@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { profileIncompleteErrorType } from "@bzr/bazaar-server/utils/profile.js";
+import { ErrorTypes } from "@bzr/bazaar-types";
 import {
   isProfileIncompleteResponse,
   sendToOnboarding,
@@ -12,14 +12,14 @@ describe("isProfileIncompleteResponse", () => {
     expect(
       isProfileIncompleteResponse({
         status: 403,
-        data: { type: profileIncompleteErrorType, message: "Finish" },
+        data: { type: ErrorTypes.ProfileIncomplete, message: "Finish" },
       }),
     ).toBe(true);
   });
 
   it.each([
     ["another 403", { status: 403, data: { message: "Not an admin" } }],
-    ["a 401", { status: 401, data: { type: profileIncompleteErrorType } }],
+    ["a 401", { status: 401, data: { type: ErrorTypes.ProfileIncomplete } }],
     ["no response", undefined],
     ["an empty body", { status: 403, data: "" }],
   ])("ignores %s", (_label, response) => {
