@@ -136,6 +136,9 @@ importers:
       '@bzr/bazaar-server':
         specifier: workspace:*
         version: link:../server
+      '@bzr/bazaar-types':
+        specifier: workspace:*
+        version: link:../types
       '@bzr/brand':
         specifier: workspace:*
         version: link:../brand

@@ -1,4 +1,4 @@
-import { profileIncompleteErrorType } from "@bzr/bazaar-server/utils/profile.js";
+import { ErrorTypes } from "@bzr/bazaar-types";
 import { authReturnToStore } from "@/utils/auth-return";
 
 /**
@@ -10,7 +10,7 @@ export function isProfileIncompleteResponse(
 ): boolean {
   if (response?.status !== 403) return false;
   const data = response.data as { type?: unknown } | null | undefined;
-  return data?.type === profileIncompleteErrorType;
+  return data?.type === ErrorTypes.ProfileIncomplete;
 }
 
 /**
