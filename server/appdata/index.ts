@@ -171,6 +171,11 @@ export class AppData {
     return this.factory.exists(dbName);
   }
 
+  /** Whether `backup` works here: SQLite only */
+  get canBackup(): boolean {
+    return this.factory.backup != null;
+  }
+
   /** Copy a DB into a standalone SQLite file at `dest`. */
   async backup(dbName: string, dest: string): Promise<Result<void>> {
     const backup = this.factory.backup;

@@ -129,6 +129,31 @@ for (const c of cases) {
       expect(await store.getStream(`${p}nope`, { start: 5 })).toBeNull();
     });
 
+    it("copies a blob with its type, as new; a missing one not", async () => {
+      expect(await store.copy(`${p}db1/a`, `${p}trash/db1/a`)).toBe(true);
+      expect(await store.get(`${p}trash/db1/a`)).toEqual({
+        data: Buffer.from("0123456789"),
+        contentType: "text/plain",
+      });
+      expect(await store.exists(`${p}db1/a`)).toBe(true);
+      const [copy] = await store.list(`${p}trash/db1/a`);
+      expect(Date.now() - (copy?.lastModified.getTime() ?? 0)).toBeLessThan(
+        60_000,
+      );
+      expect(await store.copy(`${p}nope`, `${p}trash/nope`)).toBe(false);
+      expect(await store.exists(`${p}trash/nope`)).toBe(false);
+    });
+
+    it("puts a file from disk", async () => {
+      const file = path.join(tmp, "upload.db");
+      fs.writeFileSync(file, "sqlite bytes");
+      await store.putFile(`${p}trash/x.db`, file, "application/vnd.sqlite3");
+      expect(await store.get(`${p}trash/x.db`)).toEqual({
+        data: Buffer.from("sqlite bytes"),
+        contentType: "application/vnd.sqlite3",
+      });
+    });
+
     it("deletes a prefix, nothing else", async () => {
       expect(await store.deletePrefix(`${p}db1/`)).toBe(2);
       expect(await store.exists(`${p}db1/a`)).toBe(false);

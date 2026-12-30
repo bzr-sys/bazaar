@@ -6,7 +6,9 @@ import {
   HeadObjectCommand,
   ListObjectsV2Command,
   DeleteObjectsCommand,
+  CopyObjectCommand,
 } from "@aws-sdk/client-s3";
+import fs from "node:fs";
 import { Readable } from "node:stream";
 import type { BlobEntry, BlobStore } from "./types.ts";
 
@@ -87,6 +89,18 @@ export function getS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
           Body: data,
           ContentType: contentType,
           Metadata: meta ? { "x-bzr-meta": JSON.stringify(meta) } : undefined,
+        }),
+      );
+    },
+
+    async putFile(key: string, file: string, contentType: string) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: fs.createReadStream(file),
+          ContentLength: fs.statSync(file).size,
+          ContentType: contentType,
         }),
       );
     },
@@ -184,6 +198,24 @@ export function getS3BlobStore(opts: S3BlobStoreOptions): BlobStore {
             etag: head.ETag ?? "",
           };
         }
+        throw e;
+      }
+    },
+
+    async copy(from: string, to: string): Promise<boolean> {
+      try {
+        // Metadata and content type go along
+        await client.send(
+          new CopyObjectCommand({
+            Bucket: bucket,
+            Key: to,
+            CopySource: `${bucket}/${from.split("/").map(encodeURIComponent).join("/")}`,
+          }),
+        );
+        return true;
+      } catch (e: unknown) {
+        if ((e as { name?: string }).name === "NoSuchKey" || status(e) === 404)
+          return false;
         throw e;
       }
     },

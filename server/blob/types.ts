@@ -52,6 +52,12 @@ export interface BlobStore {
    */
   getStream(key: string, range?: BlobRange): Promise<BlobStream | null>;
 
+  /** Store a file from disk, streamed. */
+  putFile(key: string, file: string, contentType: string): Promise<void>;
+
+  /** Copy a blob and its meta to another key, in the store. False if not found. */
+  copy(from: string, to: string): Promise<boolean>;
+
   /** Delete a blob by key. No-op if not found. */
   delete(key: string): Promise<void>;
 

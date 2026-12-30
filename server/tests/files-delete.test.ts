@@ -1,3 +1,4 @@
+import Database from "better-sqlite3";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -96,38 +97,84 @@ for (const t of getDbCases()) {
     afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
     describe("deleting a DB", () => {
-      it("deletes its files, no one else's", async () => {
+      const del = async () => {
+        const { sent, res } = fakeRes();
+        await deleteDatabase(ctx().serverConfig)(
+          {
+            user: ownerId,
+            params: { databaseName: dbName },
+          } as unknown as Request,
+          res,
+        );
+        return sent;
+      };
+
+      it("moves its files to the trash, no one else's", async () => {
         // A DB whose name starts the same
         const neighbour = `${dbName}x/f9`;
         await store.put(neighbour, Buffer.from("x"), "text/plain");
-        const { sent, res } = fakeRes();
-        await deleteDatabase(ctx().serverConfig)(
-          {
-            user: ownerId,
-            params: { databaseName: dbName },
-          } as unknown as Request,
-          res,
-        );
-        expect(sent).toEqual({ status: 200, body: { name: dbName } });
+        expect(await del()).toEqual({ status: 200, body: { name: dbName } });
         expect(await ctx().appData.exists(dbName)).toBe(false);
         expect(await store.list(`${dbName}/`)).toEqual([]);
+        expect(
+          (await store.list(`trash/${dbName}/`)).map((e) => e.key).sort(),
+        ).toEqual([`trash/${dbName}/f1`, `trash/${dbName}/f2`]);
+        // With the record, for a restore
+        const meta = JSON.parse(
+          fs.readFileSync(path.join(root, `trash/${dbName}/f1.meta`), "utf-8"),
+        ) as Record<string, unknown>;
+        expect(meta).toMatchObject({ id: "f1" });
         expect(await store.exists(neighbour)).toBe(true);
       });
 
-      it("is deleted when its files can't be", async () => {
-        vi.spyOn(store, "deletePrefix").mockRejectedValueOnce(
+      it("puts a copy of the DB in the trash, where it can", async () => {
+        expect((await del()).status).toBe(200);
+        // Made again by the app, empty, and deleted again
+        await createAppDB(ctx().dbs, dbName, ownerId);
+        expect((await del()).status).toBe(200);
+
+        const copies = (await store.list(`trash/${dbName}.`)).map((e) => e.key);
+        if (!ctx().appData.canBackup) {
+          expect(copies).toEqual([]);
+          return;
+        }
+        // One per delete: the second doesn't replace the first
+        expect(copies).toHaveLength(2);
+        for (const key of copies)
+          expect(key).toMatch(new RegExp(`^trash/${dbName}\\.[\\dTZ-]+\\.db$`));
+        const restored = path.join(root, "restored.db");
+        fs.copyFileSync(path.join(root, copies.sort()[0]!), restored);
+        const sqlite = new Database(restored, { readonly: true });
+        try {
+          const ids = sqlite
+            .prepare(`SELECT id FROM "${collectionNames.files}" ORDER BY id`)
+            .all();
+          expect(ids).toEqual([{ id: "f1" }, { id: "f2" }]);
+        } finally {
+          sqlite.close();
+        }
+      });
+
+      it("isn't deleted when its copy can't be made", async () => {
+        if (!ctx().appData.canBackup) return;
+        vi.spyOn(store, "putFile").mockRejectedValueOnce(
           new Error("storage down"),
         );
-        const { sent, res } = fakeRes();
-        await deleteDatabase(ctx().serverConfig)(
-          {
-            user: ownerId,
-            params: { databaseName: dbName },
-          } as unknown as Request,
-          res,
-        );
-        expect(sent).toEqual({ status: 200, body: { name: dbName } });
+        const sent = await del();
+        expect(sent).toEqual({
+          status: 500,
+          body: { message: "Database not deleted: storage down" },
+        });
+        expect(await ctx().appData.exists(dbName)).toBe(true);
+        expect(await store.exists(`${dbName}/f1`)).toBe(true);
+      });
+
+      it("is deleted when its files can't be moved", async () => {
+        vi.spyOn(store, "copy").mockRejectedValue(new Error("storage down"));
+        expect(await del()).toEqual({ status: 200, body: { name: dbName } });
         expect(await ctx().appData.exists(dbName)).toBe(false);
+        // Left for the sweep
+        expect(await store.exists(`${dbName}/f1`)).toBe(true);
       });
     });
 
@@ -183,17 +230,21 @@ for (const t of getDbCases()) {
         for (const { key } of await store.list("")) age(root, key, 2 * DAY);
       });
 
-      it("deletes old blobs of a DB that's gone, and those no row names", async () => {
-        const deleted = await sweepFiles(ctx().appData, store)();
-        expect(deleted.sort()).toEqual(
+      it("moves old blobs of a DB that's gone, and those no row names, to the trash", async () => {
+        const { trashed, deleted } = await sweepFiles(ctx().appData, store)();
+        expect(trashed.sort()).toEqual(
           [`${dbName}/stray`, `${gone}/g1`, `${gone}/g2`].sort(),
         );
+        expect(deleted).toEqual([]);
         expect((await store.list("")).map((e) => e.key).sort()).toEqual(
           [
             `${dbName}/f1`,
             `${dbName}/f2`,
             "audit-logs/x.jsonl",
             "icons/app1/abc",
+            `trash/${dbName}/stray`,
+            `trash/${gone}/g1`,
+            `trash/${gone}/g2`,
           ].sort(),
         );
       });
@@ -201,30 +252,51 @@ for (const t of getDbCases()) {
       it("keeps blobs younger than a day", async () => {
         age(root, `${dbName}/stray`, DAY - 60_000);
         age(root, `${gone}/g2`, DAY - 60_000);
-        const deleted = await sweepFiles(ctx().appData, store)();
-        expect(deleted).toEqual([`${gone}/g1`]);
+        const { trashed } = await sweepFiles(ctx().appData, store)();
+        expect(trashed).toEqual([`${gone}/g1`]);
         expect(await store.exists(`${dbName}/stray`)).toBe(true);
         expect(await store.exists(`${gone}/g2`)).toBe(true);
+      });
+
+      it("deletes what's been in the trash 30 days", async () => {
+        await store.put(`trash/${gone}/old`, Buffer.from("o"), "text/plain");
+        await store.put(`trash/${gone}.x.db`, Buffer.from("d"), "text/plain");
+        await store.put(`trash/${gone}/new`, Buffer.from("n"), "text/plain");
+        age(root, `trash/${gone}/old`, 30 * DAY + 60_000);
+        age(root, `trash/${gone}.x.db`, 30 * DAY + 60_000);
+        age(root, `trash/${gone}/new`, 30 * DAY - 60_000);
+        const { deleted } = await sweepFiles(ctx().appData, store)();
+        expect(deleted.sort()).toEqual(
+          [`trash/${gone}.x.db`, `trash/${gone}/old`].sort(),
+        );
+        expect(await store.exists(`trash/${gone}/old`)).toBe(false);
+        expect(await store.exists(`trash/${gone}.x.db`)).toBe(false);
+        expect(await store.exists(`trash/${gone}/new`)).toBe(true);
+        // A blob just moved there stays: the move made it new
+        expect(await store.exists(`trash/${gone}/g1`)).toBe(true);
       });
 
       it("leaves a DB it can't open: locked by a move", async () => {
         await ctx().appData.lock([dbName]);
         try {
-          const deleted = await sweepFiles(ctx().appData, store)();
-          expect(deleted.sort()).toEqual([`${gone}/g1`, `${gone}/g2`].sort());
+          const { trashed } = await sweepFiles(ctx().appData, store)();
+          expect(trashed.sort()).toEqual([`${gone}/g1`, `${gone}/g2`].sort());
           expect(await store.exists(`${dbName}/stray`)).toBe(true);
         } finally {
           ctx().appData.unlock([dbName]);
         }
       });
 
-      it("on a dry run, deletes nothing", async () => {
+      it("on a dry run, moves and deletes nothing", async () => {
+        await store.put(`trash/${gone}/old`, Buffer.from("o"), "text/plain");
+        age(root, `trash/${gone}/old`, 31 * DAY);
         const before = await store.list("");
-        const deleted = await sweepFiles(ctx().appData, store, {
+        const { trashed, deleted } = await sweepFiles(ctx().appData, store, {
           dryRun: true,
         })();
-        expect(deleted).toHaveLength(3);
-        expect(await store.list("")).toHaveLength(before.length);
+        expect(trashed).toHaveLength(3);
+        expect(deleted).toEqual([`trash/${gone}/old`]);
+        expect(await store.list("")).toEqual(before);
       });
     });
   });

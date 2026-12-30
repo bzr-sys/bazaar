@@ -31,6 +31,12 @@ function createMockBlobStore(): BlobStore & {
     async get(key: string) {
       return store.get(key) ?? null;
     },
+    async copy(from: string, to: string) {
+      const blob = store.get(from);
+      if (blob == null) return false;
+      store.set(to, blob);
+      return true;
+    },
     async delete(key: string) {
       store.delete(key);
     },
@@ -294,7 +300,7 @@ for (const t of testCases) {
     });
 
     describe("filesDelete", () => {
-      it("deletes an existing file and its blob", async () => {
+      it("deletes an existing file, its blob to the trash", async () => {
         await insertFile({
           id: "del-1",
           filename: "delete-me.txt",
@@ -309,9 +315,11 @@ for (const t of testCases) {
 
         expect(result).toMatchObject({ message: "Deleted" });
 
-        // Verify blob is gone
         const dbName = getDbName(userIdOwner, appId);
         expect(await blobStore.exists(`${dbName}/del-1`)).toBe(false);
+        expect(blobStore.store.get(`trash/${dbName}/del-1`)?.data).toEqual(
+          Buffer.from("bye"),
+        );
 
         // Verify metadata is gone
         const meta = await callApi(
@@ -330,9 +338,10 @@ for (const t of testCases) {
         });
         const dbName = getDbName(userIdOwner, appId);
         const { stores } = unwrap(await ctx().appData.open(dbName));
-        let rowAtBlobDelete: unknown = "not called";
-        vi.spyOn(blobStore, "delete").mockImplementationOnce(async () => {
-          rowAtBlobDelete = await stores.files.getById("del-2");
+        let rowAtBlobMove: unknown = "not called";
+        vi.spyOn(blobStore, "copy").mockImplementationOnce(async () => {
+          rowAtBlobMove = await stores.files.getById("del-2");
+          return true;
         });
 
         const result = await callApi(
@@ -341,17 +350,17 @@ for (const t of testCases) {
         );
 
         expect(result).toMatchObject({ message: "Deleted" });
-        expect(rowAtBlobDelete).toEqual({ success: true, value: null });
+        expect(rowAtBlobMove).toEqual({ success: true, value: null });
       });
 
-      it("a blob that can't be deleted leaves the file deleted", async () => {
+      it("a blob that can't be moved leaves the file deleted", async () => {
         await insertFile({
           id: "del-3",
           filename: "stuck.txt",
           contentType: "text/plain",
           data: Buffer.from("x"),
         });
-        vi.spyOn(blobStore, "delete").mockRejectedValueOnce(
+        vi.spyOn(blobStore, "copy").mockRejectedValueOnce(
           new Error("storage down"),
         );
 

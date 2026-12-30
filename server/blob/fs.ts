@@ -67,6 +67,13 @@ export function getFsBlobStore(basePath: string): BlobStore {
       fs.writeFileSync(metaPath(key), JSON.stringify(metaObj));
     },
 
+    async putFile(key: string, file: string, contentType: string) {
+      const filePath = resolve(key);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      fs.copyFileSync(file, filePath);
+      fs.writeFileSync(metaPath(key), JSON.stringify({ contentType }));
+    },
+
     async putIfAbsent(
       key: string,
       data: Buffer,
@@ -113,6 +120,16 @@ export function getFsBlobStore(basePath: string): BlobStore {
           ? Readable.from([])
           : fs.createReadStream("", { fd, start, end });
       return { body, contentType: contentTypeOf(key), size, start, end, etag };
+    },
+
+    async copy(from: string, to: string): Promise<boolean> {
+      if (!fs.existsSync(resolve(from))) return false;
+      fs.mkdirSync(path.dirname(resolve(to)), { recursive: true });
+      // A new file: modified now, as S3's copy
+      fs.copyFileSync(resolve(from), resolve(to));
+      if (fs.existsSync(metaPath(from)))
+        fs.copyFileSync(metaPath(from), metaPath(to));
+      return true;
     },
 
     async delete(key: string): Promise<void> {

@@ -21,6 +21,7 @@ import {
 import { createHandler, createSubscriptionHandler } from "./handler-factory.ts";
 import { safeTry } from "../utils/safe-try.ts";
 import { filesLogger } from "../logger.ts";
+import { trashBlob } from "../blob/trash.ts";
 
 // ---------------------------------------------------------------------------
 // Joi schemas
@@ -273,7 +274,7 @@ export const filesDelete = createHandler<FilesDeletePayload>(
     }
 
     // The row first: a file that's listed has its blob. A blob left, the
-    // sweep deletes
+    // sweep moves
     const delResult = await appStores.files.delete(fileId);
     if (!delResult.success) {
       callback({ error: dbErrorToApiError(delResult.error) });
@@ -281,11 +282,13 @@ export const filesDelete = createHandler<FilesDeletePayload>(
     }
 
     const dbName = getDbName(value.ownerId ?? socket.userId, socket.appId);
-    const [e] = await safeTry(config.blobStore.delete(`${dbName}/${fileId}`));
+    const [e] = await safeTry(
+      trashBlob(config.blobStore, `${dbName}/${fileId}`),
+    );
     if (e) {
       filesLogger.error(
         { err: e, dbName, fileId },
-        "Blob of a file not deleted",
+        "Blob of a file not moved to the trash",
       );
     }
 
