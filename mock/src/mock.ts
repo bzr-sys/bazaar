@@ -18,16 +18,15 @@ await runMock({
     " -n app name. Default 'Test App'.",
     " -o the app owner's email. Log in with it to manage the app. Default 'owner@example.com'.",
     " -p port. Default 3377.",
-    " -c config file: users and their limits, products, purchases (see README).",
+    " -c config file: users and orgs with their limits, products, purchases (see README).",
     " -h show this help",
     "Example: bzr mock -i my_app -u http://localhost:8080 -c bazaar.mock.json",
   ],
   configure: async (config, stores, args) => {
     config.extensions = mockMarketExtensions(config);
     if (args.config != null) {
-      setLimits(
-        fileLimits(await seed(stores, readMockFile(args.config), args)),
-      );
+      const file = readMockFile(args.config);
+      setLimits(fileLimits(await seed(stores, file, args), file.newOrgs));
     }
   },
 });

@@ -334,6 +334,25 @@ describe("orgs from the config", () => {
   });
 });
 
+describe("orgs made while the mock runs", () => {
+  it("get the config's newOrgs storage: none, so their DB takes no writes", async () => {
+    const { dashboard } = await as("erin@example.com");
+    const made = await post(
+      "/organizations",
+      { handle: "fresh", name: "Fresh" },
+      dashboard,
+    );
+    expect(made.status).toBe(200);
+    const orgId = made.body.id as string;
+    await emit("erin@example.com", "createContext", { ownerId: orgId });
+    const db = { ownerId: orgId, collectionName: "notes" };
+    const created = await emit("erin@example.com", "collections:create", db);
+    expect(created.error?.message).toBe(
+      "You have reached your storage limit. Delete data to make room.",
+    );
+  });
+});
+
 describe("the app", () => {
   it("is its owner's, as a user", async () => {
     // The owner the mock seeds already has a handle

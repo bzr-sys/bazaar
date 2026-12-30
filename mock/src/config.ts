@@ -1,7 +1,7 @@
 /**
  * The mock's config file (`-c bazaar.mock.json`): users and orgs made at
  * start with their limits, products and purchases. Users and orgs not in it
- * have no limits.
+ * have no limits, apart from orgs made while the mock runs (`newOrgs`).
  */
 import { readFileSync } from "node:fs";
 import Joi from "joi";
@@ -37,6 +37,8 @@ interface MockFile {
       storageBytes?: number;
     }
   >;
+  /** Limits of orgs made while the mock runs. Default: none */
+  newOrgs?: { storageBytes?: number };
   products?: {
     id: string;
     name: string;
@@ -71,6 +73,7 @@ const schema = Joi.object({
       storageBytes: bytes,
     }),
   ),
+  newOrgs: Joi.object({ storageBytes: bytes }),
   products: Joi.array().items(
     Joi.object({
       id: Joi.string().required(),
@@ -229,16 +232,20 @@ export async function seed(
   return limits;
 }
 
-/** No limits, apart from the file's users' and orgs' */
-export function fileLimits(limits: Map<string, FileLimits>): Limits {
-  const storage = (id: string) => limits.get(id)?.storageBytes ?? Infinity;
+/** No limits, apart from the file's users' and orgs', and `newOrgs` */
+export function fileLimits(
+  limits: Map<string, FileLimits>,
+  newOrgs: MockFile["newOrgs"] = {},
+): Limits {
+  const storage = (owner: { id: string }, org: boolean) =>
+    (limits.get(owner.id) ?? (org ? newOrgs : {})).storageBytes ?? Infinity;
   return {
     ...noLimits,
-    storageLimit: (owner) => storage(owner.id),
-    appStoragePool: async (_stores, owner) => ({
-      db: storage(owner.id),
-      blob: storage(owner.id),
-    }),
+    storageLimit: (owner, _kind, org) => storage(owner, org),
+    appStoragePool: async (_stores, owner) => {
+      const bytes = storage(owner, !("email" in owner));
+      return { db: bytes, blob: bytes };
+    },
     apiCallLimit: async (_stores, user) =>
       ok(limits.get(user.id)?.apiCallsPerMonth ?? Infinity),
     mayEmail: async (_stores, user) => limits.get(user.id)?.email !== false,

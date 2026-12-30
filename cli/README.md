@@ -51,6 +51,7 @@ Test limits, orgs and purchases without clicking through anything: `bzr mock -c 
       "storageBytes": 5000000
     }
   },
+  "newOrgs": { "storageBytes": 0 },
   "products": [
     {
       "id": "basic",
@@ -80,6 +81,7 @@ Test limits, orgs and purchases without clicking through anything: `bzr mock -c 
 
 - **`orgs`**: made at start, keyed by handle. `admins` (at least one) and `members` are emails in `users`; `name` defaults to the handle. `storageBytes` limits the org's own DBs and files, as for users. `orgs.list()` shows the org to its admins and members. As on Bazaar, the org's DBs give nobody access until granted, admins neither: an admin grants with `permissions.create` (e.g. `granteeType: "admins"`, or `"org"` with the org's ID for all members).
 
+- **`newOrgs`**: limits of orgs made while the mock runs (in the org popup or the dashboard). `storageBytes: 0` gives them no storage, as a deployment may until the org gets some: creating a collection in their DBs and writing to the DBs of their apps fail with `NoSpace`. Without it they have no limit.
 - **`products`**: sold in the app. `seller` (an email in `users`) defaults to the app owner. `repeatInterval`: `never`, `day`, `week`, `month` or `year`.
 - **`purchases`**: bought at start. `canceled: true` for a canceled subscription.
 

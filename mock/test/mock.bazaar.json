@@ -22,6 +22,9 @@
       "storageBytes": 2000
     }
   },
+  "newOrgs": {
+    "storageBytes": 0
+  },
   "products": [
     {
       "id": "basic",
