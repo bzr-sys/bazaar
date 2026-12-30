@@ -1,3 +1,5 @@
+import { ErrorTypes } from "@bzr/bazaar-types";
+
 export type ErrorKind =
   | "not_connected"
   | "expired"
@@ -22,24 +24,7 @@ export class BazaarToolError extends Error {
   }
 }
 
-/** Numeric values copied from Bazaar server/errors/api.ts (ErrorTypes). */
-export const ErrorTypes = {
-  BadRequest: 0,
-  Unspecified: 1,
-  NoPermission: 2,
-  ReservedCollectionName: 3,
-  CollectionDoesNotExist: 4,
-  DatabaseDoesNotExist: 5,
-  AlreadyExists: 6,
-  UserDoesNotExist: 11,
-  OrgDoesNotExist: 12,
-  TeamDoesNotExist: 13,
-  FileDoesNotExist: 14,
-  NoSpace: 21,
-  RequestLimit: 22,
-  LimitReached: 23,
-  ProfileIncomplete: 31,
-} as const;
+export { ErrorTypes };
 
 const MESSAGES: Record<ErrorKind, string> = {
   not_connected:

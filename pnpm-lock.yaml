@@ -221,6 +221,9 @@ importers:
 
   mcp:
     dependencies:
+      '@bzr/bazaar-types':
+        specifier: workspace:*
+        version: link:../types
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.2
         version: 1.32.2(zod@4.6.7)

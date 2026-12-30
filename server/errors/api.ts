@@ -1,35 +1,11 @@
 import debug from "debug";
-import type { LimitDetails } from "@bzr/bazaar-types";
+import { ErrorTypes, type LimitDetails } from "@bzr/bazaar-types";
 const debugApi = debug(debugPrefix + "api");
 
 import { reservedCollectionNamePrefix } from "../db/names.ts";
 import { debugPrefix } from "../utils/names.ts";
-import { profileIncompleteErrorType } from "../utils/profile.ts";
 
-export const ErrorTypes = {
-  BadRequest: 0,
-
-  Unspecified: 1,
-  NoPermission: 2,
-  ReservedCollectionName: 3,
-  CollectionDoesNotExist: 4,
-  DatabaseDoesNotExist: 5,
-  AlreadyExists: 6,
-
-  // Entity does not exist
-  UserDoesNotExist: 11,
-  OrgDoesNotExist: 12,
-  TeamDoesNotExist: 13,
-  FileDoesNotExist: 14,
-
-  // Limits
-  NoSpace: 21,
-  RequestLimit: 22,
-  LimitReached: 23,
-
-  // Account state
-  ProfileIncomplete: profileIncompleteErrorType,
-};
+export { ErrorTypes };
 
 /**
  * Callback argument for a reserved collection name error.

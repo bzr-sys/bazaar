@@ -5,13 +5,15 @@
  * Onboarding collects a handle and a name, both required.
  */
 
+import { ErrorTypes } from "@bzr/bazaar-types";
+
 export type ProfileFields = {
   handle?: string | null;
   name?: string | null;
 };
 
-/** Error type for an action that needs a finished profile (see ErrorTypes). */
-export const profileIncompleteErrorType = 31;
+/** Error type for an action that needs a finished profile */
+export const profileIncompleteErrorType = ErrorTypes.ProfileIncomplete;
 
 function isMissing(value: string | null | undefined): boolean {
   return value == null || value === "";
