@@ -1488,12 +1488,16 @@ export class API {
         formData,
         token,
         options.onProgress,
-      ).catch((e: unknown) => {
-        throw this.connection.refused(e);
-      });
+      ).then(
+        (answer) => this.answered(answer, "files:upload"),
+        (e: unknown) => {
+          throw this.connection.refused(e, "files:upload");
+        },
+      );
     }
 
     const resp = await this.rest(
+      "files:upload",
       `${this.dataUri()}/sdk-api/v1/files`,
       {
         method: "POST",
@@ -1528,12 +1532,16 @@ export class API {
         formData,
         token,
         options.onProgress,
-      ).catch((e: unknown) => {
-        throw this.connection.refused(e);
-      });
+      ).then(
+        (answer) => this.answered(answer, "files:replace"),
+        (e: unknown) => {
+          throw this.connection.refused(e, "files:replace");
+        },
+      );
     }
 
     const resp = await this.rest(
+      "files:replace",
       url,
       {
         method: "PUT",
@@ -1548,6 +1556,7 @@ export class API {
 
   /** A REST call. Throws `Offline` if the server can't be reached, and the answer's error if it refused */
   private async rest(
+    call: string,
     url: string,
     init: RequestInit,
     failed: string,
@@ -1555,8 +1564,16 @@ export class API {
     const resp = await fetch(url, init).catch(() => {
       throw new BazaarError(ErrorTypes.Offline, "Network error");
     });
-    if (!resp.ok) throw this.connection.refused(await restError(resp, failed));
-    return resp;
+    if (!resp.ok) {
+      throw this.connection.refused(await restError(resp, failed), call);
+    }
+    return this.answered(resp, call);
+  }
+
+  /** Tells the connection a call went through. @returns The answer */
+  private answered<T>(answer: T, call: string): T {
+    this.connection.onAnswered?.(call);
+    return answer;
   }
 
   /** @beta Download a file's binary content (REST). */
@@ -1570,6 +1587,7 @@ export class API {
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`
         : "";
     const resp = await this.rest(
+      "files:download",
       `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}${params}`,
       {
         method: "GET",

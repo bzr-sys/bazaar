@@ -231,6 +231,7 @@ export class BazaarApp {
     };
     this.limitCallback = options.onLimitReached;
     this.connection.onLimitReached = this.limitReached;
+    this.connection.onAnswered = this.answered;
     this.api = new API({ bazaarUri: this.bazaarUri }, this.connection);
     this.connection.connect();
 
@@ -313,8 +314,9 @@ export class BazaarApp {
   }
 
   /**
-   * Sets a callback function an app can run for every call refused over a
-   * limit, e.g. to tell the user their storage is full. The call still throws.
+   * Sets a callback function an app can run when a call is refused over a
+   * limit, e.g. to tell the user their storage is full. Once per limit: again
+   * only after a call it refused went through. Each refused call still throws.
    * The error's `limit` says which limit, and whose it is.
    */
   onLimitReached(f: (bzr: BazaarApp, error: BazaarError) => Promise<void>) {
@@ -323,8 +325,22 @@ export class BazaarApp {
 
   private limitCallback?: BazaarOptions["onLimitReached"];
 
-  /** Runs `onLimitReached` for a call refused on any connection */
-  private limitReached = (error: BazaarError): void => {
+  /** Limits reported, each with the calls it refused since */
+  private limitsReported = new Map<string, Set<string>>();
+
+  /** Runs `onLimitReached` for a call refused on any connection, once per limit */
+  private limitReached = (error: BazaarError, call: string): void => {
+    const key =
+      error.limit == null
+        ? String(error.type)
+        : `${error.limit.name} ${error.limit.whose}`;
+    const refused = this.limitsReported.get(key);
+    if (refused) {
+      refused.add(call);
+      return;
+    }
+    this.limitsReported.set(key, new Set([call]));
+
     const callback = this.limitCallback;
     if (callback === undefined) return;
     Promise.resolve()
@@ -332,6 +348,13 @@ export class BazaarApp {
       .catch((e: unknown) => {
         console.error("onLimitReached failed:", e);
       });
+  };
+
+  /** A call went through: the limits that refused it are lifted */
+  private answered = (call: string): void => {
+    for (const [key, refused] of this.limitsReported) {
+      if (refused.has(call)) this.limitsReported.delete(key);
+    }
   };
 
   //
@@ -450,6 +473,7 @@ export class BazaarApp {
         () => this.otherConnections.delete(uri),
       );
       connection.onLimitReached = this.limitReached;
+      connection.onAnswered = this.answered;
       connection.connect();
       this.otherConnections.set(uri, connection);
     }

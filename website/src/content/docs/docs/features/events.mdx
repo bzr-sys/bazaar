@@ -67,7 +67,7 @@ bzr.onApiConnect(async () => {
 
 ## Handle a Limit
 
-Execute a callback function for every call refused over a limit, e.g. a full storage or too many calls. The call still throws, so you can handle it there too. The error's `limit` says which limit and whose it is:
+Execute a callback function when a call is refused over a limit, e.g. a full storage or too many calls. It runs once per limit, not per call: again only after a call that limit refused went through, e.g. once the user freed space. Each refused call still throws, so you can handle it there too. The error's `limit` says which limit and whose it is:
 
 ```js
 bzr.onLimitReached(async (bzr, error) => {

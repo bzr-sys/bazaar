@@ -55,8 +55,9 @@ export type BazaarOptions = {
   onApiDisconnect?: (bzr: BazaarApp) => Promise<void>;
 
   /**
-   * Provide a callback for every call refused over a limit, e.g. to tell the user their storage is full.
-   * The call still throws. The error's `limit` says which limit, and whose it is.
+   * Provide a callback for when a call is refused over a limit, e.g. to tell the user their storage is full.
+   * Once per limit: again only after a call it refused went through. Each refused call still throws.
+   * The error's `limit` says which limit, and whose it is.
    */
   onLimitReached?: (bzr: BazaarApp, error: BazaarError) => Promise<void>;
 };

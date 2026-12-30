@@ -227,7 +227,7 @@ describe("Connection", () => {
     const error = (await connection.emit("v1:x", {}).catch((e: unknown) => e)) as BazaarError;
     expect(error.type).toBe(ErrorTypes.NoSpace);
     expect(error.limit).toEqual(limit);
-    expect(onLimitReached).toHaveBeenCalledExactlyOnceWith(error);
+    expect(onLimitReached).toHaveBeenCalledExactlyOnceWith(error, "v1:x");
 
     socket.ack = (cb) => cb(null, { error: { type: ErrorTypes.NoPermission, message: "No" } });
     await connection.emit("v1:x", {}).catch(() => {});
@@ -261,5 +261,56 @@ describe("Connection", () => {
     connection.releaseOwner("o2");
     expect(socket.close).toHaveBeenCalledOnce();
     expect(onIdle).toHaveBeenCalledOnce();
+  });
+});
+
+const { BazaarApp } = await import("../../src/index");
+
+describe("an app's onLimitReached", () => {
+  beforeEach(() => {
+    localStorage.setItem("bazaar_token", "t");
+    localStorage.setItem("bazaar_api_uri", "http://x");
+  });
+  afterEach(() => localStorage.clear());
+
+  function app() {
+    const onLimitReached = vi.fn(async () => {});
+    const bzr = new BazaarApp({ appId: "a", loginRedirectUri: "http://x", onLimitReached });
+    const socket = sockets.at(-1)!;
+    socket.connected = true;
+    const connection = (bzr as unknown as { connection: InstanceType<typeof Connection> }).connection;
+    const full = (cb: (err: Error | null, response?: unknown) => void) =>
+      cb(null, { error: { type: ErrorTypes.NoSpace, message: "Full", limit: { name: "storage", whose: "yours" } } });
+    const fine = (cb: (err: Error | null, response?: unknown) => void) => cb(null, { ok: true });
+    return { onLimitReached, socket, connection, full, fine };
+  }
+
+  it("runs once per limit, not per refused call", async () => {
+    const { onLimitReached, socket, connection, full } = app();
+    socket.ack = full;
+    for (const event of ["v1:insert", "v1:insert", "v1:update"]) {
+      await expect(connection.emit(event, {})).rejects.toThrow("Full");
+    }
+    await vi.waitFor(() => expect(onLimitReached).toHaveBeenCalledOnce());
+  });
+
+  it("runs again once a call the limit refused went through", async () => {
+    const { onLimitReached, socket, connection, full, fine } = app();
+    socket.ack = full;
+    await connection.emit("v1:insert", {}).catch(() => {});
+    await connection.emit("v1:update", {}).catch(() => {});
+    // A call the limit didn't refuse says nothing about it
+    socket.ack = fine;
+    await connection.emit("v1:read", {});
+    socket.ack = full;
+    await connection.emit("v1:insert", {}).catch(() => {});
+    await vi.waitFor(() => expect(onLimitReached).toHaveBeenCalledOnce());
+
+    // Space freed: the update went through, so the next refusal is news
+    socket.ack = fine;
+    await connection.emit("v1:update", {});
+    socket.ack = full;
+    await connection.emit("v1:insert", {}).catch(() => {});
+    await vi.waitFor(() => expect(onLimitReached).toHaveBeenCalledTimes(2));
   });
 });

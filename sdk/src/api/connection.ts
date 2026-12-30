@@ -40,8 +40,11 @@ export class Connection {
    */
   onDisconnect?: () => Promise<void>;
 
-  /** Called for every call refused over a limit, before the call rejects */
-  onLimitReached?: (error: BazaarError) => void;
+  /** Called for every call refused over a limit, before the call rejects. `call` names the call */
+  onLimitReached?: (error: BazaarError, call: string) => void;
+
+  /** Called for every call that went through. `call` names the call */
+  onAnswered?: (call: string) => void;
 
   /** Called when the last owner is released on a connection that may close */
   private onIdle?: () => void;
@@ -229,9 +232,11 @@ export class Connection {
                   response.error,
                   `${response.error.message} (event: ${event})`,
                 ),
+                event,
               ),
             );
           } else {
+            this.onAnswered?.(event);
             resolve(response as T);
           }
         },
@@ -240,8 +245,8 @@ export class Connection {
   }
 
   /** Tells `onLimitReached` about a refusal over a limit. @returns The error */
-  refused<E>(error: E): E {
-    if (isLimitError(error)) this.onLimitReached?.(error);
+  refused<E>(error: E, call: string): E {
+    if (isLimitError(error)) this.onLimitReached?.(error, call);
     return error;
   }
 
