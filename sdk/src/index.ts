@@ -22,7 +22,7 @@ import { BazaarContext } from "./api/context.js";
 import { EmailAPI } from "./api/email.js";
 import { MarketAPI, MonetizationAPI } from "./api/market.js";
 import { FilesAPI } from "./api/files.js";
-import { BazaarError } from "./utils/index.js";
+import { BazaarError, ErrorTypes } from "./utils/index.js";
 
 /**
  * Types of errors that can return from the API
@@ -218,12 +218,15 @@ export class BazaarApp {
       async () => {
         await options.onApiConnect?.(this);
       },
-      async (message: string) => {
+      async (message: string, type?: number) => {
         if (options.onApiConnectError) {
           await options.onApiConnectError(this, message);
           return;
         }
         console.error("API connection error:", message);
+        // The token is no good (e.g. expired): a new login is the way back.
+        // An incomplete profile is finished on Bazaar, logged in.
+        if (type !== ErrorTypes.ProfileIncomplete) this.logOut();
       },
     );
     this.connection.onDisconnect = async () => {
@@ -287,6 +290,9 @@ export class BazaarApp {
    *
    * e.g. Invalid access token. Network and server failures don't count: the
    * connection keeps trying, and restores subscriptions once it's back.
+   *
+   * Without one, a refused user is logged out, unless their profile is
+   * incomplete.
    */
   onApiConnectError(f: (bzr: BazaarApp, message: string) => Promise<void>) {
     this.connection.onConnectError = async (message: string) => {
@@ -308,6 +314,7 @@ export class BazaarApp {
   /**
    * Whether the connection to the API is up. Calls made while it's down wait
    * for it, up to 10 seconds, then throw a `BazaarError` of type `Offline`.
+   * Without a network they throw at once.
    */
   isConnected(): boolean {
     return this.connection.connected;
@@ -387,6 +394,7 @@ export class BazaarApp {
   /**
    * Opens a pop-up window to perform OAuth login.
    * Will fallback to redirect login if pop-up fails to open, if `options.type` is not `popup` (meaning an app has explicitly opted out of falling back to redirect login)
+   * Without `options.type`, an app installed on the device (a PWA) logs in by redirect.
    *
    * Settles when the login finished or the user closed the pop-up: check {@link isLoggedIn}.
    */

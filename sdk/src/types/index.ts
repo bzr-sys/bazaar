@@ -45,6 +45,7 @@ export type BazaarOptions = {
   /**
    * Provide a callback for when the server refuses the user: unauthorized, or expired token.
    * Network and server failures don't count: the connection keeps trying, and restores subscriptions once it's back.
+   * Without one, a refused user is logged out, unless their profile is incomplete.
    */
   onApiConnectError?: (bzr: BazaarApp, message: string) => Promise<void>;
 

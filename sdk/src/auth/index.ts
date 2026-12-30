@@ -14,6 +14,17 @@ import {
   apiUriKeyName,
 } from "../constants/index.js";
 
+/**
+ * Runs installed on the device (a PWA). There a pop-up opens in the browser,
+ * apart from the app, and can't hand the login back.
+ */
+function installedAsApp(): boolean {
+  return (
+    window.matchMedia?.("(display-mode: standalone)").matches === true ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
 /** How long logging out waits for what runs before it */
 const logOutTimeoutMs = 2_000;
 
@@ -168,6 +179,7 @@ export class Auth {
   /**
    * Opens a pop-up window to perform OAuth login.
    * Will fallback to redirect login if pop-up fails to open, if `options.type` is not `popup` (meaning an app has explicitly opted out of falling back to redirect login)
+   * Without `options.type`, an app installed on the device (a PWA) logs in by redirect.
    *
    * Settles when the login finished or the user closed the pop-up: check {@link isLoggedIn}.
    */
@@ -187,7 +199,9 @@ export class Auth {
       return;
     }
 
-    const loginType = options?.type ?? LoginType.POPUP_FALLBACK;
+    const loginType =
+      options?.type ??
+      (installedAsApp() ? LoginType.REDIRECT : LoginType.POPUP_FALLBACK);
 
     const loginUri = await this.loginUri();
 

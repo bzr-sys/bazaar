@@ -14,7 +14,7 @@ Log in and Sign up are conveniently combined into a single method call:
 bzr.login();
 ```
 
-Calling the `login` method opens a pop-up window by default, which falls back to redirect login if the pop-up fails to open.
+Calling the `login` method opens a pop-up window by default, which falls back to redirect login if the pop-up fails to open. An app installed on the device (a PWA) logs in by redirect, as a pop-up there opens in the browser, apart from the app, and can't hand the login back.
 
 Optionally, you can set a login type:
 

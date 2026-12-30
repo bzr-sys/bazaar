@@ -176,7 +176,6 @@ document.addEventListener("DOMContentLoaded", async () => {
       appId: "test",
       loginRedirectUri: window.location.href,
       bazaarUri: "http://localhost:3377",
-      onApiConnectError: async (bzr) => bzr.logOut(),
  });
 
   // Test the client initialization by checking the logged in status
@@ -189,7 +188,6 @@ In this code, you set the following `BazaarApp` options for local development:
 - `appId`: Uses `test`, the Bazaar mock server default.
 - `loginRedirectUri`: Uses `window.location.href` as the default, e.g. `http://localhost:8080/`.
 - `bazaarUri`: Uses `http://localhost:3377`, the Bazaar mock server URL.
-- `onApiConnectError`: If the server refuses the user, e.g. because the token expired, logs out the user. It is not called when the network or the server is down: the connection keeps trying.
 
 Open the app in your browser and check the developer console. You'll see the following:
 
@@ -663,7 +661,6 @@ The delete handler removes the todo with the corresponding ID from the DOM. The 
         appId: "test",
         loginRedirectUri: window.location.href,
         bazaarUri: "http://localhost:3377",
-        onApiConnectError: async (bzr) => bzr.logOut(),
       });
 
       const loginButton = document.querySelector("#login-button");
@@ -883,14 +880,12 @@ In this step, you will deploy your Todo app to Netlify. You can deploy a Bazaar-
    //   appId: "test",
    //   loginRedirectUri: window.location.href,
    //   bazaarUri: "http://localhost:3377",
-   //   onApiConnectError: async (bzr) => bzr.logOut(),
    // });
    
    // Production config
    const bzr = new BazaarApp({
      appId: "<your-bazaar-app-id>",
      loginRedirectUri: "<your-netlify-url>",
-     onApiConnectError: async (bzr) => bzr.logOut(),
    });
    ```
    

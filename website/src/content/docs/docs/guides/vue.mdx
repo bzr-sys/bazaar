@@ -173,7 +173,6 @@ import { BazaarApp } from "@bzr/bazaar";
 const bzr = new BazaarApp({
   appId: import.meta.env.VITE_APP_ID || "test",
   loginRedirectUri: import.meta.env.VITE_URL || window.location.href,
-  onApiConnectError: async (bzr) => bzr.logOut(),
 });
 
 // Test the client initialization by checking the logged in status
@@ -185,7 +184,6 @@ In this code, you set the following `BazaarApp` options:
 
 - `appId`: Checks for a `VITE_APP_ID` environment variable and, if not present, uses `test`, the Bazaar mock server default.
 - `loginRedirectUri`: Checks for a `VITE_URL` environment variable and, if not present, uses `window.location.href` as the default, e.g. `http://localhost:5173/`.
-- `onApiConnectError`: If the server refuses the user, e.g. because the token expired, logs out the user. It is not called when the network or the server is down: the connection keeps trying.
 
 <Aside>
   To prevent accidentally leaking env variables to the client, only variables
@@ -607,7 +605,6 @@ That code change will render a delete button for each todo.
     const bzr = new BazaarApp({
       appId: import.meta.env.VITE_APP_ID || "test",
       loginRedirectUri: import.meta.env.VITE_URL || window.location.href,
-      onApiConnectError: async (bzr) => bzr.logOut(),
     });
 
     const isLoggedIn = ref(false);
