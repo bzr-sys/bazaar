@@ -183,6 +183,23 @@ describe("AppView", () => {
     expect(rows()[1]).toMatch(/Serving$/);
   });
 
+  const dbSize = () =>
+    host.querySelector('[data-testid="app-db-size"]')?.textContent?.trim();
+
+  it("shows the app DB's size and its files'", async () => {
+    await open({ appDb: { dbBytes: 2_500_000, fileBytes: 0 } });
+    expect(dbSize()).toMatch(/^2\.4 MB\s+· files 0 MB$/);
+  });
+
+  it("says when the app has no DB yet, or the server can't tell its size", async () => {
+    await open({ appDb: null });
+    expect(dbSize()).toBe("No app DB yet.");
+    app.unmount();
+    host.remove();
+    await open({ appDb: { dbBytes: null, fileBytes: 1000 } });
+    expect(dbSize()).toContain("Size unknown");
+  });
+
   it("says how to deploy when nothing is", async () => {
     await open();
     expect(host.querySelector('[data-testid="deploys"]')).toBeNull();

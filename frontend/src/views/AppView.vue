@@ -114,12 +114,17 @@ const siteDomain = computed(() => {
 });
 // Why its owner may not choose its slug (`Limits.refusals.slug`); undefined: it may
 const slugRefusal = ref<string | undefined>(undefined);
+// Its own DB, measured on load: bytes (null: the server can't tell) and its files'; null: none yet
+type AppDbSize = { dbBytes: number | null; fileBytes: number } | null;
+const appDb = ref<AppDbSize | undefined>(undefined);
 void (async () => {
   try {
     const fresh = (await http.get(`/apps/${appId}`)).data as App & {
       slugRefusal?: string;
+      appDb?: AppDbSize;
     };
     slugRefusal.value = fresh.slugRefusal;
+    appDb.value = fresh.appDb;
     // Deploys made since the app list loaded (bzr apps deploy)
     if (app.value != null) app.value.site = fresh.site;
   } catch {
@@ -636,8 +641,26 @@ function copyAppIDToClipboard(): void {
           </form>
         </BaseCard>
 
-        <BaseCard title="App DB Permissions" heading-level="h2">
-          <p class="-mt-2 text-sm opacity-60">
+        <BaseCard title="App DB" heading-level="h2">
+          <p
+            v-if="appDb !== undefined"
+            class="-mt-2 text-sm"
+            data-testid="app-db-size"
+          >
+            <template v-if="appDb === null">No app DB yet.</template>
+            <template v-else>
+              <span class="font-semibold tabular-nums">{{
+                appDb.dbBytes == null
+                  ? "Size unknown"
+                  : bytesToString(appDb.dbBytes)
+              }}</span>
+              <span class="opacity-60">
+                · files {{ bytesToString(appDb.fileBytes) }}</span
+              >
+            </template>
+          </p>
+          <h3 class="eyebrow pt-2">Permissions</h3>
+          <p class="text-sm opacity-60">
             Who can access this app's own database, where it keeps content it
             publishes. Your app sets these up through the SDK. Restore the
             defaults here if they were deleted and nobody can get in.

@@ -2,7 +2,8 @@ import request from "supertest";
 
 import { loginToken } from "./helpers/login.ts";
 import { server } from "../server.ts";
-import { collectionNames } from "../db/names.ts";
+import { collectionNames, getDbName } from "../db/names.ts";
+import { seedAppDB } from "./helpers/seed.ts";
 import { unwrap } from "../types/result.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
@@ -328,7 +329,31 @@ for (const { factory, name } of getDbCases()) {
             ownerId: me.userId,
             url: me.appUrl,
             redirectUris: me.redirectUris,
+            // No app DB yet
+            appDb: null,
           });
+        });
+
+        it("shows its managers the app DB's size and its files'", async () => {
+          const { serverConfig, dbs } = ctx();
+          const appDb = await seedAppDB(dbs, me.appId, me.appId);
+          unwrap(
+            await appDb.insertOne("_files", {
+              id: "f1",
+              name: "a.png",
+              size: 1234,
+            }),
+          );
+          const res = await exec(
+            await loginToken(serverConfig.stores, me.userId),
+            me.appId,
+          );
+          expect(res.status).toBe(200);
+          expect(res.body.appDb.fileBytes).toBe(1234);
+          // Null where the backend can't tell
+          const { dbBytes } = res.body.appDb as { dbBytes: number | null };
+          expect(dbBytes === null || dbBytes > 0).toBe(true);
+          await dbs.appData.drop(getDbName(me.appId, me.appId));
         });
       });
 
