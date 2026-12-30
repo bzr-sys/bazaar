@@ -13,6 +13,8 @@ import { isAdmin } from "../utils/auth-checks.ts";
 import type { TeamRecord } from "../types/db-records.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { safeTry } from "../utils/safe-try.ts";
+import { filesLogger } from "../logger.ts";
+import { trashDatabase, trashPrefix } from "../blob/trash.ts";
 
 /** A DB as the dashboard lists it, null when it can't be opened */
 async function describe(
@@ -92,7 +94,7 @@ export const listDatabases = createRestHandler(
 
 export const deleteDatabase = createRestHandler(
   {},
-  async ({ userId, appData, req, res }) => {
+  async ({ userId, appData, blobStore, req, res }) => {
     const databaseName = req.params.databaseName!;
 
     // Make sure user is owner before deleting
@@ -101,7 +103,25 @@ export const deleteDatabase = createRestHandler(
       return;
     }
 
+    // A copy to the trash first: no copy, no delete. Gone already: none
+    if (await appData.exists(databaseName)) {
+      const copied = await trashDatabase(appData, blobStore, databaseName);
+      if (!copied.success) {
+        res
+          .status(500)
+          .send({ message: `Database not deleted: ${copied.error.message}` });
+        return;
+      }
+    }
     await appData.drop(databaseName);
+    // After the DB: no upload adds a file. What's left, the sweep moves
+    const [e] = await safeTry(trashPrefix(blobStore, `${databaseName}/`));
+    if (e) {
+      filesLogger.error(
+        { err: e, dbName: databaseName },
+        "Files of a deleted DB not moved to the trash",
+      );
+    }
 
     res.status(200).send({ name: databaseName });
   },

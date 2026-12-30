@@ -120,7 +120,7 @@ POSTGRES_USER=bazaar
 POSTGRES_PASSWORD=...
 ```
 
-Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Listing icons (`icons/`) and archived audit logs (`audit-logs/`) go to the same bucket, or to their own with `PUBLIC_S3_BUCKET` and `AUDIT_S3_BUCKET` (same endpoint and keys). Apps' static sites (`sites/`) go to the public bucket too; set `SITES_DOMAIN` to serve them at `{slug}.{SITES_DOMAIN}`, and point that domain's wildcard (`*.{SITES_DOMAIN}`) at the server. Use a domain of its own, not one your dashboard or API cookies live on.
+Back it up like any Postgres database. Files can go to any S3-compatible store with `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`. Listing icons (`icons/`) and archived audit logs (`audit-logs/`) go to the same bucket, or to their own with `PUBLIC_S3_BUCKET` and `AUDIT_S3_BUCKET` (same endpoint and keys). Apps' static sites (`sites/`) go to the public bucket too; set `SITES_DOMAIN` to serve them at `{slug}.{SITES_DOMAIN}`, and point that domain's wildcard (`*.{SITES_DOMAIN}`) at the server. Use a domain of its own, not one your dashboard or API cookies live on. Deleted files, and a copy of each deleted database (SQLite only), go to `trash/` in the files store (on disk too), where you can copy them back by hand for 30 days. Once a day the server moves stored files nothing points to any more, older than a day, there too, and deletes what's been there 30 days; `FILE_SWEEP=dry-run` only logs what it would do.
 
 ## Licence
 

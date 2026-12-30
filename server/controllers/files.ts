@@ -207,8 +207,13 @@ export const replaceFile = createSdkHandler(
       return;
     }
 
+    // The record without `metadata`, as on upload
+    const { metadata: _metadata, ...meta } = updatedRecord as Record<
+      string,
+      unknown
+    >;
     const [putError] = await safeTry(
-      blobStore.put(blobKey, file.buffer, file.mimetype),
+      blobStore.put(blobKey, file.buffer, file.mimetype, meta),
     );
     if (putError) {
       await appStores.files.update({ ...existing.value, id: fileId });

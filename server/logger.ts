@@ -65,3 +65,4 @@ export const auditSysLogger = logger.child({ module: "audit" });
 export const watchdogLogger = logger.child({ module: "watchdog" });
 export const emailLogger = logger.child({ module: "email" });
 export const oauthLogger = logger.child({ module: "oauth" });
+export const filesLogger = logger.child({ module: "files" });

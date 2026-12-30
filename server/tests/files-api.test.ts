@@ -31,6 +31,12 @@ function createMockBlobStore(): BlobStore & {
     async get(key: string) {
       return store.get(key) ?? null;
     },
+    async copy(from: string, to: string) {
+      const blob = store.get(from);
+      if (blob == null) return false;
+      store.set(to, blob);
+      return true;
+    },
     async delete(key: string) {
       store.delete(key);
     },
@@ -294,7 +300,7 @@ for (const t of testCases) {
     });
 
     describe("filesDelete", () => {
-      it("deletes an existing file and its blob", async () => {
+      it("deletes an existing file, its blob to the trash", async () => {
         await insertFile({
           id: "del-1",
           filename: "delete-me.txt",
@@ -309,14 +315,64 @@ for (const t of testCases) {
 
         expect(result).toMatchObject({ message: "Deleted" });
 
-        // Verify blob is gone
         const dbName = getDbName(userIdOwner, appId);
         expect(await blobStore.exists(`${dbName}/del-1`)).toBe(false);
+        expect(blobStore.store.get(`trash/${dbName}/del-1`)?.data).toEqual(
+          Buffer.from("bye"),
+        );
 
         // Verify metadata is gone
         const meta = await callApi(
           filesGetMetadata(ctx().serverConfig).bind(socketOwner),
           { fileId: "del-1" },
+        );
+        expect((meta as { data: unknown }).data).toBeNull();
+      });
+
+      it("deletes the row before the blob", async () => {
+        await insertFile({
+          id: "del-2",
+          filename: "order.txt",
+          contentType: "text/plain",
+          data: Buffer.from("x"),
+        });
+        const dbName = getDbName(userIdOwner, appId);
+        const { stores } = unwrap(await ctx().appData.open(dbName));
+        let rowAtBlobMove: unknown = "not called";
+        vi.spyOn(blobStore, "copy").mockImplementationOnce(async () => {
+          rowAtBlobMove = await stores.files.getById("del-2");
+          return true;
+        });
+
+        const result = await callApi(
+          filesDelete(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-2" },
+        );
+
+        expect(result).toMatchObject({ message: "Deleted" });
+        expect(rowAtBlobMove).toEqual({ success: true, value: null });
+      });
+
+      it("a blob that can't be moved leaves the file deleted", async () => {
+        await insertFile({
+          id: "del-3",
+          filename: "stuck.txt",
+          contentType: "text/plain",
+          data: Buffer.from("x"),
+        });
+        vi.spyOn(blobStore, "copy").mockRejectedValueOnce(
+          new Error("storage down"),
+        );
+
+        const result = await callApi(
+          filesDelete(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-3" },
+        );
+
+        expect(result).toMatchObject({ message: "Deleted" });
+        const meta = await callApi(
+          filesGetMetadata(ctx().serverConfig).bind(socketOwner),
+          { fileId: "del-3" },
         );
         expect((meta as { data: unknown }).data).toBeNull();
       });
