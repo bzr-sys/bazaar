@@ -15,6 +15,7 @@ import { serverId, jwksPath } from "../oauth2/signed.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { pkcePattern } from "../tools/index.ts";
 import { isRegistered } from "./peer.ts";
+import { vouched } from "./home.ts";
 
 export const peerLoginPath = "/peer-login";
 const CODE_TTL_S = 60;
@@ -295,6 +296,7 @@ export function peerLoginRouter(config: ServerConfig): express.Router {
             header: { alg: "ES256", kid: config.serverKey.kid, typ: "JWT" },
           },
         );
+        await vouched(config, user.value.id, client);
         res.set("Cache-Control", "no-store");
         res.json({
           token_type: "Bearer",

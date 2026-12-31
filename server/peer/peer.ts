@@ -15,17 +15,28 @@ import Joi from "joi";
 import type { ServerConfig } from "../types/config.ts";
 import { err, ok, type Result } from "../types/result.ts";
 import { serverId } from "../oauth2/signed.ts";
+import { rateLimitNames } from "../limits/constants.ts";
 import {
   sendCall,
   takeCalls,
+  type Answer,
   type CallApi,
   type CallRefusal,
 } from "../node/calls.ts";
+import type { UserRecord } from "../types/db-records.ts";
 import { localStores } from "../bazaar/stores.ts";
+import { closeRevoked } from "../utils/revoked.ts";
 import { logger } from "../logger.ts";
 
 export const peerApiPath = "/peer/v1";
-export const peerApi: CallApi = { path: peerApiPath, typ: "peer-call+jwt" };
+export const peerApi: CallApi = {
+  path: peerApiPath,
+  typ: "peer-call+jwt",
+  rateLimit: rateLimitNames.peerCall,
+};
+
+/** A peer's user's name here: cut at 100 characters */
+export const peerName = (name: string) => name.slice(0, 100);
 
 export const notAPeerMessage = "This server federates with no such server";
 
@@ -111,7 +122,72 @@ export function peerCallsRouter(config: ServerConfig): express.Router {
     },
   );
 
+  // A peer's user's logins here end: they logged out everywhere at home
+  take<{ userId: string }>(
+    "sessions.close",
+    Joi.object({ userId: Joi.string().required() }),
+    (peer) => isPeer(config, peer),
+    async (peer, { userId }) => {
+      const user = await theirUser(config, peer, userId);
+      if (!user.success) return user.error;
+      if (user.value == null) return { status: 200, body: {} };
+      const { id } = user.value;
+      const pushes = await config.stores.pushSubscriptions.deleteOf(id);
+      const sessions = await config.stores.sessions.deleteOf(id);
+      if (!pushes.success || !sessions.success) {
+        return { status: 500, body: { error: "Logins not ended" } };
+      }
+      await closeRevoked(config, { userId: id });
+      return { status: 200, body: {} };
+    },
+  );
+
+  // A peer's user's name changed at home
+  take<{ userId: string; name: string }>(
+    "users.update",
+    Joi.object({
+      userId: Joi.string().required(),
+      name: Joi.string().required(),
+    }),
+    (peer) => isPeer(config, peer),
+    async (peer, { userId, name }) => {
+      const user = await theirUser(config, peer, userId);
+      if (!user.success) return user.error;
+      if (user.value == null) return { status: 200, body: {} };
+      const updated = await config.stores.users.update({
+        id: user.value.id,
+        name: peerName(name),
+      });
+      if (!updated.success) {
+        return { status: 500, body: { error: updated.error.message } };
+      }
+      return { status: 200, body: {} };
+    },
+  );
+
   return router;
+}
+
+export const notYourUserMessage = "This user's account isn't on your server";
+
+/**
+ * The user here with this ID, a user of `peer`; null when there's none. A
+ * peer speaks only for its own users
+ */
+async function theirUser(
+  config: ServerConfig,
+  peer: string,
+  userId: string,
+): Promise<Result<UserRecord | null, Answer>> {
+  const found = await localStores(config.stores).users.getById(userId);
+  if (!found.success) {
+    return err({ status: 500, body: { error: found.error.message } });
+  }
+  if (found.value == null) return ok(null);
+  if (found.value.home !== peer) {
+    return err({ status: 403, body: { error: notYourUserMessage } });
+  }
+  return ok(found.value);
 }
 
 /** When this server last registered at each peer */

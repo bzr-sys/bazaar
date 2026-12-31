@@ -23,7 +23,12 @@ import {
   invalidCallMessage,
   sendCall,
 } from "../node/calls.ts";
-import { notAPeerMessage, peerApi, peersFromEnv } from "../peer/peer.ts";
+import {
+  notAPeerMessage,
+  notYourUserMessage,
+  peerApi,
+  peersFromEnv,
+} from "../peer/peer.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";
 import {
   peerAccount,
@@ -32,6 +37,8 @@ import {
 } from "../peer/login.ts";
 import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
 import { dashboardToken } from "../controllers/login.ts";
+import { nameAtHomeMessage } from "../controllers/users.ts";
+import { rateLimitNames } from "../limits/constants.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { createRemoteUser } from "../utils/users.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -94,6 +101,18 @@ for (const { factory, name } of getDbCases()) {
         issuerKeys: undefined,
         acceptsPeer: (url: string) =>
           accepts.map((a) => urls[a as keyof typeof urls]).includes(url),
+        // The peer's limit: `other` has used up its renames
+        ...(which === "peer" && {
+          watchdog: {
+            inc: (limit: string, caller: string, call: string) =>
+              limit === rateLimitNames.peerCall &&
+              caller === urls.other &&
+              call === "users.update"
+                ? { message: "Over", retryAfterSeconds: 7, limit: "rate" }
+                : null,
+            dec: () => {},
+          },
+        }),
       } as ServerConfig);
       servers.push(srv);
       urls[which] = await listen(srv);
@@ -773,6 +792,141 @@ for (const { factory, name } of getDbCases()) {
           error: { status: 409, message: takenAccountMessage },
         });
       }
+    });
+
+    /** A user of the home logged in at the peer: their tokens and IDs there and here */
+    async function atPeer(handle: string, name: string) {
+      const homeToken = await dashboard(urls.home, handle, name);
+      const homeId = (
+        await request(urls.home)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${homeToken}`)
+      ).body.id as string;
+      const res = await login(homeToken);
+      expect(res.status).toBe(200);
+      return {
+        homeToken,
+        homeId,
+        peerToken: res.body.token as string,
+        peerId: homeId,
+      };
+    }
+    const statusAt = async (at: string, token: string) =>
+      (
+        await request(at)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${token}`)
+      ).status;
+
+    it("ends a user's logins at the peers it logged them in at", async () => {
+      const kim = await atPeer("kimmy", "Kim");
+      expect(
+        unwrap(
+          await stores.home.vouches.getAll({ filter: { userId: kim.homeId } }),
+        ),
+      ).toMatchObject([{ userId: kim.homeId, peer: urls.peer }]);
+      // Another user's login at the peer stays
+      const lee = await atPeer("leeroy", "Lee");
+
+      const out = await request(urls.home)
+        .post("/api/v1/users/logout-everywhere")
+        .set("Authorization", `Bearer ${kim.homeToken}`);
+      expect(out.status).toBe(204);
+
+      expect(await statusAt(urls.peer, kim.peerToken)).toBe(401);
+      expect(await statusAt(urls.peer, lee.peerToken)).toBe(200);
+    });
+
+    it("lets a peer end and rename only its own users", async () => {
+      const max = await atPeer("maxim", "Max");
+      const hank = await dashboard(urls.peer, "hanky", "Hanky");
+      const hankId = (
+        await request(urls.peer)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${hank}`)
+      ).body.id as string;
+      // Another peer naming the home's user, and the home naming a user here
+      for (const [key, from, userId] of [
+        [keys.other, urls.other, max.homeId],
+        [keys.home, urls.home, hankId],
+      ] as const) {
+        for (const [call, args] of [
+          ["sessions.close", { userId }],
+          ["users.update", { userId, name: "Taken" }],
+        ] as const) {
+          expect(
+            await sendCall(key, from, urls.peer, call, args, peerApi),
+          ).toEqual({
+            success: false,
+            error: { status: 403, message: notYourUserMessage },
+          });
+        }
+      }
+      expect(await statusAt(urls.peer, max.peerToken)).toBe(200);
+      expect(await statusAt(urls.peer, hank)).toBe(200);
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(max.peerId)),
+      ).toMatchObject({ name: "Max" });
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(hankId)),
+      ).toMatchObject({ name: "Hanky" });
+    });
+
+    it("takes a new name from the home, and none from the user here", async () => {
+      const nia = await atPeer("niamh", "Nia");
+      const renamed = await request(urls.home)
+        .put("/api/v1/users")
+        .set("Authorization", `Bearer ${nia.homeToken}`)
+        .send({ name: "Nia N." });
+      expect(renamed.status).toBe(200);
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(nia.peerId)),
+      ).toMatchObject({ name: "Nia N." });
+
+      const here = await request(urls.peer)
+        .put("/api/v1/users")
+        .set("Authorization", `Bearer ${nia.peerToken}`)
+        .send({ name: "Someone else" });
+      expect([here.status, here.body.message]).toEqual([
+        403,
+        nameAtHomeMessage,
+      ]);
+    });
+
+    it("limits each peer's calls", async () => {
+      const refused = await sendCall(
+        keys.other,
+        urls.other,
+        urls.peer,
+        "users.update",
+        { userId: "u", name: "n" },
+        peerApi,
+      );
+      expect(refused).toMatchObject({
+        success: false,
+        error: { status: 429, message: "Over" },
+      });
+      // Another call of the same peer, and the same call of another
+      unwrap(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.peer,
+          "sessions.close",
+          { userId: "u" },
+          peerApi,
+        ),
+      );
+      unwrap(
+        await sendCall(
+          keys.home,
+          urls.home,
+          urls.peer,
+          "users.update",
+          { userId: "u", name: "n" },
+          peerApi,
+        ),
+      );
     });
   });
 }

@@ -19,6 +19,8 @@ export const rateLimitNames = {
   replace: "sdk:files:replace",
   download: "sdk:files:download",
   downloadBytes: "sdk:files:download:bytes",
+  /** Signed calls of a peer server (peer/peer.ts), per peer and call */
+  peerCall: "peer:call",
 };
 
 /** Per user and app */
@@ -39,6 +41,9 @@ export const rateLimits: Record<string, RateLimit[]> = {
   ],
   [rateLimitNames.download]: [
     { max: 1000, windowMs: hourMs, label: "1000 per hour" },
+  ],
+  [rateLimitNames.peerCall]: [
+    { max: 600, windowMs: minuteMs, label: "600 per minute" },
   ],
   [rateLimitNames.downloadBytes]: [
     { max: 5 * 1024 ** 3, windowMs: hourMs, label: "5 GB per hour" },

@@ -19,8 +19,8 @@ export const mutants: Mutant[] = [
   [
     "any server registers",
     "peer/peer.ts",
-    "    (peer) => isPeer(config, peer),",
-    "    () => true,",
+    "    Joi.object({}),\n    (peer) => isPeer(config, peer),",
+    "    Joi.object({}),\n    () => true,",
   ],
   // This server as its users' OpenID provider
   [
@@ -155,5 +155,42 @@ export const mutants: Mutant[] = [
     "server.ts",
     "    void endFormerPeersLogins(config);\n",
     "",
+  ],
+  // A home and the peers it logged its users in at
+  [
+    "a peer ends or renames someone else's user",
+    "peer/peer.ts",
+    "  if (found.value.home !== peer) {",
+    "  if (false) {",
+  ],
+  [
+    "the home forgets where it logged a user in",
+    "peer/provider.ts",
+    "        await vouched(config, user.value.id, client);\n",
+    "",
+  ],
+  [
+    "logging out everywhere leaves the logins at peers",
+    "controllers/users.ts",
+    '    await tellPeers(config, userId, "sessions.close", { userId });\n',
+    "",
+  ],
+  [
+    "a new name stays at home",
+    "controllers/users.ts",
+    'await tellPeers(config, userId, "users.update", {',
+    'void ("users.update", {',
+  ],
+  [
+    "a peer's user renames themself where they're not at home",
+    "controllers/users.ts",
+    "    if (me.value?.home != null) {",
+    "    if (false) {",
+  ],
+  [
+    "a peer over its limit is answered",
+    "node/calls.ts",
+    "        if (refusal != null) {",
+    "        if (false) {",
   ],
 ];

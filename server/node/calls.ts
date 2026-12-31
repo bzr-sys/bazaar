@@ -24,6 +24,8 @@ export const nodeCallType = "node-call+jwt";
 export interface CallApi {
   path: string;
   typ: string;
+  /** The rate limit of each caller's calls, by call (none: unlimited) */
+  rateLimit?: string;
 }
 export const nodeApi: CallApi = { path: nodeApiPath, typ: nodeCallType };
 const CALL_TTL_S = 60;
@@ -164,7 +166,7 @@ export type Answer = { status: number; body: object };
  */
 export function takeCalls(
   router: express.Router,
-  config: Pick<ServerConfig, "publicUrl" | "issuerKeys">,
+  config: Pick<ServerConfig, "publicUrl" | "issuerKeys" | "watchdog">,
   api: CallApi = nodeApi,
 ) {
   return <A>(
@@ -195,6 +197,16 @@ export function takeCalls(
         });
         if (!call.success) {
           res.status(call.error.status).json({ error: call.error.message });
+          return;
+        }
+        // Counted once signed: no one spends a caller's limit for it
+        const refusal =
+          api.rateLimit == null
+            ? null
+            : config.watchdog.inc(api.rateLimit, call.value.iss, name);
+        if (refusal != null) {
+          res.set("Retry-After", String(refusal.retryAfterSeconds));
+          res.status(429).json({ error: refusal.message });
           return;
         }
         const { status, body } = await answer(call.value.iss, args!);

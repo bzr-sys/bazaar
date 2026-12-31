@@ -81,6 +81,20 @@ export interface PeerRecord {
   registeredAt: string | Date;
 }
 
+/**
+ * vouches: this server logged one of its users in at a peer
+ * (peer/provider.ts), so it tells that peer when the user's logins end or
+ * their name changes (peer/home.ts)
+ */
+export interface VouchRecord {
+  /** `<userId> <peer URL>` */
+  id: string;
+  userId: string;
+  peer: string;
+  /** The last time */
+  vouchedAt: string | Date;
+}
+
 /** handles: one row per user or org handle, so a handle can't be taken twice */
 export interface HandleRecord {
   /** The handle */

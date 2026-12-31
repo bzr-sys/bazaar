@@ -24,7 +24,7 @@ import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { claimHandle, releaseHandle } from "../utils/handles.ts";
 import { createRemoteUser } from "../utils/users.ts";
-import { isPeer, notAPeerMessage, registerAt } from "./peer.ts";
+import { isPeer, notAPeerMessage, peerName, registerAt } from "./peer.ts";
 
 const FETCH_TIMEOUT_MS = 5_000;
 const ASSERTION_TTL_S = 60;
@@ -37,9 +37,6 @@ export const takenAccountMessage =
 /** The state of a login at `peer` for the browser keeping `nonce` */
 const peerState = (peer: string, nonce: string) =>
   loginState(`${serverId(peer)}\n${nonce}`);
-
-/** Of a peer's user's name; the rest is cut */
-const MAX_NAME_LENGTH = 100;
 
 /**
  * A peer's user has their ID there here too: a lowercase UUID, as every
@@ -210,7 +207,7 @@ export async function peerUser(
   return ok({
     id: sub,
     handle: peerHandle(handle.value as string, peer),
-    name: name.slice(0, MAX_NAME_LENGTH),
+    name: peerName(name),
     home: peer,
   });
 }
