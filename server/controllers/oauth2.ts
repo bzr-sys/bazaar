@@ -201,7 +201,7 @@ export const authorize = (config: ServerConfig) => {
 };
 
 export const audienceMessage =
-  "Invalid request: `audience` must be a server's http(s) URL";
+  "Invalid request: `audience` must be a server's https URL";
 
 /**
  * RFC 8693 token exchange: an app's login token (`subject_token`) for a
@@ -234,7 +234,10 @@ async function exchange(
   } catch {
     url = undefined;
   }
-  if (url == null || (url.protocol !== "https:" && url.protocol !== "http:")) {
+  // Plain http only off production: tests and local servers
+  const schemes =
+    config.env === envType.prod ? ["https:"] : ["https:", "http:"];
+  if (url == null || !schemes.includes(url.protocol)) {
     return refuse(audienceMessage);
   }
   const found = await loginByToken(

@@ -75,4 +75,10 @@ export const mutants: Mutant[] = [
     "socket.sessionId != null && socket.serverToken !== true",
     "socket.sessionId != null",
   ],
+  [
+    "a failed ask for keys is asked again by every caller",
+    "oauth2/signed.ts",
+    "? age > REFETCH_MS || entry.error == null",
+    "? true",
+  ],
 ];

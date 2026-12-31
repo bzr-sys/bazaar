@@ -428,6 +428,62 @@ describe("issuer keys", () => {
     expect(state.asked).toBe(2);
   });
 
+  it("held keys stay in use while the issuer can't be reached", async () => {
+    const { state, fetchFn } = fakeIssuer();
+    let down = false;
+    const keys = issuerKeys(own, (async (url: string) => {
+      if (down) throw new Error("connect ECONNREFUSED");
+      return fetchFn(url);
+    }) as typeof fetch);
+    const kid = state.keys[0]!.kid;
+    await keys(issuer, kid);
+    down = true;
+    await vi.advanceTimersByTimeAsync(61 * 60_000);
+    expect(await keys(issuer, kid)).toBeDefined();
+  });
+
+  it("asks once for many callers, and not again soon after failing", async () => {
+    const { state, fetchFn } = fakeIssuer();
+    const kid = state.keys[0]!.kid;
+    const keys = issuerKeys(own, fetchFn);
+    const found = await Promise.all(
+      Array.from({ length: 10 }, () => keys(issuer, kid)),
+    );
+    expect(found.every((k) => k != null)).toBe(true);
+    expect(state.asked).toBe(1);
+
+    let asked = 0;
+    const failing = issuerKeys(own, (async () => {
+      asked++;
+      throw new Error("connect ECONNREFUSED");
+    }) as unknown as typeof fetch);
+    for (let i = 0; i < 5; i++) {
+      await expect(failing(issuer, kid)).rejects.toThrow("ECONNREFUSED");
+    }
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    await expect(failing(issuer, kid)).rejects.toThrow();
+    expect(asked).toBe(2);
+  });
+
+  it("a malformed key doesn't spoil the others", async () => {
+    const good = unwrap(serverKey());
+    const keys = issuerKeys(
+      own,
+      (async () =>
+        new Response(
+          JSON.stringify({
+            keys: [
+              { kty: "EC", crv: "P-256", kid: "bad", x: "AA", y: "AA" },
+              good.jwk,
+            ],
+          }),
+        )) as unknown as typeof fetch,
+    );
+    expect(await keys(issuer, "bad")).toBeUndefined();
+    expect(await keys(issuer, good.kid)).toBeDefined();
+  });
+
   it("this server's own key is never fetched", async () => {
     const { state, fetchFn } = fakeIssuer();
     const me = own();

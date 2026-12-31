@@ -56,7 +56,7 @@ function thumbprint(jwk: JsonWebKey): string {
 
 /**
  * A P-256 key from a PKCS#8 PEM (`TOKEN_SIGNING_KEY`), or a new one. A new
- * key per start ends the tokens issued before: apps swap for new ones.
+ * key ends the tokens issued before: apps swap for new ones.
  */
 export function serverKey(pem?: string): Result<ServerKey, Error> {
   let privateKey: KeyObject;
@@ -224,9 +224,16 @@ export function issuerKeys(
   own: () => { iss: string | undefined; key: ServerKey },
   fetchFn: typeof fetch = fetch,
 ): IssuerKeys {
+  /** Per issuer: its keys when last fetched, and a failed or running ask */
   const cache = new Map<
     string,
-    { keys: Map<string, KeyObject>; fetchedAt: number }
+    {
+      keys?: Map<string, KeyObject>;
+      /** When last asked, answered or not */
+      askedAt: number;
+      error?: Error;
+      asking?: Promise<void>;
+    }
   >();
   const load = async (iss: string) => {
     const res = await fetchFn(iss + jwksPath, {
@@ -240,11 +247,14 @@ export function issuerKeys(
       if (typeof k.kid !== "string" || k.kty !== "EC" || k.crv !== "P-256") {
         continue;
       }
-      keys.set(k.kid, createPublicKey({ key: k, format: "jwk" }));
+      // One bad key doesn't spoil the others
+      try {
+        keys.set(k.kid, createPublicKey({ key: k, format: "jwk" }));
+      } catch {
+        continue;
+      }
     }
-    const entry = { keys, fetchedAt: Date.now() };
-    cache.set(iss, entry);
-    return entry;
+    return keys;
   };
   return async (iss, kid) => {
     const self = own();
@@ -254,14 +264,34 @@ export function issuerKeys(
         : undefined;
     }
     let entry = cache.get(iss);
-    const age = entry == null ? Infinity : Date.now() - entry.fetchedAt;
-    if (
-      entry == null ||
-      age > KEYS_TTL_MS ||
-      (!entry.keys.has(kid) && age > REFETCH_MS)
-    ) {
-      entry = await load(iss);
+    if (entry == null) {
+      entry = { askedAt: -Infinity };
+      cache.set(iss, entry);
     }
+    const age = Date.now() - entry.askedAt;
+    const due =
+      entry.keys == null
+        ? age > REFETCH_MS || entry.error == null
+        : age > KEYS_TTL_MS || (!entry.keys.has(kid) && age > REFETCH_MS);
+    if (due && entry.asking == null) {
+      const e = entry;
+      e.askedAt = Date.now();
+      e.asking = load(iss).then(
+        (keys) => {
+          e.keys = keys;
+          e.error = undefined;
+        },
+        (error: unknown) => {
+          // Keys held stay in use while the issuer can't be reached
+          e.error = error as Error;
+        },
+      );
+    }
+    if (entry.asking != null) {
+      await entry.asking;
+      entry.asking = undefined;
+    }
+    if (entry.keys == null) throw entry.error!;
     return entry.keys.get(kid);
   };
 }

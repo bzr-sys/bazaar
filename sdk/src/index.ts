@@ -482,7 +482,7 @@ export class BazaarApp {
         },
         () => this.otherConnections.delete(uri),
         // The login token stays with the user's own server
-        () => this.serverTokens.get(uri),
+        (fresh) => this.serverTokens.get(uri, fresh),
       );
       connection.onLimitReached = this.limitReached;
       connection.onAnswered = this.answered;

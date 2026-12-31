@@ -116,6 +116,22 @@ describe("ServerTokens", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it("a token of another login is never reused", async () => {
+    const { asked } = fakeIssuer();
+    const tokens = new ServerTokens();
+    await tokens.get(node);
+    localStorage.setItem("bazaar_token", "next-users-login");
+    expect((await tokens.get(node)).token).toBe("server-token-2");
+    expect(asked[1]!.subject_token).toBe("next-users-login");
+  });
+
+  it("swaps anew when asked for a fresh one", async () => {
+    fakeIssuer();
+    const tokens = new ServerTokens();
+    await tokens.get(node);
+    expect((await tokens.get(node, true)).token).toBe("server-token-2");
+  });
+
   it("the issuer's refusal is the error", async () => {
     const issuerState = fakeIssuer();
     issuerState.answer = () =>
@@ -144,7 +160,7 @@ describe("a connection to another server", () => {
       async () => {},
       onConnectError,
       undefined,
-      () => tokens.get(node),
+      (fresh) => tokens.get(node, fresh),
     );
     connection.connect();
     return { connection, onConnectError, socket: sockets.at(-1)! };
@@ -204,6 +220,31 @@ describe("a connection to another server", () => {
       ),
     );
     expect(socket.connect).not.toHaveBeenCalled();
+  });
+
+  it("a server refusing the token held gets a new one, once", async () => {
+    const { asked } = fakeIssuer();
+    const { socket, onConnectError } = setup();
+    expect(await socket.handshake()).toEqual({ token: "server-token-1" });
+    socket.active = false;
+    // E.g. the issuer restarted with a new key
+    socket.emit(
+      "connect_error",
+      new Error("Invalid token: bad signature or expired"),
+    );
+    expect(socket.connect).toHaveBeenCalledOnce();
+    expect(onConnectError).not.toHaveBeenCalled();
+    expect(await socket.handshake()).toEqual({ token: "server-token-2" });
+    // Refused again: that's the answer
+    socket.emit("connect_error", new Error("Token is for another server"));
+    await vi.waitFor(() =>
+      expect(onConnectError).toHaveBeenCalledExactlyOnceWith(
+        "Token is for another server",
+        undefined,
+      ),
+    );
+    expect(socket.connect).toHaveBeenCalledOnce();
+    expect(asked).toHaveLength(2);
   });
 
   it("no network for the swap: it tries again", async () => {

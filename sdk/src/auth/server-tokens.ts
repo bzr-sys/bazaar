@@ -4,6 +4,8 @@ import { BazaarError, ErrorTypes } from "../utils/index.js";
 /** A token for one server, and when it runs out (ms since the epoch) */
 export type ServerToken = { token: string; expiresAt: number };
 
+type Held = ServerToken & { login: string };
+
 /** Swapped again this long before it runs out */
 export const renewBeforeMs = 2 * 60_000;
 
@@ -14,13 +16,21 @@ export const renewBeforeMs = 2 * 60_000;
  * @internal
  */
 export class ServerTokens {
-  private tokens = new Map<string, ServerToken>();
+  private tokens = new Map<string, Held>();
   private asking = new Map<string, Promise<ServerToken>>();
 
-  /** A token good at `server` for a while yet */
-  async get(server: string): Promise<ServerToken> {
+  /**
+   * A token good at `server` for a while yet, of the login stored now.
+   * `fresh`: a new one, e.g. after the server refused the one held
+   */
+  async get(server: string, fresh = false): Promise<ServerToken> {
     const held = this.tokens.get(server);
-    if (held !== undefined && held.expiresAt - Date.now() > renewBeforeMs) {
+    if (
+      !fresh &&
+      held !== undefined &&
+      held.login === localStorage.getItem(tokenKeyName) &&
+      held.expiresAt - Date.now() > renewBeforeMs
+    ) {
       return held;
     }
     let asking = this.asking.get(server);
@@ -69,6 +79,7 @@ export class ServerTokens {
     const token = {
       token: body.access_token,
       expiresAt: Date.now() + (body.expires_in ?? 0) * 1000,
+      login,
     };
     this.tokens.set(server, token);
     return token;

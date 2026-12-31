@@ -57,7 +57,11 @@ export class Connection {
    * A token for this server, when it isn't the user's own: the login token
    * stays with its issuer. Without it, the login token.
    */
-  private serverToken?: () => Promise<ServerToken>;
+  private serverToken?: (fresh: boolean) => Promise<ServerToken>;
+  /** A refused server token was swapped again since the last connect */
+  private swappedAfterRefusal = false;
+  /** The next attempt swaps for a new server token */
+  private swapNext = false;
   /** Why the last server token couldn't be had, if so */
   private tokenFailure?: { message: string; type?: number };
   private renewTimer?: ReturnType<typeof setTimeout>;
@@ -77,7 +81,7 @@ export class Connection {
     onConnect: () => Promise<void>,
     onConnectError: (message: string, type?: number) => Promise<void>,
     onIdle?: () => void,
-    serverToken?: () => Promise<ServerToken>,
+    serverToken?: (fresh: boolean) => Promise<ServerToken>,
   ) {
     this.uri = uri;
     this.onConnect = onConnect;
@@ -86,12 +90,20 @@ export class Connection {
     this.serverToken = serverToken;
   }
 
-  /** The token this server takes: a server token, or the stored login token */
-  async token(): Promise<string | null> {
+  /** Whether this server takes server tokens, not the login token */
+  get sendsServerTokens(): boolean {
+    return this.serverToken !== undefined;
+  }
+
+  /**
+   * The token this server takes: a server token, or the stored login token.
+   * `fresh`: a new server token, not the one held
+   */
+  async token(fresh = false): Promise<string | null> {
     if (this.serverToken === undefined) {
       return localStorage.getItem(tokenKeyName);
     }
-    const held = await this.serverToken();
+    const held = await this.serverToken(fresh);
     this.renewAt(held.expiresAt);
     return held.token;
   }
@@ -109,7 +121,7 @@ export class Connection {
     // Connecting again takes a new one anyway
     if (this.serverToken === undefined || !this.connected) return;
     try {
-      const held = await this.serverToken();
+      const held = await this.serverToken(false);
       await this.emit("v1:refreshToken", { token: held.token });
       this.renewAt(held.expiresAt);
     } catch {
@@ -132,8 +144,9 @@ export class Connection {
     // Asked on every attempt: a server token may have run out meanwhile
     const socket = io(uri, {
       auth: (send) => {
-        this.token().then(
+        this.token(this.swapNext).then(
           (token) => {
+            this.swapNext = false;
             this.tokenFailure = undefined;
             send({ token: token ?? "" });
           },
@@ -152,6 +165,7 @@ export class Connection {
     let connectedBefore = false;
     socket.on("connect", async () => {
       this.lastError = undefined;
+      this.swappedAfterRefusal = false;
       if (connectedBefore) await this.restoreSubscriptions();
       connectedBefore = true;
       await this.onConnect();
@@ -182,6 +196,18 @@ export class Connection {
           () => socket.connect(),
           serverErrorRetryMs,
         );
+        return;
+      }
+
+      // A server token refused, e.g. its issuer has a new key: swap again, once
+      if (
+        failure === undefined &&
+        this.serverToken !== undefined &&
+        !this.swappedAfterRefusal
+      ) {
+        this.swappedAfterRefusal = true;
+        this.swapNext = true;
+        socket.connect();
         return;
       }
 
