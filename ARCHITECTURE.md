@@ -172,7 +172,7 @@ All tables below live in the **bazaar system database**, not in per-app database
 | `granted_permissions` | Index of permissions granted to a user/team across all apps (indexed by `granteeId` + `appId`). The actual access control record lives in the app DB's `_permissions` collection; this is a lookup index. |
 | `links` | Sharing links across all apps (indexed by `ownerId` + `appId`). Per-app storage would require iterating every app DB to list a user's links. |
 | `notifications` | User notifications (in-app), stored with the recipient; pushed to their devices unless sent with `push: false` (`push/deliver.ts`) |
-| `peers` | Servers registered as peers (`peer/peer.ts`): their URL, when |
+| `registry` | The registry this server joined (`peer/registry.ts`): its URL, when; one row |
 | `vouches` | Which peer this server logged which of its users in at (`peer/home.ts`) |
 | `notification_settings` | Which pushes a recipient takes, per app or for all apps (`appId` `*`): `push`, and from whom (`fromContacts`, `fromTeams`, `fromOthers`); no row: all (`utils/notification-settings.ts`) |
 | `blocked_users` | Users a recipient blocked: their notifications are dropped (`utils/blocked.ts`) |
