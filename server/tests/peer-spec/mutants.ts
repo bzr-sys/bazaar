@@ -35,7 +35,7 @@ export const mutants: Mutant[] = [
   [
     "an unreachable registry ends all peers",
     "peer/registry.ts",
-    "      return known?.accepted ?? false;",
+    "      return known?.accepted;",
     "      return false;",
   ],
   [
@@ -94,16 +94,34 @@ export const mutants: Mutant[] = [
     "",
   ],
   [
-    "an account is found by email only",
+    "an account's typed text goes to the registry",
     "peer/login.ts",
-    "    (await config.registry.findUser({ handle: by })) ??\n",
+    "    emailHash: emailKey(account),",
+    "    handle: account,",
+  ],
+  [
+    "a registry that can't say ends peers' users' logins",
+    "peer/registry.ts",
+    "    if (accepted === false) await endLoginsOf(config, home);",
+    "    if (accepted !== true) await endLoginsOf(config, home);",
+  ],
+  [
+    "any URL of a server is asked of the registry",
+    "peer/peer.ts",
+    "  if (new URL(url).origin !== serverId(url)) return false;",
     "",
   ],
   [
-    "an account is looked up as typed",
+    "a peer names another server's user",
     "peer/login.ts",
-    "  const by = account.trim().toLowerCase();",
-    "  const by = account;",
+    "    if (config.registry != null) {",
+    "    if (false) {",
+  ],
+  [
+    "a user isn't listed again as their server vouches for them",
+    "peer/provider.ts",
+    "        await listUsers(config, [user.value]);\n",
+    "",
   ],
   [
     "any server tells of a removal",

@@ -143,20 +143,22 @@ async function continueWorkOSRedirect(): Promise<void> {
 async function startPeerLogin(): Promise<void> {
   const typed = peerServer.value.trim();
   try {
-    const params = typed.includes("@")
-      ? { account: typed }
-      : {
-          // The server as its origin: what its answer names it by
-          server: new URL(
-            /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
-          ).origin,
-        };
     store.removeAllAlerts();
     sessionStorage.setItem(
       "authReturnTo",
       authReturnToStore(window.location.href),
     );
-    const response = await http.get("/auth/peer", { params });
+    // An account in the body, so no log has it
+    const response = typed.includes("@")
+      ? await http.post("/auth/peer", { account: typed })
+      : await http.get("/auth/peer", {
+          params: {
+            // The server as its origin: what its answer names it by
+            server: new URL(
+              /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
+            ).origin,
+          },
+        });
     sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
     sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, response.data.server);
     window.location.href = response.data.url;
@@ -231,11 +233,11 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
     @submit.prevent="startPeerLogin"
   >
     <label class="label" for="peer-server">Account on another server?</label>
-    <div class="flex gap-2">
+    <div class="flex flex-col gap-2 sm:flex-row">
       <input
         id="peer-server"
         v-model="peerServer"
-        class="input min-w-0 flex-1"
+        class="input min-w-0 sm:flex-1"
         type="text"
         inputmode="email"
         autocapitalize="off"

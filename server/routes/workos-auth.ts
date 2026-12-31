@@ -37,6 +37,7 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
   // A peer's user: the dashboard names the peer it sent them to
   if (config.acceptsPeer != null) {
     router.get("/peer", initiatePeerLogin(config));
+    router.post("/peer", initiatePeerLogin(config));
     router.post("/callback", (req, res, next) => {
       if ((req.body as { peer?: unknown } | undefined)?.peer == null) {
         next();

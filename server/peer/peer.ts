@@ -42,6 +42,8 @@ export async function isPeer(
   const self = config.publicUrl?.();
   if (config.acceptsPeer == null || self == null) return false;
   if (!URL.canParse(url) || serverId(url) === serverId(self)) return false;
+  // A server is named by its origin: nothing else is asked of the registry
+  if (new URL(url).origin !== serverId(url)) return false;
   return (await config.acceptsPeer(serverId(url))) === true;
 }
 

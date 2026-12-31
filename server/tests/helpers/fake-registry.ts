@@ -43,6 +43,10 @@ export interface FakeRegistry {
   view?: (caller: string, url: string) => Listed | undefined;
   /** The users servers listed, by ID */
   users: Map<string, User>;
+  /** Down: answers 503 to `servers.get` */
+  down?: boolean;
+  /** What `users.find` was asked for */
+  finds: object[];
   /** How many `servers.get` it answered */
   asked: number;
   /** Tell `at` that `url` left */
@@ -81,6 +85,9 @@ export async function fakeRegistry(): Promise<FakeRegistry> {
     Joi.object({ url: Joi.string().required() }),
     async (caller) => registry.servers.has(caller),
     async (caller, { url }) => {
+      if (registry.down === true) {
+        return { status: 503, body: { error: "Down" } };
+      }
       registry.asked++;
       const listed = registry.view
         ? registry.view(caller, url)
@@ -124,6 +131,7 @@ export async function fakeRegistry(): Promise<FakeRegistry> {
     ),
     active,
     async (_caller, by) => {
+      registry.finds.push(by);
       const found = [...registry.users.values()].filter((u) =>
         by.handle != null
           ? u.handle === by.handle
@@ -146,6 +154,7 @@ export async function fakeRegistry(): Promise<FakeRegistry> {
     key,
     servers: new Map(),
     users: new Map(),
+    finds: [],
     codes: new Set(),
     asked: 0,
     remove: (at, url) =>

@@ -3,8 +3,8 @@
  * users. Whoever runs a server joins it to one with a one-time code the
  * registry gave them (`node register.ts <registry URL> <code>`); it keeps
  * that one link (`registry` table). Each server then asks the registry
- * whether another is an active backend before taking its calls, logins and
- * server tokens (`registryPeers`, the default `acceptsPeer`), and lists its
+ * whether another is an active backend before taking its calls and its
+ * users' logins (`registryPeers`, the default `acceptsPeer`), and lists its
  * users there, so other servers find their home (`registryClient`, the
  * default `registry`). Without a link a server federates with no one.
  *
@@ -113,9 +113,14 @@ interface Known {
 }
 /** The registry's answers, by `<this server>\n<server>` */
 const answers = new Map<string, Known>();
+/** Answers kept at most: anyone may name a server to ask of */
+const MAX_ANSWERS = 1000;
 
 const cacheKey = (self: string, url: string) =>
   `${serverId(self)}\n${serverId(url)}`;
+
+/** Whether `url` is an active backend: undefined when no one can say */
+type Ask = (url: string) => Promise<boolean | undefined>;
 
 /**
  * `acceptsPeer` from the registry: an active backend there. Answers are
@@ -124,7 +129,7 @@ const cacheKey = (self: string, url: string) =>
 export function registryPeers(
   config: Pick<ServerConfig, "stores" | "publicUrl" | "serverKey">,
 ): (url: string) => Promise<boolean> {
-  const accepts = async (url: string) => {
+  const ask: Ask = async (url) => {
     const self = config.publicUrl?.();
     if (self == null || config.serverKey == null) return false;
     const key = cacheKey(self, url);
@@ -144,21 +149,23 @@ export function registryPeers(
     );
     if (!asked.success && asked.error.status !== 404) {
       logger.warn({ url, error: asked.error }, "Registry not reachable");
-      return known?.accepted ?? false;
+      return known?.accepted;
     }
     const accepted =
       asked.success &&
       asked.value.active === true &&
       asked.value.tier === "backend";
+    if (answers.size >= MAX_ANSWERS) answers.clear();
     answers.set(key, { accepted, at: Date.now() });
     return accepted;
   };
-  viaRegistry.add(accepts);
+  const accepts = async (url: string) => (await ask(url)) === true;
+  viaRegistry.set(accepts, ask);
   return accepts;
 }
 
-/** The `acceptsPeer` that `registryPeers` made */
-const viaRegistry = new WeakSet<(url: string) => Promise<boolean>>();
+/** The `acceptsPeer` that `registryPeers` made, and how it asks */
+const viaRegistry = new WeakMap<(url: string) => Promise<boolean>, Ask>();
 
 /**
  * Whether this server federates: it joined a registry, or `acceptsPeer`
@@ -177,8 +184,8 @@ export async function federates(
 }
 
 /**
- * A server left the federation: its calls and server tokens are refused at
- * once, and its users' logins here end (dashboard, app and tool sessions,
+ * A server left the federation: its calls and its users' logins are refused
+ * at once, and its users' logins here end (dashboard, app and tool sessions,
  * push subscriptions)
  */
 export async function peerRemoved(
@@ -222,6 +229,7 @@ async function endLoginsOf(config: ServerConfig, home: string): Promise<void> {
 export async function endFormerPeersLogins(
   config: ServerConfig,
 ): Promise<void> {
+  if (!(await federates(config))) return;
   const remote = await localStores(config.stores).users.getAll({
     filter: { home: { $ne: null } },
   });
@@ -230,14 +238,18 @@ export async function endFormerPeersLogins(
     return;
   }
   const homes = new Set(remote.value.map((user) => user.home!));
+  const self = config.publicUrl?.();
+  const accepts = config.acceptsPeer!;
+  // The registry's own answer: none while it can't say (unreachable)
+  const ask =
+    viaRegistry.get(accepts as (url: string) => Promise<boolean>) ??
+    (async (url: string) => (await accepts(url)) === true);
   for (const home of homes) {
-    const self = config.publicUrl?.();
     const accepted =
-      self != null &&
-      serverId(home) !== serverId(self) &&
-      config.acceptsPeer != null &&
-      (await config.acceptsPeer(home)) === true;
-    if (!accepted) await endLoginsOf(config, home);
+      self != null && serverId(home) !== serverId(self)
+        ? await ask(home)
+        : false;
+    if (accepted === false) await endLoginsOf(config, home);
   }
 }
 

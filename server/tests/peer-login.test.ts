@@ -23,15 +23,12 @@ import {
   invalidCallMessage,
   sendCall,
 } from "../node/calls.ts";
-import {
-  notAPeerMessage,
-  notYourUserMessage,
-  peerApi,
-} from "../peer/peer.ts";
-import { CACHE_MS } from "../peer/registry.ts";
+import { notAPeerMessage, notYourUserMessage, peerApi } from "../peer/peer.ts";
+import { CACHE_MS, endFormerPeersLogins } from "../peer/registry.ts";
 import { fakeRegistry, type FakeRegistry } from "./helpers/fake-registry.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";
 import {
+  notListedMessage,
   peerAccount,
   peerLoginFailedMessage,
   takenAccountMessage,
@@ -549,10 +546,15 @@ for (const { factory, name } of getDbCases()) {
       expect(await answer(idToken({ aud: urls.other }))).toEqual(refused);
       // For another login
       expect(await answer(idToken({ nonce: "other" }))).toEqual(refused);
-      // Its own
+      // Its own, as the registry lists them
+      const host = new URL(urls.fake).host;
+      registry.users.set(ivy, {
+        id: ivy,
+        handle: `ivana@${host}`,
+        home: urls.fake,
+      });
       const ok = await callback(idToken({}));
       expect(ok.status).toBe(200);
-      const host = new URL(urls.fake).host;
       expect(
         unwrap(await localStores(stores.peer).users.getById(ivy)),
       ).toMatchObject({ handle: `ivana@${host}`, home: urls.fake });
@@ -612,8 +614,31 @@ for (const { factory, name } of getDbCases()) {
           body: { message: peerLoginFailedMessage },
         });
       }
-      // Its own user: their ID there
+      // Another server's user, not seen here yet: the registry lists them there
+      const kim = await dashboard(urls.home, "kimberly", "Kim");
+      const kimId = (
+        await request(urls.home)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${kim}`)
+      ).body.id as string;
+      expect(registry.users.get(kimId)?.home).toBe(urls.home);
+      expect(await login(kimId, 8)).toMatchObject({
+        status: 403,
+        body: { message: notListedMessage },
+      });
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(kimId)),
+      ).toBeNull();
+      // Its own user: their ID there, as the registry lists them
       const own = randomUUID();
+      const fake = new URL(urls.fake).host;
+      // Not listed yet
+      expect((await login(own, 9)).status).toBe(403);
+      registry.users.set(own, {
+        id: own,
+        handle: `taker9@${fake}`,
+        home: urls.fake,
+      });
       const res = await login(own, 9);
       expect(res.status).toBe(200);
       const me = await request(urls.peer)
@@ -972,6 +997,65 @@ for (const { factory, name } of getDbCases()) {
         403,
         notAPeerMessage,
       ]);
+    });
+
+    it("keeps the logins of peers' users while the registry can't say", async () => {
+      // A user of a server never asked about here: no answer kept
+      const never = "https://never.example";
+      const id = randomUUID();
+      unwrap(
+        await createRemoteUser(stores.other, {
+          id,
+          handle: "nell@never.example",
+          name: "Nell",
+          home: never,
+        }),
+      );
+      unwrap(
+        await stores.other.sessions.insert({
+          userId: id,
+          appId: "",
+          accessTokenHash: hashSecret(`nell-${id}`),
+          accessTokenExpiresAt: new Date(Date.now() + 86_400_000),
+          created: new Date(),
+        }),
+      );
+      const config = {
+        ...ctx().serverConfig,
+        stores: stores.other,
+        frontendDir: "./",
+        publicUrl: () => urls.other,
+        serverKey: keys.other,
+        issuerKeys: undefined,
+      } as ServerConfig;
+      servers.push(server(config));
+      const left = async () =>
+        unwrap(await stores.other.sessions.of(id)).length;
+      // A restart while the registry is down: no answer, no logins ended
+      registry.down = true;
+      try {
+        await endFormerPeersLogins(config);
+        expect(await left()).toBe(1);
+      } finally {
+        registry.down = false;
+      }
+      // It says: not a peer
+      await endFormerPeersLogins(config);
+      expect(await left()).toBe(0);
+    });
+
+    it("lists a user at the registry again as their server vouches for them", async () => {
+      const token = await dashboard(urls.home, "tessa", "Tessa");
+      const id = (
+        await request(urls.home)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${token}`)
+      ).body.id as string;
+      // A listing lost (the registry was down at signup)
+      expect(registry.users.delete(id)).toBe(true);
+      const res = await login(token);
+      expect(res.status).toBe(200);
+      expect(registry.users.get(id)).toMatchObject({ home: urls.home });
     });
 
     it("ends the logins of a former peer's users once its registry is asked again", async () => {

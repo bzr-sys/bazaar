@@ -14,6 +14,7 @@ import {
   registryLink,
 } from "../peer/registry.ts";
 import { noSuchAccountMessage } from "../peer/login.ts";
+import { isPeer } from "../peer/peer.ts";
 import { emailKey } from "../utils/email-key.ts";
 import { createRemoteUser } from "../utils/users.ts";
 import request from "supertest";
@@ -153,6 +154,20 @@ for (const { factory, name } of getDbCases()) {
       }
     });
 
+    it("asks the registry of servers named by their origin only", async () => {
+      const c = await config();
+      registry.codes.add("one");
+      unwrap(await register(c, registry.url, "one"));
+      registry.servers.set(peer, { active: true, tier: "backend" });
+      const asked = registry.asked;
+      for (const url of [`${peer}/x`, `${peer}//x`, `${peer}?q=1`]) {
+        expect(await isPeer(c, url)).toBe(false);
+      }
+      expect(registry.asked).toBe(asked);
+      expect(await isPeer(c, peer)).toBe(true);
+      expect(await isPeer(c, `${peer}/`)).toBe(true);
+    });
+
     it("federates when acceptsPeer comes from elsewhere", async () => {
       expect(
         await federates({ ...(await config()), acceptsPeer: () => true }),
@@ -256,7 +271,7 @@ for (const { factory, name } of getDbCases()) {
         unwrap(await register(c, registry.url, code));
       }
       const login = (account: string) =>
-        request(at).get("/api/v1/auth/peer").query({ account });
+        request(at).post("/api/v1/auth/peer").send({ account });
       // Case and spaces don't count
       for (const account of [
         ` ADAA@${new URL(homeUrl).host}`,
@@ -268,6 +283,14 @@ for (const { factory, name } of getDbCases()) {
         expect(res.body.server).toBe(homeUrl);
         expect(res.body.url).toMatch(new RegExp(`^${homeUrl}/`));
       }
+      // The registry got emails only as their hash, and never a handle
+      expect(registry.finds).not.toContainEqual(
+        expect.objectContaining({ handle: expect.anything() }),
+      );
+      expect(JSON.stringify(registry.finds)).not.toMatch(/example\.com/);
+      expect(registry.finds).toContainEqual({
+        emailHash: emailKey("ada@example.com"),
+      });
       for (const account of ["eve@example.com", "adaa@elsewhere.example"]) {
         const res = await login(account);
         expect([res.status, res.body.message]).toEqual([
@@ -283,14 +306,17 @@ for (const { factory, name } of getDbCases()) {
         home: "https://peer.example",
       });
       expect((await login("ada@example.com")).status).toBe(404);
-      // A home the registry no longer takes as a peer
+      // A home the registry no longer takes as a peer: its handles name no one
       registry.servers.set(homeUrl, { active: false, tier: "backend" });
       const later = vi
         .spyOn(Date, "now")
         .mockReturnValue(Date.now() + CACHE_MS + 1);
       try {
         const res = await login(`adaa@${new URL(homeUrl).host}`);
-        expect(res.status).toBe(403);
+        expect([res.status, res.body.message]).toEqual([
+          404,
+          noSuchAccountMessage,
+        ]);
       } finally {
         later.mockRestore();
       }
