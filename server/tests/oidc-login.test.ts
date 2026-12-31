@@ -14,15 +14,16 @@ import { mockEmail } from "../email/mock.ts";
 import { migrateBazaar } from "../db/lifecycle/migrate.ts";
 import { fileUrlSecret } from "./helpers/test-keys.ts";
 import { localAccountByEmail } from "../utils/users.ts";
-import { unverifiedEmailMessage } from "../controllers/workos-auth.ts";
 import {
-  loginFailedMessage,
   staleLoginMessage,
-} from "../controllers/oidc-auth.ts";
+  unverifiedEmailMessage,
+} from "../controllers/workos-auth.ts";
+import { loginFailedMessage } from "../controllers/oidc-auth.ts";
 import type { ServerConfig } from "../types/config.ts";
 
 const clientId = "dashboard";
-const clientSecret = "provider-secret";
+// Form-encoded in Basic credentials: `!` and the space differ from a URI's
+const clientSecret = "provider secret!";
 const kid = "key-1";
 const rsa = () => generateKeyPairSync("rsa", { modulusLength: 2048 });
 const providerKey = rsa();
@@ -33,10 +34,12 @@ interface Grant {
   claims: Record<string, unknown>;
   /** Signs the ID token instead of the provider's key */
   key?: KeyObject;
+  /** The ID token names no key */
+  noKid?: boolean;
 }
 
 /** An OpenID provider: discovery, keys, and a token endpoint with PKCE */
-function provider() {
+function provider(opts: { secretInForm?: boolean } = {}) {
   const grants = new Map<string, Grant>();
   const app = express();
   let iss = "";
@@ -47,6 +50,9 @@ function provider() {
       token_endpoint: `${iss}/token`,
       jwks_uri: `${iss}/jwks`,
       end_session_endpoint: `${iss}/logout`,
+      ...(opts.secretInForm === true && {
+        token_endpoint_auth_methods_supported: ["client_secret_post"],
+      }),
     });
   });
   app.get("/jwks", (_req, res) => {
@@ -55,8 +61,15 @@ function provider() {
     });
   });
   app.post("/token", express.urlencoded({ extended: false }), (req, res) => {
-    const basic = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`;
-    if (req.headers.authorization !== basic) {
+    // RFC 6749 2.3.1: client ID and secret form-encoded, then Basic
+    const basic = `Basic ${Buffer.from(`${clientId}:provider+secret%21`).toString("base64")}`;
+    const client =
+      opts.secretInForm === true
+        ? req.body.client_id === clientId &&
+          req.body.client_secret === clientSecret &&
+          req.headers.authorization == null
+        : req.headers.authorization === basic;
+    if (!client) {
       res.status(401).json({ error: "invalid_client" });
       return;
     }
@@ -77,7 +90,11 @@ function provider() {
       id_token: jwt.sign(
         { iss, aud: clientId, ...grant.claims },
         grant.key ?? providerKey.privateKey,
-        { algorithm: "RS256", keyid: kid, expiresIn: 300 },
+        {
+          algorithm: "RS256",
+          expiresIn: 300,
+          ...(grant.noKid !== true && { keyid: kid }),
+        },
       ),
     });
   });
@@ -143,6 +160,7 @@ async function login(
       ...grant.claims,
     },
     key: grant.key,
+    noKid: grant.noKid,
   });
   return request(a)
     .post("/api/v1/auth/callback")
@@ -261,6 +279,27 @@ describe("OIDC login", () => {
       expect(user.success && user.value).toBeNull();
     });
   }
+
+  it("takes an email_verified sent as a string, and an ID token naming no key of the provider's one", async () => {
+    const res = await login(server(config()), {
+      claims: { email_verified: "true" },
+      noKid: true,
+    });
+    expect(res.status).toBe(200);
+  });
+
+  it("sends the secret in the form to a provider that takes it only there", async () => {
+    const formOp = provider({ secretInForm: true });
+    const formUrl = await formOp.listen();
+    const [op0, url0] = [op, opUrl];
+    [op, opUrl] = [formOp, formUrl];
+    try {
+      expect((await login(server(config()))).status).toBe(200);
+    } finally {
+      [op, opUrl] = [op0, url0];
+      formUrl.close();
+    }
+  });
 
   it("refuses when the provider refuses this server's client", async () => {
     const res = await login(server(config("wrong-secret")));

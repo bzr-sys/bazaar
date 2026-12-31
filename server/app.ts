@@ -193,6 +193,15 @@ const oidcConfig =
         redirectUri: oidcRedirectUri,
       }
     : undefined;
+const oidcSet = [oidcIssuer, oidcClientId, oidcRedirectUri].filter(
+  (v) => v != null && v !== "",
+).length;
+if (oidcSet > 0 && oidcConfig == null) {
+  startupLogger.fatal(
+    "Set all of OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URI, or none",
+  );
+  process.exit(1);
+}
 if (oidcConfig != null && workosConfig != null) {
   startupLogger.fatal("Set either WORKOS_* or OIDC_*, not both");
   process.exit(1);

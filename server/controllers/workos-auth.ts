@@ -44,6 +44,33 @@ export function loginState(nonce: string): string {
   return createHash("sha256").update(nonce).digest("base64url");
 }
 
+export const staleLoginMessage =
+  "Sign-in expired or started in another browser. Try again.";
+
+/**
+ * A callback's code and nonce, once its `state` is this browser's: the
+ * hash of the nonce it kept (else login CSRF)
+ */
+export function callbackLogin(
+  body: Record<string, unknown>,
+): Result<
+  { code: string; nonce: string },
+  { status: number; message: string }
+> {
+  const { code, state, nonce } = body;
+  if (typeof code !== "string" || code === "") {
+    return err({ status: 400, message: "Missing code parameter" });
+  }
+  if (
+    typeof state !== "string" ||
+    typeof nonce !== "string" ||
+    !secretMatches(loginState(nonce), state)
+  ) {
+    return err({ status: 400, message: staleLoginMessage });
+  }
+  return ok({ code, nonce });
+}
+
 /**
  * GET /auth/workos — returns the WorkOS AuthKit authorization URL and a
  * nonce. The browser keeps the nonce; the URL carries its hash as `state`.
@@ -193,20 +220,9 @@ export async function callbackUser(
   config: ServerConfig,
   body: Record<string, unknown>,
 ): Promise<Result<WorkOSUser, { status: number; message: string }>> {
-  const { code, state, nonce } = body;
-  if (typeof code !== "string" || code === "") {
-    return err({ status: 400, message: "Missing code parameter" });
-  }
-  if (
-    typeof state !== "string" ||
-    typeof nonce !== "string" ||
-    !secretMatches(loginState(nonce), state)
-  ) {
-    return err({
-      status: 400,
-      message: "Sign-in expired or started in another browser. Try again.",
-    });
-  }
+  const login = callbackLogin(body);
+  if (!login.success) return login;
+  const { code } = login.value;
 
   let workosUser: WorkOSUser;
   try {
@@ -318,10 +334,7 @@ export const completeProfile = createRestHandler(
   },
 );
 
-export function secretMatches(
-  expected: string,
-  given: string | undefined,
-): boolean {
+function secretMatches(expected: string, given: string | undefined): boolean {
   if (given === undefined) return false;
   const a = Buffer.from(expected);
   const b = Buffer.from(given);

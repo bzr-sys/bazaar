@@ -17,9 +17,9 @@ import { err, ok } from "../types/result.ts";
 import { debugPrefix } from "../utils/names.ts";
 import { safeTry, safeTrySync } from "../utils/safe-try.ts";
 import {
+  callbackLogin,
   emailLogin,
   loginState,
-  secretMatches,
   unverifiedEmailMessage,
 } from "./workos-auth.ts";
 
@@ -41,7 +41,12 @@ interface Provider {
   token_endpoint: string;
   jwks_uri: string;
   end_session_endpoint?: string;
+  token_endpoint_auth_methods_supported?: string[];
 }
+
+/** application/x-www-form-urlencoded, as Basic client credentials are */
+const formEncode = (v: string) =>
+  new URLSearchParams({ v }).toString().slice(2);
 
 const FETCH_TIMEOUT_MS = 5_000;
 /** An unknown `kid` asks for the keys again, but not more often than this */
@@ -49,9 +54,8 @@ const REFETCH_MS = 30_000;
 const algorithms: jwt.Algorithm[] = ["RS256", "ES256", "PS256"];
 
 export const loginFailedMessage = "Authentication failed";
-export const providerUnreachableMessage = "The login provider can't be reached";
-export const staleLoginMessage =
-  "Sign-in expired or started in another browser. Try again.";
+export const providerUnreachableMessage =
+  "The login provider can't be reached, or OIDC_ISSUER isn't its issuer";
 
 const getJson = async (url: string, init?: RequestInit) => {
   const res = await fetch(url, {
@@ -99,29 +103,33 @@ function provider(oidc: OidcConfig): Promise<Provider> {
 
 const keySets = new Map<string, { keys: Map<string, KeyObject>; at: number }>();
 
-/** The provider's key `kid`, fetched again once for a key it didn't have */
+/**
+ * The provider's key `kid` (none named: its only key), fetched again once
+ * for a key it didn't have
+ */
 async function providerKey(
   jwksUri: string,
-  kid: string,
+  kid: string | undefined,
 ): Promise<KeyObject | undefined> {
   let set = keySets.get(jwksUri);
-  if (set == null || (!set.keys.has(kid) && Date.now() - set.at > REFETCH_MS)) {
+  const has = (keys: Map<string, KeyObject>) =>
+    kid == null ? keys.size === 1 : keys.has(kid);
+  if (set == null || (!has(set.keys) && Date.now() - set.at > REFETCH_MS)) {
     const body = await getJson(jwksUri);
     const keys = new Map<string, KeyObject>();
     for (const jwk of Array.isArray(body.keys) ? body.keys : []) {
       const k = jwk as JsonWebKey & { kid?: unknown; use?: unknown };
-      if (typeof k.kid !== "string" || (k.use != null && k.use !== "sig")) {
-        continue;
-      }
+      if (k.use != null && k.use !== "sig") continue;
       const [bad, key] = safeTrySync(() =>
         createPublicKey({ key: k, format: "jwk" }),
       );
-      if (bad == null) keys.set(k.kid, key);
+      if (bad == null) keys.set(typeof k.kid === "string" ? k.kid : "", key);
     }
     set = { keys, at: Date.now() };
     keySets.set(jwksUri, set);
   }
-  return set.keys.get(kid);
+  if (kid != null) return set.keys.get(kid);
+  return set.keys.size === 1 ? [...set.keys.values()][0] : undefined;
 }
 
 /** GET /auth/oidc — the provider's authorization URL, and the nonce to keep */
@@ -166,17 +174,10 @@ export async function oidcUser(
     { status: number; message: string }
   >
 > {
-  const { code, state, nonce } = body;
-  if (typeof code !== "string" || code === "") {
-    return err({ status: 400, message: "Missing code parameter" });
-  }
-  if (
-    typeof state !== "string" ||
-    typeof nonce !== "string" ||
-    !secretMatches(loginState(nonce), state)
-  ) {
-    return err({ status: 400, message: staleLoginMessage });
-  }
+  const login = callbackLogin(body);
+  if (!login.success) return login;
+  const { code, nonce } = login.value;
+  const state = loginState(nonce);
 
   const [failed, checked] = await safeTry(
     (async () => {
@@ -192,8 +193,18 @@ export async function oidcUser(
         "content-type": "application/x-www-form-urlencoded",
       };
       if (oidc.clientSecret != null) {
-        const basic = `${encodeURIComponent(oidc.clientId)}:${encodeURIComponent(oidc.clientSecret)}`;
-        headers.authorization = `Basic ${Buffer.from(basic).toString("base64")}`;
+        // Basic is the default (RFC 6749 2.3.1); some providers take only the form
+        const methods = p.token_endpoint_auth_methods_supported;
+        if (
+          methods != null &&
+          !methods.includes("client_secret_basic") &&
+          methods.includes("client_secret_post")
+        ) {
+          form.set("client_secret", oidc.clientSecret);
+        } else {
+          const basic = `${formEncode(oidc.clientId)}:${formEncode(oidc.clientSecret)}`;
+          headers.authorization = `Basic ${Buffer.from(basic).toString("base64")}`;
+        }
       }
       const tokens = await getJson(p.token_endpoint, {
         method: "POST",
@@ -203,9 +214,10 @@ export async function oidcUser(
       const idToken = tokens.id_token;
       if (typeof idToken !== "string") throw new Error("No id_token");
       const header = jwt.decode(idToken, { complete: true })?.header;
-      if (header?.kid == null) throw new Error("ID token has no kid");
+      if (header == null) throw new Error("Not a JWT");
       const key = await providerKey(p.jwks_uri, header.kid);
-      if (key == null) throw new Error(`No key ${header.kid}`);
+      if (key == null)
+        throw new Error(`No key ${header.kid ?? "(none named)"}`);
       const claims = jwt.verify(idToken, key, {
         algorithms,
         issuer: p.issuer,
@@ -221,7 +233,10 @@ export async function oidcUser(
   }
 
   const { claims, idToken, p } = checked;
-  if (typeof claims.email !== "string" || claims.email_verified !== true) {
+  // Some providers send it as a string
+  const verified =
+    claims.email_verified === true || claims.email_verified === "true";
+  if (typeof claims.email !== "string" || !verified) {
     return err({ status: 403, message: unverifiedEmailMessage });
   }
   const name =
