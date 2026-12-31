@@ -2,8 +2,8 @@ import { peerApiPath, peerCallsRouter } from "./peer/peer.ts";
 import {
   CACHE_MS,
   endFormerPeersLogins,
+  registryClient,
   registryPeers,
-  registryRouter,
 } from "./peer/registry.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import express from "express";
@@ -143,7 +143,10 @@ export const server = function (config: ServerConfig): http.Server {
     config.trustsIssuer ??= (iss) => iss === serverId(node.main);
   }
   // Peers: by default, the registry's active backends (peer/registry.ts)
-  if (node == null) config.acceptsPeer ??= registryPeers(config);
+  if (node == null) {
+    config.acceptsPeer ??= registryPeers(config);
+    config.registry ??= registryClient(config);
+  }
   config.issuerKeys ??= issuerKeys(() => ({
     iss: config.publicUrl?.(),
     key: ownKey,
@@ -301,7 +304,6 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
   api.use("/peer-login", peerLoginRouter(config));
-  if (node == null) api.use("/registry", registryRouter(config));
   api.use("/auth", workosAuthRouter(config));
   api.use("/audit-logs", auditLogRouter(config));
 

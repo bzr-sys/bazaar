@@ -1,3 +1,4 @@
+import { listUsers } from "../peer/registry.ts";
 import type {
   Request,
   Response,
@@ -326,6 +327,8 @@ export const completeProfile = createRestHandler(
       res.status(500).json({ message: updateResult.error.message });
       return;
     }
+    // Signed up: other servers find them now
+    await listUsers(config, [user]);
 
     res.json({
       user: ownUser(user, config.extensions?.shown),
@@ -409,6 +412,8 @@ export const devLogin = function (config: ServerConfig) {
 
     // Update handle/name if provided and not set
     const missing = missingProfileFields(user);
+    /** Signed up now: other servers find them */
+    let listed = false;
     if (
       value.handle !== undefined &&
       value.handle !== "" &&
@@ -424,6 +429,7 @@ export const devLogin = function (config: ServerConfig) {
         return;
       }
       user.handle = value.handle;
+      listed = true;
     }
     if (value.name !== undefined && value.name !== "" && missing.requiresName) {
       user.name = value.name;
@@ -439,6 +445,7 @@ export const devLogin = function (config: ServerConfig) {
       res.status(500).json({ message: updateResult.error.message });
       return;
     }
+    if (listed) await listUsers(config, [user]);
 
     const token = await dashboardToken(config, user.id, req.ip);
     if (!token.success) {

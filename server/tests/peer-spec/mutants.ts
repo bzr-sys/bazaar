@@ -56,11 +56,54 @@ export const mutants: Mutant[] = [
     "    if (link.id !== url) await config.stores.registry.delete(link.id);\n",
     "",
   ],
+  // Users listed at the registry, found through it (peer/registry.ts, peer/login.ts)
   [
-    "any user joins the server to a registry",
+    "a peer's users are listed as this server's",
     "peer/registry.ts",
-    "    if (!(await isServerAdmin(config, req.user!))) {",
-    "    if (false) {",
+    "  const own = users.filter((u) => u.home == null && u.handle != null);",
+    "  const own = users.filter((u) => u.handle != null);",
+  ],
+  [
+    "users not signed up are listed",
+    "peer/registry.ts",
+    "  const own = users.filter((u) => u.home == null && u.handle != null);",
+    "  const own = users.filter((u) => u.home == null);",
+  ],
+  [
+    "users aren't listed when the server joins",
+    "peer/registry.ts",
+    "  await listUsers({ registry: registryClient(config) }, users.value);\n",
+    "",
+  ],
+  [
+    "the registry gets plain emails",
+    "peer/registry.ts",
+    "emailHash: emailKey(user.email)",
+    "emailHash: user.email",
+  ],
+  [
+    "a user who completes their profile isn't listed",
+    "controllers/workos-auth.ts",
+    "    await listUsers(config, [user]);\n",
+    "",
+  ],
+  [
+    "a user who signs up by dev login isn't listed",
+    "controllers/workos-auth.ts",
+    "    if (listed) await listUsers(config, [user]);\n",
+    "",
+  ],
+  [
+    "an account is found by email only",
+    "peer/login.ts",
+    "    (await config.registry.findUser({ handle: by })) ??\n",
+    "",
+  ],
+  [
+    "an account is looked up as typed",
+    "peer/login.ts",
+    "  const by = account.trim().toLowerCase();",
+    "  const by = account;",
   ],
   [
     "any server tells of a removal",
