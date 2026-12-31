@@ -23,7 +23,8 @@ export interface UsageFields {
 /** users */
 export interface UserRecord extends UsageFields {
   id: string;
-  email: string;
+  /** None for a peer's user (`home`) */
+  email?: string;
   handle?: string;
   name?: string;
   createdAt: string | Date;
@@ -31,6 +32,11 @@ export interface UserRecord extends UsageFields {
   lastLogin?: string | Date;
   workosUserId?: string;
   authProvider?: string;
+  /**
+   * The peer server whose user this is (its URL): their account is there,
+   * this server knows them by their handle `name@host` and has no email
+   */
+  home?: string;
 }
 
 /** teams: a team owns an app, can be personal or can have multiple users */
@@ -69,6 +75,13 @@ export interface DomainRecord {
 }
 
 /** handles: one row per user or org handle, so a handle can't be taken twice */
+/** peers: a server registered with this one (peer/peer.ts) */
+export interface PeerRecord {
+  /** Its URL (`serverId`) */
+  id: string;
+  registeredAt: string | Date;
+}
+
 export interface HandleRecord {
   /** The handle */
   id: string;

@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AUTH_NONCE_STORAGE_KEY,
+  AUTH_PEER_STORAGE_KEY,
   AUTH_POPUP_MESSAGE,
   AUTH_POPUP_STORAGE_KEY,
 } from "@/utils/auth-popup";
@@ -142,6 +143,19 @@ describe("AuthCallbackView in the AuthKit popup", () => {
       nonce: "n",
     });
     expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBeNull();
+  });
+
+  it("names the peer server this tab sent the user to, once", async () => {
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, "https://peer.example");
+    await runCallback(false);
+
+    expect(httpPost).toHaveBeenCalledWith("/auth/callback", {
+      code: "c",
+      state: "s",
+      nonce: "n",
+      peer: "https://peer.example",
+    });
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBeNull();
   });
 
   it("hands the token to the opener and closes when no onboarding is needed", async () => {

@@ -1,3 +1,5 @@
+import { peerApiPath, peerCallsRouter } from "./peer/peer.ts";
+import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
@@ -228,6 +230,11 @@ export const server = function (config: ServerConfig): http.Server {
     nodeApiPath,
     node == null ? nodeCallsRouter(config) : nodeSideRouter(config),
   );
+  // Peers' calls, and this server as their OpenID provider (peer/)
+  if (node == null) {
+    app.use(peerApiPath, peerCallsRouter(config));
+    app.get("/.well-known/openid-configuration", providerMetadata(config));
+  }
 
   // RFC 8414: where tools get a grant (controllers/tools.ts)
   app.get(
@@ -282,6 +289,7 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/profiles", profileRouter(config));
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
+  api.use("/peer-login", peerLoginRouter(config));
   api.use("/auth", workosAuthRouter(config));
   api.use("/audit-logs", auditLogRouter(config));
 

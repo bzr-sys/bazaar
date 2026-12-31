@@ -48,6 +48,11 @@ RESEND_KEY=...                 # or BREVO_KEY
 EMAIL_FROM=bazaar@example.com
 USER_EMAIL_FROM=users@example.com
 
+# Optional: let users of other Bazaar servers log in here, and yours there
+PUBLIC_URL=https://bazaar.example.com
+TOKEN_SIGNING_KEY=...                      # PKCS#8 PEM of an EC P-256 key; peers trust it
+PEERS=https://other.example.org            # comma-separated, or * for any https server
+
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails
 SUPPORT_EMAIL=help@example.com             # named in limit errors
@@ -71,6 +76,14 @@ Make the file URL secret with OpenSSL. Changing it ends the file URLs handed out
 ```bash
 openssl rand -hex 32
 ```
+
+Make the signing key with OpenSSL. Keep it: peers trust this server by it.
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+```
+
+With `PEERS` set, users of those servers log in here as `name@their-server`, with "Account on another server?" on the sign-in page, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Both servers list each other.
 
 The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example secrets and passwords published in the repo.
 

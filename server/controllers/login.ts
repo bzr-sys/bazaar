@@ -92,7 +92,7 @@ export async function handleUserLoginSideEffects(
   email: EmailHandler,
   user: UserRecord,
 ) {
-  if (user.lastLogin == null || user.lastLogin === "") {
+  if ((user.lastLogin == null || user.lastLogin === "") && user.email != null) {
     try {
       await email.createContact(user.email, user.name!, user.handle!);
       debugEmail("Created contact for user", user.id);

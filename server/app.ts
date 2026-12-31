@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 /** Core: one server, no limits and no payments */
+import { peersFromEnv } from "./peer/peer.ts";
 import "dotenv/config";
 import parseArgs from "minimist";
 
@@ -361,6 +362,7 @@ void (async () => {
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
     oidc: oidcConfig,
+    acceptsPeer: peersFromEnv(process.env.PEERS),
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,

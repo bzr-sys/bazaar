@@ -79,6 +79,7 @@ export const collectionNames = {
   organizations: "organizations",
   handles: "handles",
   slugs: "slugs", // Site slugs, claimed like handles
+  peers: "peers", // Other servers this one takes calls and logins from
 
   emails: "emails",
 

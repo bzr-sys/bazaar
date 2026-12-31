@@ -10,6 +10,7 @@ import {
 } from "../controllers/workos-auth.ts";
 import { checkHandle, logout } from "../controllers/login.ts";
 import { initiateOidc, oidcCallback } from "../controllers/oidc-auth.ts";
+import { initiatePeerLogin, peerCallback } from "../peer/login.ts";
 
 export const workosAuthRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
@@ -20,6 +21,8 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
     config.env !== envType.prod && config.devLoginSecret === undefined;
   router.get("/config", (_req, res) => {
     res.json({
+      // Logins of the peers' users too (peer/login.ts)
+      ...(config.acceptsPeer != null && { peers: true }),
       method: config.workos
         ? "workos"
         : config.oidc
@@ -29,6 +32,18 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
             : "none",
     });
   });
+
+  // A peer's user: the dashboard names the peer it sent them to
+  if (config.acceptsPeer != null) {
+    router.get("/peer", initiatePeerLogin(config));
+    router.post("/callback", (req, res, next) => {
+      if ((req.body as { peer?: unknown } | undefined)?.peer == null) {
+        next();
+        return;
+      }
+      void peerCallback(config)(req, res).catch(next);
+    });
+  }
 
   // WorkOS AuthKit routes (production only)
   if (config.workos) {

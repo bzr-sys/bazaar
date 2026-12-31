@@ -6,6 +6,7 @@ import { useStateStore } from "@/stores/state";
 import { authReturnToNavigate, authReturnToStore } from "@/utils/auth-return";
 import {
   AUTH_NONCE_STORAGE_KEY,
+  AUTH_PEER_STORAGE_KEY,
   AUTH_POPUP_STORAGE_KEY,
   authPopupFeatures,
   authPopupUrl,
@@ -22,6 +23,9 @@ const authMethod = ref<"workos" | "oidc" | "dev" | "none" | null>(null);
 const redirects = () =>
   authMethod.value === "workos" || authMethod.value === "oidc";
 const loading = ref(true);
+/** This server takes logins of its peers' users (peer/login.ts) */
+const peers = ref(false);
+const peerServer = ref("");
 
 // Dev login state
 const email = ref("");
@@ -54,6 +58,7 @@ onMounted(async () => {
   try {
     const response = await http.get("/auth/config");
     authMethod.value = response.data.method;
+    peers.value = response.data.peers === true;
   } catch {
     // Fallback to dev if config endpoint fails
     authMethod.value = "dev";
@@ -129,6 +134,25 @@ async function continueWorkOSRedirect(): Promise<void> {
   }
 }
 
+/** A user of another server logs in there: it sends them back here */
+async function startPeerLogin(): Promise<void> {
+  const typed = peerServer.value.trim();
+  const server = /^https?:\/\//.test(typed) ? typed : `https://${typed}`;
+  try {
+    store.removeAllAlerts();
+    sessionStorage.setItem(
+      "authReturnTo",
+      authReturnToStore(window.location.href),
+    );
+    const response = await http.get("/auth/peer", { params: { server } });
+    sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, new URL(server).origin);
+    window.location.href = response.data.url;
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+}
+
 async function submitDevLogin(doLogin: () => void): Promise<void> {
   loginButtonText.value = "Signing in...";
   try {
@@ -186,6 +210,28 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
     <button class="btn btn-primary w-full" type="submit">
       {{ loginButtonText }}
     </button>
+  </form>
+
+  <!-- A user of another server (a peer) -->
+  <form
+    v-if="!loading && peers"
+    class="mt-4 border-t border-[var(--color-line)] pt-4"
+    @submit.prevent="startPeerLogin"
+  >
+    <label class="label" for="peer-server">Account on another server?</label>
+    <div class="flex gap-2">
+      <input
+        id="peer-server"
+        v-model="peerServer"
+        class="input min-w-0 flex-1"
+        type="text"
+        inputmode="url"
+        autocapitalize="off"
+        placeholder="bazaar.example.com"
+        required
+      />
+      <button class="btn" type="submit">Sign in there</button>
+    </div>
   </form>
 </template>
 

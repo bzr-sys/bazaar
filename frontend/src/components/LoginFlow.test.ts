@@ -19,7 +19,10 @@ vi.mock("@/http", () => ({
 }));
 
 import LoginFlow from "./LoginFlow.vue";
-import { AUTH_NONCE_STORAGE_KEY } from "@/utils/auth-popup";
+import {
+  AUTH_NONCE_STORAGE_KEY,
+  AUTH_PEER_STORAGE_KEY,
+} from "@/utils/auth-popup";
 
 const OAUTH_URL =
   "http://localhost:3377/oauth2?client_id=test&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A5173%2F";
@@ -135,15 +138,20 @@ describe("LoginFlow WorkOS login", () => {
     vi.clearAllMocks();
   });
 
-  async function mount(path: string, method = "workos") {
+  async function mount(path: string, method = "workos", peers = false) {
     httpGet.mockImplementation((url: string) =>
       Promise.resolve({
         data:
           url === "/auth/config"
-            ? { method }
-            : url === `/auth/${method}`
-              ? { url: "https://authkit.example/authorize?state=s", nonce: "n" }
-              : {},
+            ? { method, peers }
+            : url === "/auth/peer"
+              ? { url: "https://peer.example/peer-login?state=p", nonce: "pn" }
+              : url === `/auth/${method}`
+                ? {
+                    url: "https://authkit.example/authorize?state=s",
+                    nonce: "n",
+                  }
+                : {},
       }),
     );
     const pinia = createPinia();
@@ -181,6 +189,29 @@ describe("LoginFlow WorkOS login", () => {
     expect(httpGet).toHaveBeenCalledWith("/auth/oidc");
     expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("n");
     expect(fakeLocation.href).toBe("https://authkit.example/authorize?state=s");
+  });
+
+  it("leaves for the user's own server, named on the form", async () => {
+    await mount("/login", "oidc", true);
+    const input = host.querySelector<HTMLInputElement>("#peer-server")!;
+    input.value = "peer.example";
+    input.dispatchEvent(new Event("input"));
+    input.form!.dispatchEvent(new Event("submit"));
+    await flush();
+
+    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
+      params: { server: "https://peer.example" },
+    });
+    expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("pn");
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBe(
+      "https://peer.example",
+    );
+    expect(fakeLocation.href).toBe("https://peer.example/peer-login?state=p");
+  });
+
+  it("offers no other server when this one has no peers", async () => {
+    await mount("/login", "oidc");
+    expect(host.querySelector("#peer-server")).toBeNull();
   });
 
   it("keeps the nonce in the AuthKit popup", async () => {

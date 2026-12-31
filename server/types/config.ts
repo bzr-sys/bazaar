@@ -117,6 +117,11 @@ export interface ServerConfig {
   frontendDir: string;
   version: string;
   workos?: WorkOSConfig;
+  /**
+   * The other servers this one federates with (peer/peer.ts, env `PEERS`):
+   * their users log in here, and its own log in there. None: no federation
+   */
+  acceptsPeer?: (url: string) => boolean | Promise<boolean>;
   /** Dashboard login through an OpenID Connect provider (not with `workos`) */
   oidc?: OidcConfig;
   /** Enables /auth/dev-login in prod, gated by the X-Dev-Login-Secret header. */

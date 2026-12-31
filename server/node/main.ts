@@ -20,7 +20,7 @@ import {
   notificationSchema,
 } from "../api/permissions.ts";
 import { ErrorTypes } from "../errors/api.ts";
-import { sendCall, verifyCall, type CallArgs } from "./calls.ts";
+import { sendCall, takeCalls, type Answer } from "./calls.ts";
 import { elsewhere, type MemberTeam, type OwnerSizes } from "./node.ts";
 import type { PermissionRef } from "../appdata/index.ts";
 
@@ -86,50 +86,11 @@ const sizesArgs = Joi.object({
     .required(),
 });
 
-type Answer = { status: number; body: object };
-
 export function nodeCallsRouter(config: ServerConfig): express.Router {
   const router = express.Router();
   router.use(express.json({ limit: "1mb" }));
 
-  /**
-   * Take a call: arguments as `schema` says, the caller allowed by
-   * `allowed` (asked before its keys are fetched), answered by `answer`
-   */
-  const take = <A>(
-    name: string,
-    schema: Joi.ObjectSchema,
-    allowed: (node: string, args: A) => Promise<boolean>,
-    answer: (node: string, args: A) => Promise<Answer>,
-  ) => {
-    router.post(`/${name}`, (req, res, next) => {
-      void (async () => {
-        const self = config.publicUrl?.();
-        if (self == null || config.issuerKeys == null) {
-          res.status(404).json({ error: "This server takes no calls" });
-          return;
-        }
-        let args: A | undefined;
-        const call = await verifyCall(req.body, {
-          self,
-          name,
-          keys: config.issuerKeys,
-          allowed: async (iss: string, raw: CallArgs) => {
-            const checked = schema.validate(raw);
-            if (checked.error) return false;
-            args = checked.value as A;
-            return allowed(iss, args);
-          },
-        });
-        if (!call.success) {
-          res.status(call.error.status).json({ error: call.error.message });
-          return;
-        }
-        const { status, body } = await answer(call.value.iss, args!);
-        res.status(status).json(body);
-      })().catch(next);
-    });
-  };
+  const take = takeCalls(router, config);
 
   const failed = (message: string): Answer => ({
     status: 500,

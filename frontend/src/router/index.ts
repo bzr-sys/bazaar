@@ -21,6 +21,7 @@ import NotFoundView from "../views/NotFoundView.vue";
 import AuthCallbackView from "@/views/AuthCallbackView.vue";
 import OnboardingView from "@/views/OnboardingView.vue";
 import ConnectView from "@/views/ConnectView.vue";
+import PeerLoginView from "@/views/PeerLoginView.vue";
 import { profileGuard } from "./profile-guard";
 import { isLoggedIn } from "@/utils/token";
 
@@ -32,6 +33,8 @@ export const OAUTH2_PATH = "/oauth2";
 /** Tools (the CLI) ask for a grant here (server/controllers/tools.ts) */
 export const CONNECT_PATH = "/connect";
 export const LINK_PATH = "/l";
+/** Another server asks who the user is (server/peer/provider.ts) */
+export const PEER_LOGIN_PATH = "/peer-login";
 export const MODAL_PATH = "/m";
 
 const routes: Array<RouteRecordRaw> = [
@@ -63,6 +66,11 @@ const routes: Array<RouteRecordRaw> = [
     path: CONNECT_PATH,
     name: "connect",
     component: ConnectView,
+  },
+  {
+    path: PEER_LOGIN_PATH,
+    name: "peer-login",
+    component: PeerLoginView,
   },
   {
     path: `${LINK_PATH}/:linkId`,

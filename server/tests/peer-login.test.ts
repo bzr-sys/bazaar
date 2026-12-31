@@ -1,0 +1,589 @@
+import request from "supertest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { randomUUID } from "node:crypto";
+import jwt from "jsonwebtoken";
+import express from "express";
+
+import { server } from "../server.ts";
+import type { ServerConfig } from "../types/config.ts";
+import { AppData } from "../appdata/index.ts";
+import { createBazaarStores, type BazaarStores } from "../bazaar/stores.ts";
+import { createLocalStores } from "../bazaar/local.ts";
+import { migrateBazaar } from "../db/lifecycle/migrate.ts";
+import { getMockDbFactory } from "../db/factory/mock.ts";
+import { unwrap } from "../types/result.ts";
+import { serverKey, type ServerKey } from "../oauth2/signed.ts";
+import {
+  callNotAllowedMessage,
+  invalidCallMessage,
+  sendCall,
+} from "../node/calls.ts";
+import { notAPeerMessage, peerApi, peersFromEnv } from "../peer/peer.ts";
+import { notOwnUserMessage } from "../peer/provider.ts";
+import {
+  peerAccount,
+  peerLoginFailedMessage,
+  takenAccountMessage,
+} from "../peer/login.ts";
+import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
+import { dashboardToken } from "../controllers/login.ts";
+import { localStores } from "../bazaar/stores.ts";
+import { createRemoteUser } from "../utils/users.ts";
+import { getDbCases } from "./helpers/db-cases.ts";
+import { useTestContextOnce } from "./helpers/context.ts";
+
+const listen = (s: http.Server) =>
+  new Promise<string>((resolve) =>
+    s.listen(0, () =>
+      resolve(`http://localhost:${(s.address() as AddressInfo).port}`),
+    ),
+  );
+
+/** What the fake peer answers its token endpoint with */
+let fakeIdToken = "";
+
+const jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
+
+describe("PEERS", () => {
+  it("names the servers to federate with", () => {
+    expect(peersFromEnv(undefined)).toBeUndefined();
+    expect(peersFromEnv(" ")).toBeUndefined();
+    const two = peersFromEnv("https://a.example/, https://b.example")!;
+    expect(two("https://a.example")).toBe(true);
+    expect(two("https://b.example")).toBe(true);
+    expect(two("https://c.example")).toBe(false);
+    const any = peersFromEnv("*")!;
+    expect(any("https://c.example")).toBe(true);
+    expect(any("http://c.example")).toBe(false);
+  });
+});
+
+for (const { factory, name } of getDbCases()) {
+  describe(`Peer login - ${name}`, () => {
+    const ctx = useTestContextOnce({ factory });
+    /** home: the users' own server; peer: where they log in; other: another peer of both */
+    const urls = { home: "", peer: "", other: "", fake: "" };
+    const keys = {} as Record<keyof typeof urls, ServerKey>;
+    const stores = {} as Record<keyof typeof urls, BazaarStores>;
+    const servers: http.Server[] = [];
+
+    /** A server with stores of its own (but `home`: the backend under test) */
+    async function start(which: keyof typeof urls, accepts: string[]) {
+      let s: BazaarStores = ctx().stores;
+      let appData = ctx().appData;
+      if (which !== "home") {
+        const f = getMockDbFactory();
+        const bazaar = await f.openTable("bazaar");
+        unwrap(await migrateBazaar(bazaar));
+        const own = createBazaarStores(createLocalStores(bazaar), () => data);
+        const data: AppData = new AppData(f, own);
+        s = own;
+        appData = data;
+      }
+      keys[which] = unwrap(serverKey());
+      stores[which] = s;
+      const srv = server({
+        ...ctx().serverConfig,
+        stores: s,
+        appData,
+        frontendDir: "./",
+        publicUrl: () => urls[which],
+        serverKey: keys[which],
+        issuerKeys: undefined,
+        acceptsPeer: (url: string) =>
+          accepts.map((a) => urls[a as keyof typeof urls]).includes(url),
+      } as ServerConfig);
+      servers.push(srv);
+      urls[which] = await listen(srv);
+    }
+
+    /** A server no one here federates with */
+    const stranger = "http://localhost:1";
+
+    beforeAll(async () => {
+      await start("home", ["peer", "other"]);
+      await start("peer", ["home", "other", "fake"]);
+      await start("other", ["home", "peer"]);
+
+      // A peer of the peer's that answers with the ID token a test chose
+      keys.fake = unwrap(serverKey());
+      const fake = express();
+      fake.get("/.well-known/openid-configuration", (_req, res) => {
+        res.json({
+          issuer: urls.fake,
+          authorization_endpoint: `${urls.fake}/peer-login`,
+          token_endpoint: `${urls.fake}/token`,
+        });
+      });
+      fake.get("/.well-known/jwks.json", (_req, res) => {
+        res.json({ keys: [keys.fake.jwk] });
+      });
+      fake.post("/token", (_req, res) => {
+        res.json({ id_token: fakeIdToken });
+      });
+      const fakeServer = http.createServer(fake);
+      servers.push(fakeServer);
+      urls.fake = await listen(fakeServer);
+    });
+    afterAll(() => {
+      for (const s of servers) s.close();
+    });
+
+    /** A dashboard login at `at`: its token */
+    const dashboard = async (at: string, handle: string, name: string) => {
+      const res = await request(at)
+        .post("/api/v1/auth/dev-login")
+        .send({ email: `${handle}@example.com`, handle, name });
+      expect(res.status).toBe(200);
+      return res.body.token as string;
+    };
+
+    /**
+     * The dashboard's peer login at `peer` for a user of `home`, up to the
+     * code: what came back, and the nonce the browser kept
+     */
+    async function untilCode(token: string, at = urls.peer, home = urls.home) {
+      const start = await request(at)
+        .get("/api/v1/auth/peer")
+        .query({ server: home });
+      expect(start.status).toBe(200);
+      const url = new URL(start.body.url as string);
+      expect(url.origin + url.pathname).toBe(`${home}/peer-login`);
+      const q = Object.fromEntries(url.searchParams);
+      const res = await request(home)
+        .post("/api/v1/peer-login/authorize")
+        .set("Authorization", `Bearer ${token}`)
+        .send(q);
+      return { res, nonce: start.body.nonce as string, q };
+    }
+
+    /** The whole login: the answer of the peer's callback */
+    async function login(token: string) {
+      const { res, nonce } = await untilCode(token);
+      expect(res.status).toBe(200);
+      const back = new URL(res.body.redirectURL as string);
+      expect(back.origin + back.pathname).toBe(`${urls.peer}/auth/callback`);
+      expect(back.searchParams.get("iss")).toBe(urls.home);
+      return request(urls.peer)
+        .post("/api/v1/auth/callback")
+        .send({
+          code: back.searchParams.get("code"),
+          state: back.searchParams.get("state"),
+          nonce,
+          peer: urls.home,
+        });
+    }
+
+    /** What the peer sends the home's token endpoint, signed with `key` */
+    const tokenRequest = (
+      code: string,
+      verifier: string,
+      redirectUri: string,
+      opts: { key?: ServerKey; client?: string; audience?: string } = {},
+    ) => {
+      const client = opts.client ?? urls.peer;
+      const key = opts.key ?? keys[client === urls.other ? "other" : "peer"];
+      return request(urls.home)
+        .post("/api/v1/peer-login/token")
+        .type("form")
+        .send({
+          grant_type: "authorization_code",
+          code,
+          redirect_uri: redirectUri,
+          code_verifier: verifier,
+          client_id: client,
+          client_assertion_type: jwtBearer,
+          client_assertion: jwt.sign({}, key.privateKey, {
+            algorithm: "ES256",
+            expiresIn: 60,
+            issuer: client,
+            subject: client,
+            audience: opts.audience ?? `${urls.home}/api/v1/peer-login/token`,
+            jwtid: randomUUID(),
+            header: { alg: "ES256", kid: key.kid },
+          }),
+        });
+    };
+
+    it("describes itself as an OpenID provider to its peers", async () => {
+      const res = await request(urls.home).get(
+        "/.well-known/openid-configuration",
+      );
+      expect(res.body).toMatchObject({
+        issuer: urls.home,
+        authorization_endpoint: `${urls.home}/peer-login`,
+        token_endpoint: `${urls.home}/api/v1/peer-login/token`,
+        jwks_uri: `${urls.home}/.well-known/jwks.json`,
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      });
+      const config = await request(urls.peer).get("/api/v1/auth/config");
+      expect(config.body.peers).toBe(true);
+    });
+
+    it("registers only peers it accepts, by their signed call", async () => {
+      unwrap(
+        await sendCall(
+          keys.peer,
+          urls.peer,
+          urls.home,
+          "register",
+          {},
+          peerApi,
+        ),
+      );
+      expect(unwrap(await stores.home.peers.getById(urls.peer))).toMatchObject({
+        id: urls.peer,
+      });
+      // Not the home's peer: refused before its keys are asked for
+      const other = await sendCall(
+        keys.other,
+        stranger,
+        urls.home,
+        "register",
+        {},
+        peerApi,
+      );
+      expect(other).toMatchObject({
+        success: false,
+        error: { status: 403, message: callNotAllowedMessage },
+      });
+      // In the peer's name, signed by another key
+      const forged = await sendCall(
+        { ...keys.other, kid: keys.peer.kid },
+        urls.peer,
+        urls.home,
+        "register",
+        {},
+        peerApi,
+      );
+      expect(forged).toMatchObject({
+        success: false,
+        error: { status: 401, message: invalidCallMessage },
+      });
+      // A node's call is no peer's
+      const asNode = await sendCall(
+        keys.peer,
+        urls.peer,
+        urls.home,
+        "register",
+        {},
+      );
+      expect(asNode).toMatchObject({ success: false, error: { status: 404 } });
+    });
+
+    it("logs in a user of a peer as name@host, with no email", async () => {
+      const token = await dashboard(urls.home, "alice", "Alice");
+      const res = await login(token);
+      expect(res.status).toBe(200);
+      expect(res.body.needsOnboarding).toBe(false);
+      const me = await request(urls.peer)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${res.body.token}`);
+      const host = new URL(urls.home).host;
+      expect(me.body).toMatchObject({ handle: `alice@${host}`, name: "Alice" });
+      const user = unwrap(
+        await localStores(stores.peer).users.getById(me.body.id as string),
+      );
+      expect(user).toMatchObject({ home: urls.home });
+      expect(user?.email).toBeUndefined();
+      // Their ID is the one at home
+      const atHome = await request(urls.home)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${token}`);
+      expect(me.body.id).toBe(atHome.body.id);
+
+      // A new name at home comes along at the next login
+      unwrap(
+        await stores.home.users.update({
+          id: atHome.body.id,
+          name: "Alice A.",
+        }),
+      );
+      expect((await login(token)).status).toBe(200);
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(me.body.id)),
+      ).toMatchObject({ name: "Alice A.", handle: `alice@${host}` });
+    });
+
+    it("refuses servers that aren't peers, at each end", async () => {
+      // The peer doesn't send users to a server it doesn't federate with
+      const start = await request(urls.peer)
+        .get("/api/v1/auth/peer")
+        .query({ server: stranger });
+      expect([start.status, start.body.message]).toEqual([
+        403,
+        notAPeerMessage,
+      ]);
+      // Nor takes a callback naming one
+      const back = await request(urls.peer).post("/api/v1/auth/callback").send({
+        code: "c",
+        state: "s",
+        nonce: "n",
+        peer: stranger,
+      });
+      expect([back.status, back.body.message]).toEqual([403, notAPeerMessage]);
+      // The home asks no codes for a server that isn't its peer
+      const token = await dashboard(urls.home, "bobby", "Bob");
+      const asked = await request(urls.home)
+        .post("/api/v1/peer-login/authorize")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          client_id: stranger,
+          redirect_uri: `${stranger}/auth/callback`,
+          code_challenge: "x".repeat(43),
+          code_challenge_method: "S256",
+        });
+      expect(asked.status).toBe(400);
+    });
+
+    it("sends codes only back to the peer's own origin", async () => {
+      const token = await dashboard(urls.home, "carol", "Carol");
+      const { q } = await untilCode(token);
+      const res = await request(urls.home)
+        .post("/api/v1/peer-login/authorize")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ ...q, redirect_uri: `${urls.other}/auth/callback` });
+      expect(res.status).toBe(400);
+      expect(res.body.redirectURL).toBeUndefined();
+    });
+
+    it("vouches only for its own users", async () => {
+      // A user of the peer, known at home too: home isn't theirs
+      const id = randomUUID();
+      unwrap(
+        await createRemoteUser(stores.home, {
+          id,
+          handle: "dave@peer.example",
+          name: "Dave",
+          home: urls.peer,
+        }),
+      );
+      const daveToken = unwrap(await dashboardToken(ctx().serverConfig, id));
+      const { res } = await untilCode(daveToken);
+      expect([res.status, res.body.message]).toEqual([403, notOwnUserMessage]);
+    });
+
+    it("swaps a code once, for the client it's for, with its verifier, and the client's own key", async () => {
+      const token = await dashboard(urls.home, "erin", "Erin");
+      const code = async () => {
+        const { res, nonce, q } = await untilCode(token);
+        const back = new URL(res.body.redirectURL as string);
+        return {
+          code: back.searchParams.get("code")!,
+          nonce,
+          redirectUri: q.redirect_uri!,
+        };
+      };
+
+      const a = await code();
+      const ok = await tokenRequest(a.code, a.nonce, a.redirectUri);
+      expect(ok.status).toBe(200);
+      const idToken = jwt.decode(ok.body.id_token as string, {
+        complete: true,
+      })!;
+      expect(idToken.header).toMatchObject({
+        alg: "ES256",
+        kid: keys.home.kid,
+      });
+      expect(idToken.payload).toMatchObject({
+        iss: urls.home,
+        aud: urls.peer,
+        preferred_username: "erin",
+        name: "Erin",
+      });
+      expect(idToken.payload).not.toHaveProperty("email");
+      // Again
+      const again = await tokenRequest(a.code, a.nonce, a.redirectUri);
+      expect(again.body).toMatchObject({ error: "invalid_grant" });
+
+      // Another verifier
+      const b = await code();
+      expect(
+        (await tokenRequest(b.code, "x".repeat(43), b.redirectUri)).body,
+      ).toMatchObject({ error: "invalid_grant" });
+      // Signed by another key under the peer's key ID
+      const c = await code();
+      expect(
+        (
+          await tokenRequest(c.code, c.nonce, c.redirectUri, {
+            key: { ...keys.other, kid: keys.peer.kid },
+          })
+        ).body,
+      ).toMatchObject({ error: "invalid_client" });
+      // By a server the home doesn't federate with
+      const d = await code();
+      expect(
+        (
+          await tokenRequest(d.code, d.nonce, d.redirectUri, {
+            client: urls.fake,
+            key: keys.fake,
+          })
+        ).body,
+      ).toMatchObject({ error: "invalid_client" });
+      // By another peer
+      unwrap(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.home,
+          "register",
+          {},
+          peerApi,
+        ),
+      );
+      expect(
+        (
+          await tokenRequest(d.code, d.nonce, d.redirectUri, {
+            client: urls.other,
+          })
+        ).body,
+      ).toMatchObject({ error: "invalid_grant" });
+      // An assertion meant for another server
+      expect(
+        (
+          await tokenRequest(d.code, d.nonce, d.redirectUri, {
+            audience: `${urls.other}/api/v1/peer-login/token`,
+          })
+        ).body,
+      ).toMatchObject({ error: "invalid_client" });
+      // Another token of the home's, for the peer: no code
+      const me = await request(urls.home)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${token}`);
+      const notACode = jwt.sign(
+        { redirect_uri: d.redirectUri, code_challenge: loginState(d.nonce) },
+        keys.home.privateKey,
+        {
+          algorithm: "ES256",
+          expiresIn: 60,
+          issuer: urls.home,
+          audience: urls.peer,
+          subject: me.body.id as string,
+          jwtid: randomUUID(),
+          header: { alg: "ES256", kid: keys.home.kid, typ: "at+jwt" },
+        },
+      );
+      expect(
+        (await tokenRequest(notACode, d.nonce, d.redirectUri)).body,
+      ).toMatchObject({ error: "invalid_grant" });
+      // The code itself still works
+      expect((await tokenRequest(d.code, d.nonce, d.redirectUri)).status).toBe(
+        200,
+      );
+      // Swapped for another redirect URI than it was sent to
+      const e = await code();
+      expect(
+        (await tokenRequest(e.code, e.nonce, `${urls.peer}/elsewhere`)).body,
+      ).toMatchObject({ error: "invalid_grant" });
+    });
+
+    it("refuses a callback for another peer than the one the browser chose", async () => {
+      const token = await dashboard(urls.home, "frank", "Frank");
+      const { res, nonce } = await untilCode(token);
+      const back = new URL(res.body.redirectURL as string);
+      const answer = await request(urls.peer)
+        .post("/api/v1/auth/callback")
+        .send({
+          code: back.searchParams.get("code"),
+          state: back.searchParams.get("state"),
+          nonce,
+          peer: urls.other,
+        });
+      expect([answer.status, answer.body.message]).toEqual([
+        400,
+        staleLoginMessage,
+      ]);
+    });
+
+    it("takes only an ID token its peer signed, for it, for this login", async () => {
+      const nonce = "fake-nonce";
+      const state = loginState(`${urls.fake}\n${nonce}`);
+      const idToken = (
+        claims: Record<string, unknown>,
+        key: ServerKey = keys.fake,
+      ) =>
+        jwt.sign(
+          {
+            preferred_username: "ivy",
+            name: "Ivy",
+            nonce: state,
+            iss: urls.fake,
+            aud: urls.peer,
+            sub: "fake-ivy",
+            ...claims,
+          },
+          key.privateKey,
+          {
+            algorithm: "ES256",
+            expiresIn: 60,
+            header: { alg: "ES256", kid: keys.fake.kid, typ: "JWT" },
+          },
+        );
+      const callback = (token: string) => {
+        fakeIdToken = token;
+        return request(urls.peer)
+          .post("/api/v1/auth/callback")
+          .send({ code: "c", state, nonce, peer: urls.fake });
+      };
+      const refused = [401, peerLoginFailedMessage];
+      const answer = async (token: string) => {
+        const res = await callback(token);
+        return [res.status, res.body.message];
+      };
+
+      // Signed by another key under the peer's key ID
+      expect(await answer(idToken({}, keys.other))).toEqual(refused);
+      // For another server
+      expect(await answer(idToken({ aud: urls.other }))).toEqual(refused);
+      // For another login
+      expect(await answer(idToken({ nonce: "other" }))).toEqual(refused);
+      // Its own
+      const ok = await callback(idToken({}));
+      expect(ok.status).toBe(200);
+      const host = new URL(urls.fake).host;
+      expect(
+        unwrap(await localStores(stores.peer).users.getById("fake-ivy")),
+      ).toMatchObject({ handle: `ivy@${host}`, home: urls.fake });
+    });
+
+    it("refuses an ID token the peer's server didn't sign for this login", async () => {
+      const token = await dashboard(urls.home, "gina", "Gina");
+      const { res, nonce } = await untilCode(token);
+      const back = new URL(res.body.redirectURL as string);
+      // The code works once: the peer's callback after someone swapped it
+      const code = back.searchParams.get("code")!;
+      expect(
+        (await tokenRequest(code, nonce, `${urls.peer}/auth/callback`)).status,
+      ).toBe(200);
+      const answer = await request(urls.peer)
+        .post("/api/v1/auth/callback")
+        .send({
+          code,
+          state: back.searchParams.get("state"),
+          nonce,
+          peer: urls.home,
+        });
+      expect([answer.status, answer.body.message]).toEqual([
+        401,
+        peerLoginFailedMessage,
+      ]);
+    });
+
+    it("logs a peer's user into no account that isn't theirs", async () => {
+      // A user of this server: their server isn't the peer
+      const token = await dashboard(urls.peer, "hank", "Hank");
+      const me = await request(urls.peer)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${token}`);
+      const taken = await peerAccount(
+        { ...ctx().serverConfig, stores: stores.peer } as ServerConfig,
+        { id: me.body.id, handle: "hank@home", name: "Hank", home: urls.home },
+      );
+      expect(taken).toMatchObject({
+        success: false,
+        error: { status: 409, message: takenAccountMessage },
+      });
+    });
+  });
+}
