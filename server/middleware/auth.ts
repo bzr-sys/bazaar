@@ -10,6 +10,7 @@ import type {
 } from "../types/index.ts";
 import type { Socket } from "socket.io";
 import { isProfileComplete } from "../utils/profile.ts";
+import { tokensOnlyMessage, type NodeLink } from "../node/node.ts";
 import {
   isToolToken,
   reaches,
@@ -223,6 +224,12 @@ export const authenticateSocket = (
   serverTokens?: (
     token: string,
   ) => Promise<Result<ServerLogin, { message: string; unavailable?: boolean }>>,
+  where: {
+    /** On a data node: server tokens only, kept for calls about their user */
+    node?: NodeLink;
+    /** Where a user's own data is, if not on this server */
+    ownDataAt?: (userId: string) => Promise<string | undefined>;
+  } = {},
 ) => {
   return async (socket: Socket, next: (err?: Error) => void) => {
     const auth = socket.handshake.auth as Record<string, unknown>;
@@ -241,6 +248,9 @@ export const authenticateSocket = (
       readOnly?: boolean;
       serverToken?: true;
     };
+    if (where.node != null && !isServerToken(token)) {
+      return next(new Error(tokensOnlyMessage));
+    }
     if (isServerToken(token)) {
       // Issued for this server, here or by a server it trusts
       if (serverTokens == null) return next(new Error(appTokenInvalidMessage));
@@ -261,6 +271,7 @@ export const authenticateSocket = (
         expiresAt: login.expiresAt,
         serverToken: true,
       };
+      where.node?.remember({ ...login, token });
     } else {
       // A tool's own token is for the data of the app it names
       const tool = isToolToken(token);
@@ -298,29 +309,16 @@ export const authenticateSocket = (
       }
     }
     const { userId, appId } = who;
+    const s = socket as BazaarSocket;
 
-    // An app token for a user who has not finished onboarding (issued before
-    // authorize checked profiles) stops working here, before any DB exists.
-    const status = await getProfileStatus(stores, userId);
-    if (status instanceof Error) return next(serverSocketError(status.message));
-    if (status === "missing") return next(new Error("User does not exist"));
-    if (status === "incomplete") return next(profileIncompleteSocketError());
-
-    // Acquire user's own app CollectionDB (auto-creates if owner). One this
-    // server doesn't keep isn't needed to connect for others' DBs.
-    const dbName = getDbName(userId, appId);
-    const acqResult = await appData.acquire(dbName, socket.id, {
-      createFor: userId,
-    });
-    if (
-      !acqResult.success &&
-      acqResult.error.type !== ErrorTypes.DatabaseDoesNotExist
-    ) {
-      return next(serverSocketError(acqResult.error.message));
+    // A data node: its main server checked the profile at the swap, and no
+    // DB is opened before the first call names its owner
+    if (where.node == null) {
+      const refused = await checkProfileAndOwnDb();
+      if (refused != null) return next(refused);
     }
 
     // Provide necessary info for API
-    const s = socket as BazaarSocket;
     s.userId = userId;
     s.appId = appId;
     s.sessionId = who.sessionId;
@@ -330,9 +328,39 @@ export const authenticateSocket = (
     if (who.serverToken) s.serverToken = true;
 
     // For tracking subscription cursors and acquired DBs
-    (socket as BazaarSocket).changefeeds = {};
-    (socket as BazaarSocket).acquiredDBs = new Set();
+    s.changefeeds = {};
+    s.acquiredDBs = new Set();
 
     next();
+
+    async function checkProfileAndOwnDb(): Promise<Error | null> {
+      // An app token for a user who has not finished onboarding (issued before
+      // authorize checked profiles) stops working here, before any DB exists.
+      const status = await getProfileStatus(stores, userId);
+      if (status instanceof Error) return serverSocketError(status.message);
+      if (status === "missing") return new Error("User does not exist");
+      if (status === "incomplete") return profileIncompleteSocketError();
+
+      // Own data a data node keeps: not opened here (node/node.ts)
+      const at = await where.ownDataAt?.(userId);
+      if (at != null) {
+        s.dataAt = at;
+        return null;
+      }
+
+      // Acquire user's own app CollectionDB (auto-creates if owner). One this
+      // server doesn't keep isn't needed to connect for others' DBs.
+      const dbName = getDbName(userId, appId);
+      const acqResult = await appData.acquire(dbName, socket.id, {
+        createFor: userId,
+      });
+      if (
+        !acqResult.success &&
+        acqResult.error.type !== ErrorTypes.DatabaseDoesNotExist
+      ) {
+        return serverSocketError(acqResult.error.message);
+      }
+      return null;
+    }
   };
 };

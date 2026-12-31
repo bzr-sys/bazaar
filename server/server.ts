@@ -13,6 +13,7 @@ import {
   jwks,
   jwksPath,
   serverKey,
+  serverId,
   serverTokenLogin,
 } from "./oauth2/signed.ts";
 import { getDbName } from "./db/names.ts";
@@ -63,6 +64,9 @@ import {
 // ServerConfig now lives in types/config.ts — re-export for consumers
 export type { ServerConfig } from "./types/config.ts";
 import type { ServerConfig } from "./types/config.ts";
+import { nodeApiPath } from "./node/calls.ts";
+import { nodeCallsRouter } from "./node/main.ts";
+import { elsewhere, nodeSideRouter } from "./node/node.ts";
 
 /** setTimeout's longest delay; an expiry further off waits in steps */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -125,6 +129,11 @@ export const server = function (config: ServerConfig): http.Server {
     config.serverKey = key.value;
   }
   const ownKey = config.serverKey;
+  // A data node takes server tokens its main server issued, and no others
+  const node = config.node;
+  if (node != null) {
+    config.trustsIssuer ??= (iss) => iss === serverId(node.main);
+  }
   config.issuerKeys ??= issuerKeys(() => ({
     iss: config.publicUrl?.(),
     key: ownKey,
@@ -213,6 +222,12 @@ export const server = function (config: ServerConfig): http.Server {
     res.setHeader("Cache-Control", "public, max-age=300");
     res.json(jwks(ownKey));
   });
+
+  // Data nodes' calls (node/main.ts)
+  app.use(
+    nodeApiPath,
+    node == null ? nodeCallsRouter(config) : nodeSideRouter(config),
+  );
 
   // RFC 8414: where tools get a grant (controllers/tools.ts)
   app.get(
@@ -303,6 +318,13 @@ export const server = function (config: ServerConfig): http.Server {
       getDbName,
       idleMs,
       (token) => serverTokenLogin(config, token),
+      {
+        node,
+        ownDataAt: async (userId) => {
+          const at = await config.getDataLocation({ ownerId: userId });
+          return elsewhere(config, at) ? at : undefined;
+        },
+      },
     )(socket, next);
   });
   config.extensions?.socket?.(io);

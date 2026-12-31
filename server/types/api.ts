@@ -10,6 +10,8 @@ export interface BazaarSocket extends Socket {
   /** Connected with a server token (oauth2/signed.ts): ends at its expiry unless the app sends a new one */
   serverToken?: true;
   accessTokenExpiresAt: Date;
+  /** Where the user's own data is when it isn't on this server (a data node, node/node.ts) */
+  dataAt?: string;
   /** A tool's socket: its login (= sessionId), and whether it only reads (no `data:write`) */
   toolGrantId?: string;
   readOnly?: boolean;

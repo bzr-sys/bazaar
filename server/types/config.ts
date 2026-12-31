@@ -14,6 +14,7 @@ import type { AuditLogger } from "../audit/logger.ts";
 import type { IssuerKeys, ServerKey } from "../oauth2/signed.ts";
 import type { ApiUsage } from "../utils/api-usage.ts";
 import type { PushSender } from "../push/types.ts";
+import type { NodeLink, OwnerSizes } from "../node/node.ts";
 import type {
   SendEmailOptions,
   DomainVerificationResult,
@@ -125,6 +126,10 @@ export interface ServerConfig {
   serverKey?: ServerKey;
   /** Whether this server takes server tokens issued by another server (its URL, no trailing slash). Its own: always. None else without it */
   trustsIssuer?: (iss: string) => boolean | Promise<boolean>;
+  /** Set on a data node (node/node.ts): this server keeps only the data of owners its main server places on it, and serves only the context API */
+  node?: NodeLink;
+  /** What owners' data takes on a data node that keeps it, as the node reports it every hour. Dropped without it */
+  onNodeSizes?: (node: string, sizes: OwnerSizes[]) => void | Promise<void>;
   /** Finds a trusted issuer's public keys. Set by `server()` when absent: from the issuer's `/.well-known/jwks.json` */
   issuerKeys?: IssuerKeys;
   /** The dashboard's URL (`DASHBOARD_URL`), for links in emails. Emails name no link without it */

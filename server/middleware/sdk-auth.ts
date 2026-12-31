@@ -12,6 +12,7 @@ import { loginByToken, sessionIdleMs } from "../oauth2/model.ts";
 import { isServerToken, serverTokenLogin } from "../oauth2/signed.ts";
 import { envType } from "../utils/names.ts";
 import { ok } from "../types/result.ts";
+import { tokensOnlyMessage, type NodeLink } from "../node/node.ts";
 
 /** Sets req.user and req.appId, unless the user can't make requests. */
 async function admit(
@@ -21,7 +22,15 @@ async function admit(
   req: ExpressRequest,
   res: ExpressResponse,
   next: NextFunction,
+  /** Not on a data node: its main server checked the profile at the swap */
+  node?: NodeLink,
 ) {
+  if (node != null) {
+    req["user"] = userId;
+    (req as ExpressRequest & { appId: string }).appId = appId;
+    next();
+    return;
+  }
   const status = await getProfileStatus(stores, userId);
   if (status instanceof Error) {
     res.status(500).json({ message: status.message });
@@ -85,6 +94,7 @@ export const authenticateSdkRequest = function (config: ServerConfig) {
           .json({ message: signed.error.message });
         return;
       }
+      config.node?.remember({ ...signed.value, token });
       await admit(
         stores,
         signed.value.userId,
@@ -92,7 +102,12 @@ export const authenticateSdkRequest = function (config: ServerConfig) {
         req,
         res,
         next,
+        config.node,
       );
+      return;
+    }
+    if (config.node != null) {
+      res.status(401).json({ message: tokensOnlyMessage });
       return;
     }
     const found =
@@ -154,7 +169,8 @@ export const authenticateFileRequest = function (config: ServerConfig) {
     if (claims.grant != null) {
       const { grant, user, app } = claims;
       if (!(await grantHolds(stores, grant, user, app, res))) return;
-    } else {
+    } else if (config.node == null) {
+      // A data node keeps no app authorizations: its URLs hold till they expire
       const auths = await stores.appAuths.of(claims.user, {
         filter: { appId: claims.app },
       });
@@ -168,6 +184,6 @@ export const authenticateFileRequest = function (config: ServerConfig) {
       }
     }
 
-    await admit(stores, claims.user, claims.app, req, res, next);
+    await admit(stores, claims.user, claims.app, req, res, next, config.node);
   };
 };

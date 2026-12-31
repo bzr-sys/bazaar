@@ -18,6 +18,7 @@ import {
   tokenExchangeGrant,
 } from "../oauth2/signed.ts";
 import { envType } from "../utils/names.ts";
+import { elsewhere } from "../node/node.ts";
 import {
   getProfileStatus,
   profileIncompleteBody,
@@ -357,12 +358,15 @@ export const token = (config: ServerConfig) => {
       created: new Date(now),
     });
     if (!inserted.success) return refuse(inserted.error.message, 500);
+    // The user's own data, when a data node keeps it (node/node.ts)
+    const dataAt = await config.getDataLocation({ ownerId: auth.userId });
     res.setHeader("Cache-Control", "no-store");
     return res.send({
       access_token: accessToken,
       token_type: "Bearer",
       // The API the app talks to with the token, when it isn't the one it asked
       ...(config.publicUrl?.() != null && { api_uri: config.publicUrl() }),
+      ...(elsewhere(config, dataAt) && { data_uri: serverId(dataAt!) }),
     });
   };
 };

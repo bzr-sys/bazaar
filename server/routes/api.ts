@@ -114,6 +114,7 @@ import { resolveAuditRetention } from "../audit/retention.ts";
 import { apiLogger } from "../logger.ts";
 import { socketEventsTotal } from "../metrics.ts";
 import { apiCallOwner } from "../utils/api-usage.ts";
+import { isContextEvent, nodeEventMessage } from "../node/node.ts";
 
 /** How long a socket's grant check holds for its next events */
 const GRANT_CHECK_MS = 5_000;
@@ -123,6 +124,24 @@ export const ioEvents = function (config: ServerConfig) {
     void socket.join(socket.userId);
 
     const events = new Set<string>();
+
+    // A data node: the context API only (node/node.ts)
+    if (config.node != null) {
+      socket.use((packet: unknown[], next: (err?: Error) => void) => {
+        const event = packet[0];
+        if (typeof event !== "string") return;
+        if (isContextEvent(event)) return next();
+        const callback = packet.at(-1);
+        if (typeof callback === "function") {
+          (callback as ApiCallback)({
+            error: {
+              type: ErrorTypes.BadRequest,
+              message: nodeEventMessage(event),
+            },
+          });
+        }
+      });
+    }
 
     // A tool's app token: only its events (tools/events.ts), writes only
     // with data:write, and only while its grant holds. Ending a grant closes

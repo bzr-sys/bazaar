@@ -352,7 +352,10 @@ export const refreshTokenSchemaMessage = "Send { token }: a server token";
  * ends at the new token's expiry (server.ts `closeAtExpiry`).
  */
 export const refreshToken = function (
-  config: Pick<ServerConfig, "publicUrl" | "trustsIssuer" | "issuerKeys">,
+  config: Pick<
+    ServerConfig,
+    "publicUrl" | "trustsIssuer" | "issuerKeys" | "node"
+  >,
 ) {
   return async function (
     this: BazaarSocket,
@@ -389,6 +392,7 @@ export const refreshToken = function (
       return refuse("Token is of another login");
     }
     socket.accessTokenExpiresAt = login.expiresAt;
+    config.node?.remember({ ...login, token });
     callback({ data: { expiresAt: login.expiresAt.toISOString() } });
   };
 };
