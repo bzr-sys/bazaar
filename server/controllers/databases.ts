@@ -6,6 +6,8 @@ import os from "os";
 import path from "path";
 import { getAppIdFromDb, getOwnerIdFromDb, isDbOwner } from "../db/names.ts";
 import { storageBytes } from "../utils/space.ts";
+import { DOWNLOADS, signDownloadLink } from "../utils/download-link.ts";
+import Joi from "joi";
 import {
   createRestHandler,
   sendResult,
@@ -16,8 +18,6 @@ import { isAdmin } from "../utils/auth-checks.ts";
 import type { TeamRecord } from "../types/db-records.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { safeTry } from "../utils/safe-try.ts";
-import { DOWNLOADS, signDownloadLink } from "../utils/download-link.ts";
-import Joi from "joi";
 
 /** A DB as the dashboard lists it, null when it can't be opened */
 async function describe(
