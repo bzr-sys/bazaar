@@ -43,6 +43,8 @@ import { takenAccountMessage } from "../peer/login.ts";
 import { notAPeerAppMessage, takenAppIdMessage } from "../peer/apps.ts";
 import { appsAtHomeMessage } from "../controllers/oauth2.ts";
 import { atHomeMessage } from "../middleware/auth.ts";
+import { orgAdminsHereMessage } from "../controllers/organizations.ts";
+import { teamElsewhereMessage } from "../peer/teams.ts";
 import {
   noSuchPermissionMessage,
   notYourOwnerMessage,
@@ -778,6 +780,31 @@ for (const { factory, name } of getDbCases()) {
           { message: atHomeMessage, home: urls.home },
         ]);
       }
+      // Nor runs an org there
+      const own = await rest(urls.peer, token, "post", "/organizations", {
+        handle: "fayorg",
+        name: "Fay's",
+      });
+      expect([own.status, own.body.message]).toEqual([
+        400,
+        orgAdminsHereMessage,
+      ]);
+      const bobs = await rest(urls.peer, bob.token, "post", "/organizations", {
+        handle: "boborg",
+        name: "Bob's",
+      });
+      expect(bobs.status).toBe(200);
+      const added = await rest(
+        urls.peer,
+        bob.token,
+        "put",
+        `/organizations/${bobs.body.id}/addAdmin`,
+        { userId: fay.id },
+      );
+      expect([added.status, added.body.message]).toEqual([
+        400,
+        orgAdminsHereMessage,
+      ]);
     });
 
     it("stores a peer's user's notifications at their home, when they reach them", async () => {
@@ -839,6 +866,128 @@ for (const { factory, name } of getDbCases()) {
       expect(unwrap(await stores.home.notifications.of(gina.id))).toHaveLength(
         1,
       );
+    });
+
+    it("copies a team to its people's homes, managed where it's kept", async () => {
+      const jo = {
+        ...(await dashboard(urls.home, "josefina")),
+        handle: "josefina",
+      };
+      await tell("home", "peer", jo);
+      const made = await rest(urls.peer, bob.token, "post", "/teams", {
+        name: "Band",
+        ownerId: bob.id,
+      });
+      expect([made.status, made.body.message]).toEqual([200, undefined]);
+      const teamId = made.body.id as string;
+      // No one of the home's in it: no copy
+      expect(unwrap(await stores.home.teams.getById(teamId))).toBeNull();
+
+      const invited = await rest(
+        urls.peer,
+        bob.token,
+        "put",
+        `/teams/${teamId}/inviteMember`,
+        { query: `josefina@${new URL(urls.home).host}` },
+      );
+      expect(invited.status).toBe(200);
+      expect(unwrap(await stores.home.teams.getById(teamId))).toMatchObject({
+        name: "Band",
+        invites: [jo.id],
+        home: urls.peer,
+      });
+      // Taken at the team's server
+      const { dashboardToken } = await import("../controllers/login.ts");
+      const hersAtPeer = unwrap(
+        await dashboardToken(
+          { stores: stores.peer } as ServerConfig,
+          jo.id,
+          "127.0.0.1",
+        ),
+      );
+      const accepted = await rest(
+        urls.peer,
+        hersAtPeer,
+        "put",
+        `/teams/${teamId}/acceptInvite`,
+      );
+      expect(accepted.status).toBe(200);
+      expect(
+        unwrap(await stores.home.teams.memberOf(jo.id)).find(
+          (t) => t.id === teamId,
+        ),
+      ).toMatchObject({ members: [jo.id], invites: [], home: urls.peer });
+      // Not managed at her home
+      const left = await rest(
+        urls.home,
+        jo.token,
+        "put",
+        `/teams/${teamId}/leaveMembership`,
+      );
+      expect([left.status, left.body.message]).toEqual([
+        400,
+        teamElsewhereMessage,
+      ]);
+
+      const removed = await rest(
+        urls.peer,
+        bob.token,
+        "put",
+        `/teams/${teamId}/removeMember`,
+        { userId: jo.id },
+      );
+      expect(removed.status).toBe(200);
+      expect(unwrap(await stores.home.teams.getById(teamId))).toBeNull();
+    });
+
+    it("keeps copies only of the caller's teams, for its own users", async () => {
+      const kai = await dashboard(urls.home, "kaimana");
+      const team = {
+        id: randomUUID(),
+        name: "Squad",
+        ownerType: "user",
+        ownerId: bob.id,
+        primary: false,
+        admins: [bob.id],
+        members: [kai.id],
+        invites: [],
+        requests: [],
+        createdAt: new Date().toISOString(),
+      };
+      const index = (key: ServerKey, from: string, t: object) =>
+        sendCall(key, from, urls.home, "teams.index", { team: t }, peerApi);
+      expect(await index(keys.peer, urls.peer, team)).toEqual({
+        success: true,
+        value: {},
+      });
+      // Another peer: neither its copy, nor a local owner's ID
+      for (const t of [team, { ...team, id: kai.id }]) {
+        expect(await index(keys.other, urls.other, t)).toEqual({
+          success: false,
+          error: { status: 403, message: notYourOwnerMessage },
+        });
+      }
+      expect(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.home,
+          "teams.unindex",
+          { teamId: team.id },
+          peerApi,
+        ),
+      ).toMatchObject({ success: false, error: { status: 403 } });
+      // None of the home's users in it
+      expect(
+        await index(keys.peer, urls.peer, {
+          ...team,
+          id: randomUUID(),
+          members: [bob.id],
+        }),
+      ).toMatchObject({ success: false, error: { status: 404 } });
+      expect(unwrap(await stores.home.teams.getById(team.id))).toMatchObject({
+        home: urls.peer,
+      });
     });
   });
 }

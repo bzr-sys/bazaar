@@ -22,6 +22,7 @@ import {
   sendResultOr404,
 } from "./handler-factory.ts";
 import { indexGrantWith, unindexGrantWith } from "../peer/grants.ts";
+import { teamElsewhereMessage } from "../peer/teams.ts";
 
 /** An app team's DB only exists in its own app, as on the socket API */
 function appTeamDbError(team: TeamRecord, appId: string): string | undefined {
@@ -38,6 +39,8 @@ async function findTeam(
   appId: string,
 ): Promise<Result<TeamRecord | null, { message: string }>> {
   const team = await stores.teams.getById(teamId);
+  // A copy of a peer's team: its data is there
+  if (team.success && team.value?.home != null) return ok(null);
   if (!team.success || team.value != null || !isAppDb(teamId, appId)) {
     return team;
   }
@@ -125,6 +128,10 @@ export const listTeamPermissionApps = createRestHandler(
       "Team does not exist",
     );
     if (team === null) return;
+    if (team.home != null) {
+      res.status(400).send({ message: teamElsewhereMessage });
+      return;
+    }
     if (!isAdmin(team, userId)) {
       res
         .status(400)

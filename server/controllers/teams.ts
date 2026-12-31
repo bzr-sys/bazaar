@@ -12,6 +12,7 @@ import {
   sendResultOr404,
 } from "./handler-factory.ts";
 import { teamFor } from "../utils/shown.ts";
+import { copyTeam } from "../peer/teams.ts";
 
 function sendMembershipResult(
   res: Response,
@@ -107,6 +108,7 @@ export const createTeam = createRestHandler(
       );
       if (teamId === null) return;
       team.id = teamId;
+      await copyTeam(config, team as TeamRecord);
       res.send(team);
       return;
     }
@@ -152,6 +154,7 @@ export const createTeam = createRestHandler(
     );
     if (teamId === null) return;
     team.id = teamId;
+    await copyTeam(config, team as TeamRecord);
     res.send(team);
   },
 );

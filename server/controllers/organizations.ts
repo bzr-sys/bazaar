@@ -185,6 +185,10 @@ export const createOrg = createRestHandler(
       "User does not exist",
     );
     if (user === null) return;
+    if (user.home != null) {
+      res.status(400).json({ message: orgAdminsHereMessage });
+      return;
+    }
 
     // The org's ID is its primary team's
     const orgId = uuidv4();
@@ -241,6 +245,10 @@ export const createOrg = createRestHandler(
   },
 );
 
+/** A peer's user may be in an org's teams, but not run it */
+export const orgAdminsHereMessage =
+  "An org's admins have their account on its server";
+
 /**
  * Add admin
  * Request param is orgId
@@ -272,6 +280,10 @@ export const addAdmin = createRestHandler(
       "User with this ID does not exist",
     );
     if (user === null) return;
+    if (user.home != null) {
+      res.status(400).send({ message: orgAdminsHereMessage });
+      return;
+    }
 
     const joinErr = await joinPrimaryTeam(stores, config, org.id, user.id);
     if (joinErr) {
