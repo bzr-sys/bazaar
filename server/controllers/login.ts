@@ -92,12 +92,15 @@ export async function handleUserLoginSideEffects(
   email: EmailHandler,
   user: UserRecord,
 ) {
-  if ((user.lastLogin == null || user.lastLogin === "") && user.email != null) {
-    try {
-      await email.createContact(user.email, user.name!, user.handle!);
-      debugEmail("Created contact for user", user.id);
-    } catch (e) {
-      debugEmail("Error creating contact for user", user.id, ":", e);
+  if (user.lastLogin == null || user.lastLogin === "") {
+    // A peer's user has no email here
+    if (user.email != null) {
+      try {
+        await email.createContact(user.email, user.name!, user.handle!);
+        debugEmail("Created contact for user", user.id);
+      } catch (e) {
+        debugEmail("Error creating contact for user", user.id, ":", e);
+      }
     }
 
     usersCreatedTotal.inc();

@@ -209,6 +209,32 @@ describe("LoginFlow WorkOS login", () => {
     expect(fakeLocation.href).toBe("https://peer.example/peer-login?state=p");
   });
 
+  it("names the server by its origin, as typed or not", async () => {
+    await mount("/login", "oidc", true);
+    const input = host.querySelector<HTMLInputElement>("#peer-server")!;
+    input.value = "HTTPS://Peer.Example/some/path";
+    input.dispatchEvent(new Event("input"));
+    input.form!.dispatchEvent(new Event("submit"));
+    await flush();
+
+    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
+      params: { server: "https://peer.example" },
+    });
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBe(
+      "https://peer.example",
+    );
+  });
+
+  it("forgets an unfinished peer login when leaving for the provider", async () => {
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, "https://peer.example");
+    await mount("/login", "oidc", true);
+    host.querySelector<HTMLButtonElement>("button")!.click();
+    await flush();
+
+    expect(httpGet).toHaveBeenCalledWith("/auth/oidc");
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBeNull();
+  });
+
   it("offers no other server when this one has no peers", async () => {
     await mount("/login", "oidc");
     expect(host.querySelector("#peer-server")).toBeNull();

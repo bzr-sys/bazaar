@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /** Core: one server, no limits and no payments */
-import { peersFromEnv } from "./peer/peer.ts";
 import "dotenv/config";
 import parseArgs from "minimist";
 
 import { server } from "./server.ts";
+import { peersFromEnv } from "./peer/peer.ts";
 import { metricsApp } from "./metrics.ts";
 import { getSqliteDbFactory } from "./db/factory/sqlite.ts";
 import { getPostgresDbFactory } from "./db/factory/postgres.ts";

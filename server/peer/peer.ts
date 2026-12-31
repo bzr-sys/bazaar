@@ -27,10 +27,7 @@ export const peerApi: CallApi = { path: peerApiPath, typ: "peer-call+jwt" };
 
 export const notAPeerMessage = "This server federates with no such server";
 
-/**
- * `PEERS`: server URLs, comma-separated, or `*` for any HTTPS server (this
- * server then calls any URL a visitor names); unset: none
- */
+/** `PEERS`: server URLs, comma-separated; unset: none */
 export function peersFromEnv(
   value: string | undefined,
 ): ServerConfig["acceptsPeer"] {
@@ -39,7 +36,6 @@ export function peersFromEnv(
     .map((v) => v.trim())
     .filter((v) => v !== "");
   if (list.length === 0) return undefined;
-  if (list.includes("*")) return (url) => url.startsWith("https://");
   const peers = new Set(list.map(serverId));
   return (url) => peers.has(serverId(url));
 }

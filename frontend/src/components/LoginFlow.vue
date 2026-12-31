@@ -123,6 +123,8 @@ function startWorkOSLogin(): void {
 async function goToAuthKit(): Promise<void> {
   const response = await http.get(`/auth/${authMethod.value}`);
   sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
+  // Not a peer login: one left unfinished mustn't name its server
+  sessionStorage.removeItem(AUTH_PEER_STORAGE_KEY);
   window.location.href = response.data.url;
 }
 
@@ -137,8 +139,11 @@ async function continueWorkOSRedirect(): Promise<void> {
 /** A user of another server logs in there: it sends them back here */
 async function startPeerLogin(): Promise<void> {
   const typed = peerServer.value.trim();
-  const server = /^https?:\/\//.test(typed) ? typed : `https://${typed}`;
   try {
+    // The server as its origin: what its answer names it by
+    const server = new URL(
+      /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
+    ).origin;
     store.removeAllAlerts();
     sessionStorage.setItem(
       "authReturnTo",
@@ -146,7 +151,7 @@ async function startPeerLogin(): Promise<void> {
     );
     const response = await http.get("/auth/peer", { params: { server } });
     sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
-    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, new URL(server).origin);
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, server);
     window.location.href = response.data.url;
   } catch (e) {
     store.addAlert(getHttpErrorMessage(e));

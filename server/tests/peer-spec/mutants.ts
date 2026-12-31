@@ -17,12 +17,6 @@ export const mutants: Mutant[] = [
     "  return () => true;",
   ],
   [
-    "`*` takes plain HTTP servers too",
-    "peer/peer.ts",
-    'return (url) => url.startsWith("https://");',
-    "return () => true;",
-  ],
-  [
     "any server registers",
     "peer/peer.ts",
     "    (peer) => isPeer(config, peer),",
@@ -125,6 +119,18 @@ export const mutants: Mutant[] = [
     "peer/login.ts",
     "      if (verified.nonce !== state)",
     "      if (false)",
+  ],
+  [
+    "a peer's user here has the ID the peer chose",
+    "peer/login.ts",
+    "    id: peerUserId(peer, sub),",
+    "    id: sub,",
+  ],
+  [
+    "a handle against the rules comes in",
+    "peer/login.ts",
+    "    handle.error != null ||",
+    "    false ||",
   ],
   [
     "a peer logs in an account that isn't its user's",

@@ -22,6 +22,7 @@ import {
 import { notAPeerMessage, peerApi, peersFromEnv } from "../peer/peer.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";
 import {
+  peerUserId,
   peerAccount,
   peerLoginFailedMessage,
   takenAccountMessage,
@@ -53,9 +54,6 @@ describe("PEERS", () => {
     expect(two("https://a.example")).toBe(true);
     expect(two("https://b.example")).toBe(true);
     expect(two("https://c.example")).toBe(false);
-    const any = peersFromEnv("*")!;
-    expect(any("https://c.example")).toBe(true);
-    expect(any("http://c.example")).toBe(false);
   });
 });
 
@@ -287,11 +285,13 @@ for (const { factory, name } of getDbCases()) {
       );
       expect(user).toMatchObject({ home: urls.home });
       expect(user?.email).toBeUndefined();
+      expect(user?.lastLogin).toBeDefined();
       // Their ID is the one at home
       const atHome = await request(urls.home)
         .get("/api/v1/users")
         .set("Authorization", `Bearer ${token}`);
-      expect(me.body.id).toBe(atHome.body.id);
+      // Their ID here is of the home's and theirs there
+      expect(me.body.id).toBe(peerUserId(urls.home, atHome.body.id));
 
       // A new name at home comes along at the next login
       unwrap(
@@ -505,7 +505,7 @@ for (const { factory, name } of getDbCases()) {
       ) =>
         jwt.sign(
           {
-            preferred_username: "ivy",
+            preferred_username: "ivana",
             name: "Ivy",
             nonce: state,
             iss: urls.fake,
@@ -543,8 +543,68 @@ for (const { factory, name } of getDbCases()) {
       expect(ok.status).toBe(200);
       const host = new URL(urls.fake).host;
       expect(
-        unwrap(await localStores(stores.peer).users.getById("fake-ivy")),
-      ).toMatchObject({ handle: `ivy@${host}`, home: urls.fake });
+        unwrap(
+          await localStores(stores.peer).users.getById(
+            peerUserId(urls.fake, "fake-ivy"),
+          ),
+        ),
+      ).toMatchObject({ handle: `ivana@${host}`, home: urls.fake });
+      // No handle but a handle of the peer's rules
+      expect(
+        await answer(idToken({ preferred_username: "x@a.example" })),
+      ).toEqual(refused);
+      expect(await answer(idToken({ preferred_username: undefined }))).toEqual(
+        refused,
+      );
+    });
+
+    it("lets a peer name no one here but its own users", async () => {
+      // A user here, and their app DB
+      const token = await dashboard(urls.peer, "judy", "Judy");
+      const judy = await request(urls.peer)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${token}`);
+      const victim = judy.body.id as string;
+      const nonce = "taker-nonce";
+      const state = loginState(`${urls.fake}\n${nonce}`);
+      // The peer names them, as itself, and as a path to their files
+      for (const [i, sub] of [
+        victim,
+        `./${victim}`,
+        `../${victim}`,
+      ].entries()) {
+        fakeIdToken = jwt.sign(
+          {
+            iss: urls.fake,
+            aud: urls.peer,
+            sub,
+            nonce: state,
+            preferred_username: `taker${i}`,
+            name: "Taker",
+          },
+          keys.fake.privateKey,
+          {
+            algorithm: "ES256",
+            expiresIn: 60,
+            header: { alg: "ES256", kid: keys.fake.kid, typ: "JWT" },
+          },
+        );
+        const res = await request(urls.peer)
+          .post("/api/v1/auth/callback")
+          .send({ code: "c", state, nonce, peer: urls.fake });
+        const me = await request(urls.peer)
+          .get("/api/v1/users")
+          .set("Authorization", `Bearer ${res.body.token}`);
+        expect(me.body.id).toBe(peerUserId(urls.fake, sub));
+        expect(me.body.id).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        expect(me.body.id).not.toBe(victim);
+      }
+      // Judy is still Judy
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(victim)),
+      ).toMatchObject({ handle: "judy", name: "Judy" });
     });
 
     it("refuses an ID token the peer's server didn't sign for this login", async () => {

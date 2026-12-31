@@ -51,7 +51,7 @@ USER_EMAIL_FROM=users@example.com
 # Optional: let users of other Bazaar servers log in here, and yours there
 PUBLIC_URL=https://bazaar.example.com
 TOKEN_SIGNING_KEY=...                      # PKCS#8 PEM of an EC P-256 key; peers trust it
-PEERS=https://other.example.org            # comma-separated, or * for any https server
+PEERS=https://other.example.org            # comma-separated
 
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails

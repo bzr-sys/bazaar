@@ -9,13 +9,17 @@
  * callback can't be for another peer than the one this browser chose.
  */
 import jwt from "jsonwebtoken";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Request, Response, ServerConfig } from "../types/index.ts";
 import type { UserRecord } from "../types/db-records.ts";
 import { err, ok, type Result } from "../types/result.ts";
 import { serverId } from "../oauth2/signed.ts";
 import { safeTry } from "../utils/safe-try.ts";
-import { dashboardToken } from "../controllers/login.ts";
+import {
+  dashboardToken,
+  handleUserLoginSideEffects,
+  handleValidation,
+} from "../controllers/login.ts";
 import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { claimHandle, releaseHandle } from "../utils/handles.ts";
@@ -33,6 +37,32 @@ export const takenAccountMessage =
 /** The state of a login at `peer` for the browser keeping `nonce` */
 const peerState = (peer: string, nonce: string) =>
   loginState(`${serverId(peer)}\n${nonce}`);
+
+/** OpenID Connect's limit of `sub` */
+const MAX_SUB_LENGTH = 255;
+/** Of a peer's user's name; the rest is cut */
+const MAX_NAME_LENGTH = 100;
+
+/**
+ * The ID here of a peer's user: a UUID (v8) of the peer and their ID there.
+ * So a peer names only its own users, and no ID of its choosing reaches a
+ * DB or file name here.
+ */
+export function peerUserId(peer: string, sub: string): string {
+  const hash = createHash("sha256")
+    .update(`${serverId(peer)}\n${sub}`)
+    .digest();
+  hash[6] = (hash[6]! & 0x0f) | 0x80;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
 
 /** A peer's `name@host`: its user's handle there, and its host */
 export const peerHandle = (handle: string, peer: string) =>
@@ -182,18 +212,24 @@ export async function peerUser(
   if (failed != null) {
     return err({ status: 401, message: peerLoginFailedMessage });
   }
-  const { sub, preferred_username: handle, name } = claims;
+  const { sub, preferred_username, name } = claims;
+  const handle = handleValidation.required().validate(preferred_username);
   if (
     typeof sub !== "string" ||
     sub === "" ||
-    typeof handle !== "string" ||
-    handle === "" ||
+    sub.length > MAX_SUB_LENGTH ||
+    handle.error != null ||
     typeof name !== "string" ||
     name === ""
   ) {
     return err({ status: 401, message: peerLoginFailedMessage });
   }
-  return ok({ id: sub, handle: peerHandle(handle, peer), name, home: peer });
+  return ok({
+    id: peerUserId(peer, sub),
+    handle: peerHandle(handle.value as string, peer),
+    name: name.slice(0, MAX_NAME_LENGTH),
+    home: peer,
+  });
 }
 
 /** The account here of the peer's user: made on their first login, kept up to date */
@@ -254,6 +290,16 @@ export const peerCallback = function (config: ServerConfig) {
     const account = await peerAccount(config, user.value);
     if (!account.success) {
       res.status(account.error.status).json({ message: account.error.message });
+      return;
+    }
+    // As every login: counted when new, and when last
+    await handleUserLoginSideEffects(config.email, account.value);
+    const seen = await config.stores.users.update({
+      id: account.value.id,
+      lastLogin: account.value.lastLogin,
+    });
+    if (!seen.success) {
+      res.status(500).json({ message: seen.error.message });
       return;
     }
     const token = await dashboardToken(config, account.value.id, req.ip);
