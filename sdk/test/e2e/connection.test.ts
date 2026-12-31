@@ -13,7 +13,12 @@ import {
   uniqueCollectionName,
   type TestClient,
 } from "./setup/test-client";
-import { APP_ID, BAZAAR_URI, LOGIN_REDIRECT_URI } from "./setup/constants";
+import {
+  APP_ID,
+  BAZAAR_URI,
+  LOGIN_REDIRECT_URI,
+  OTHER_URI,
+} from "./setup/constants";
 
 interface Note extends Doc {
   title: string;
@@ -297,10 +302,9 @@ describe("Contexts", () => {
         api: { createContext: (o: unknown) => Promise<unknown> };
       }
     ).api;
-    // The same server under another name stands in for another server
-    const otherServer = BAZAAR_URI.replace("localhost", "127.0.0.1");
+    // A server on the same stores: it takes server tokens of the first
     api.createContext = async () => ({
-      uri: otherServer,
+      uri: OTHER_URI,
       message: "Context is on another server",
     });
 
