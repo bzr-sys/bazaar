@@ -13,11 +13,16 @@ import { localStores } from "../bazaar/stores.ts";
 import { logger } from "../logger.ts";
 import { callPeer, idHolder, isPeer, type TakeCall } from "./peer.ts";
 import { notYourOwnerMessage } from "./grants.ts";
+import { userIdPattern } from "./login.ts";
 
 const log = logger.child({ module: "peer" });
 
 export const teamElsewhereMessage =
   "This team is kept at another server: manage it there";
+export const notATeamMessage = "Not a team by this server's rules";
+/** A peer's user makes teams at their home */
+export const teamsAtHomeMessage =
+  "Your account is on another server: make teams there";
 
 const involved = (team?: Partial<TeamRecord> | null): string[] =>
   team == null
@@ -43,10 +48,14 @@ async function homesOf(
   return homes;
 }
 
+/** Told again this often, until each peer has taken its copy */
+export const RETRY_COPY_MS = 5 * 60 * 1000;
+
 /**
  * Bring the copies of a team of this server's in line with who is in it:
  * at each peer whose users are in it now, and out of those whose users
- * were (`before`) and aren't
+ * were (`before`) and aren't. A peer that doesn't take it is told again
+ * (`copyTo`, `retryCopies`): until then its copy may be behind
  */
 export async function copyTeam(
   config: ServerConfig,
@@ -56,22 +65,41 @@ export async function copyTeam(
   if (config.acceptsPeer == null || team.home != null) return;
   const now = await homesOf(config, involved(team));
   const then = await homesOf(config, involved(before));
-  const { home: _home, ...copy } = team;
-  for (const peer of now) {
-    const told = await callPeer(config, peer, "teams.index", { team: copy });
+  const owed = new Set(team.copyTo ?? []);
+  const {
+    home: _home,
+    copyTo: _copyTo,
+    copyWanted: _copyWanted,
+    ...copy
+  } = team;
+  const failed: string[] = [];
+  for (const peer of new Set([...now, ...then, ...owed])) {
+    const told = now.has(peer)
+      ? await callPeer(config, peer, "teams.index", { team: copy })
+      : await callPeer(config, peer, "teams.unindex", { teamId: team.id });
     if (!told.success) {
-      log.warn({ peer, team: team.id, error: told.error }, "Team not copied");
+      failed.push(peer);
+      log.warn({ peer, team: team.id, error: told.error }, "Copy not told");
     }
   }
-  for (const peer of then) {
-    if (now.has(peer)) continue;
-    const told = await callPeer(config, peer, "teams.unindex", {
-      teamId: team.id,
-    });
-    if (!told.success) {
-      log.warn({ peer, team: team.id, error: told.error }, "Copy not taken");
-    }
+  if (failed.length === 0 && owed.size === 0) return;
+  const saved = await localStores(config.stores).teams.update({
+    id: team.id,
+    copyTo: failed,
+    copyWanted: failed.length > 0,
+  });
+  if (!saved.success) {
+    log.warn({ team: team.id, error: saved.error }, "Copies owed not kept");
   }
+}
+
+/** Tell the peers whose copies are behind again */
+export async function retryCopies(config: ServerConfig): Promise<void> {
+  const owed = await localStores(config.stores).teams.getAll({
+    filter: { copyWanted: true },
+  });
+  if (!owed.success) return;
+  for (const team of owed.value) await copyTeam(config, team);
 }
 
 /** Whether `ids` hold a user of this server's (not a peer's) */
@@ -131,8 +159,20 @@ export function teamCalls(config: ServerConfig) {
       Joi.object({ team: teamSchema.required() }),
       (peer) => isPeer(config, peer),
       async (peer, { team }) => {
+        // IDs name DBs: UUIDs, as this server's
+        if (!userIdPattern.test(team.id) || !userIdPattern.test(team.ownerId)) {
+          return { status: 400, body: { error: notATeamMessage } };
+        }
         const free = await theirs(peer, team.id);
         if (free !== true) return free;
+        // Owned by the caller's users or orgs, or ones unknown here
+        const owner = await idHolder(config, team.ownerId);
+        if (!owner.success) {
+          return { status: 500, body: { error: owner.error.message } };
+        }
+        if (owner.value != null && owner.value.home !== peer) {
+          return { status: 403, body: { error: notYourOwnerMessage } };
+        }
         // Only for this server's users
         if (!(await holdsOwnUser(config, involved(team)))) {
           return {

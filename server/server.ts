@@ -11,7 +11,7 @@ import { appCalls } from "./peer/apps.ts";
 import { contactCalls } from "./peer/contacts.ts";
 import { notificationCalls } from "./peer/notifications.ts";
 import { grantCalls } from "./peer/grants.ts";
-import { teamCalls } from "./peer/teams.ts";
+import { retryCopies, RETRY_COPY_MS, teamCalls } from "./peer/teams.ts";
 import { retryCloses, RETRY_CLOSE_MS } from "./peer/home.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -259,6 +259,7 @@ export const server = function (config: ServerConfig): http.Server {
     // Peers that didn't take a user's logins ending are asked again
     if (config.acceptsPeer != null) {
       setInterval(() => void retryCloses(config), RETRY_CLOSE_MS).unref();
+      setInterval(() => void retryCopies(config), RETRY_COPY_MS).unref();
     }
     app.use(
       peerApiPath,

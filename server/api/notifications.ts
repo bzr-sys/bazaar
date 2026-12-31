@@ -142,7 +142,8 @@ export const notificationsCreate =
       // A peer's user's: their home stores it, if it reaches them
       if (getUserResult.value.home != null) {
         const me = await stores.users.getById(socket.userId);
-        if (me.success && me.value != null) {
+        // Passed on for this server's own users only
+        if (me.success && me.value != null && me.value.home == null) {
           await notifyAtHome(config, me.value, getUserResult.value, {
             appId: socket.appId,
             message,

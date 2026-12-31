@@ -42,6 +42,9 @@ async function flush() {
   }
 }
 
+/** A link naming a server for an app the home itself has */
+const OWN_APP_NAMED_ELSEWHERE = "https://elsewhere.example";
+
 describe("OAuth2LoginView", () => {
   let host: HTMLDivElement;
   let app: App;
@@ -81,10 +84,22 @@ describe("OAuth2LoginView", () => {
       value: fakeLocation,
       configurable: true,
     });
-    httpGet.mockImplementation(async (url: string) =>
-      url.startsWith("/oauth2/app/")
-        ? { data: { data: { name: "App" } } }
-        : { data: alreadyAuthorized ? {} : { error: { message: "no" } } },
+    httpGet.mockImplementation(
+      async (url: string, init?: { params?: { server?: string } }) =>
+        url.startsWith("/oauth2/app/")
+          ? {
+              // The server it checked, as the home answers; none for its own
+              data: {
+                data: {
+                  name: "App",
+                  server:
+                    init?.params?.server === OWN_APP_NAMED_ELSEWHERE
+                      ? undefined
+                      : init?.params?.server,
+                },
+              },
+            }
+          : { data: alreadyAuthorized ? {} : { error: { message: "no" } } },
     );
     httpPost.mockResolvedValue({ data: { redirectURL } });
     const pinia = createPinia();
@@ -195,5 +210,15 @@ describe("OAuth2LoginView", () => {
       params: { server: "https://peer.example" },
     });
     expect(host.textContent).toContain("App is at peer.example.");
+  });
+
+  it("names no server for the home's own app, whatever the link says", async () => {
+    await open(
+      "https://app.example.com/cb",
+      false,
+      `${QUERY}&server=${encodeURIComponent(OWN_APP_NAMED_ELSEWHERE)}`,
+    );
+    expect(host.textContent).toContain("App");
+    expect(host.textContent).not.toContain("is at");
   });
 });

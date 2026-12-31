@@ -25,10 +25,8 @@ const appServer =
   typeof route.query.server === "string" && route.query.server !== ""
     ? route.query.server
     : null;
-const appHost =
-  appServer != null && URL.canParse(appServer)
-    ? new URL(appServer).host
-    : appServer;
+/** Where that app is, as the server checked it */
+const appHost = ref("");
 const authorizeButtonText = ref("Authorize");
 const error = ref("");
 
@@ -210,6 +208,9 @@ void (async () => {
   }
   const app = appResp.data.data;
   appName.value = app.name;
+  if (typeof app.server === "string" && URL.canParse(app.server)) {
+    appHost.value = new URL(app.server).host;
+  }
   loaded.value = true;
   return;
 })();

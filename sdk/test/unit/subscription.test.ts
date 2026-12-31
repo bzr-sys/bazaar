@@ -17,8 +17,7 @@ function fakeConnection() {
         ? { message: "Unsubscribed from it" }
         : { data: `h${++handles}` },
     ),
-    on: (handle: string, l: (change: Change) => void) =>
-      listeners.set(handle, l),
+    on: (handle: string, l: (change: Change) => void) => listeners.set(handle, l),
     off: (handle: string) => listeners.delete(handle),
     add: vi.fn(),
     remove: vi.fn(),
@@ -45,14 +44,7 @@ function subscription(
   load: () => Promise<Item[]>,
   l: ReturnType<typeof listener>,
 ) {
-  return new Subscription<Item>(
-    connection,
-    "v1:subscribe",
-    "v1:unsubscribe",
-    {},
-    load,
-    l,
-  );
+  return new Subscription<Item>(connection, "v1:subscribe", "v1:unsubscribe", {}, load, l);
 }
 
 describe("Subscription", () => {
@@ -89,11 +81,7 @@ describe("Subscription", () => {
   it("after a reconnect, reports what changed meanwhile", async () => {
     const { connection, send } = fakeConnection();
     const l = listener();
-    let docs: Item[] = [
-      { id: "same", v: 1 },
-      { id: "changed", v: 1 },
-      { id: "gone" },
-    ];
+    let docs: Item[] = [{ id: "same", v: 1 }, { id: "changed", v: 1 }, { id: "gone" }];
     const sub = subscription(connection, async () => docs, l);
     await sub.start();
     l.onInitial.mockClear();
@@ -110,10 +98,7 @@ describe("Subscription", () => {
     expect(l.onDelete).toHaveBeenCalledExactlyOnceWith({ id: "gone" });
 
     send({ oldDoc: { id: "new" }, newDoc: { id: "new", v: 3 } });
-    expect(l.onChange).toHaveBeenLastCalledWith(
-      { id: "new" },
-      { id: "new", v: 3 },
-    );
+    expect(l.onChange).toHaveBeenLastCalledWith({ id: "new" }, { id: "new", v: 3 });
   });
 
   it("listens on the new handle only after a reconnect", async () => {
@@ -172,18 +157,12 @@ describe("Subscription", () => {
     const { connection } = fakeConnection();
     const onError = vi.fn();
     const gone = new Error("No permission");
-    subscription(connection, async () => [], {
-      ...listener(),
-      onError,
-    } as never).failed(gone);
+    subscription(connection, async () => [], { ...listener(), onError } as never).failed(gone);
     expect(onError).toHaveBeenCalledExactlyOnceWith(gone);
 
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     subscription(connection, async () => [], listener()).failed(gone);
-    expect(error).toHaveBeenCalledWith(
-      "Could not restore a subscription:",
-      gone,
-    );
+    expect(error).toHaveBeenCalledWith("Could not restore a subscription:", gone);
     error.mockRestore();
   });
 });

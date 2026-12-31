@@ -164,7 +164,8 @@ export async function idHolder(
 
 /**
  * The peer that keeps `ownerId`'s data: a peer's user's home, a peer's app's
- * or team's server. Undefined for this server's owners (and unknown IDs)
+ * or team's server; for an owner known only by grants to this server's
+ * users, the peer that indexed them. Undefined for this server's owners
  */
 export async function peerDataAt(
   config: Pick<ServerConfig, "stores">,
@@ -181,7 +182,14 @@ export async function peerDataAt(
     return user.success ? (user.value?.home ?? undefined) : undefined;
   }
   const app = await local.peerApps.getById(ownerId);
-  return app.success ? (app.value?.server ?? undefined) : undefined;
+  if (!app.success) return undefined;
+  if (app.value != null) return app.value.server;
+  // An owner known here only by what it granted this server's users
+  const granted = await local.grantedPermissions.getAll({
+    filter: { ownerId },
+  });
+  if (!granted.success) return undefined;
+  return granted.value.find((g) => g.server != null)?.server;
 }
 
 /** The calls a peer takes */

@@ -15,7 +15,7 @@ import { serverId, jwksPath } from "../oauth2/signed.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { pkcePattern } from "../tools/index.ts";
 import { isRegistered } from "./peer.ts";
-import { vouched } from "./home.ts";
+import { notOwnUserMessage, vouched } from "./home.ts";
 
 export const peerLoginPath = "/peer-login";
 const CODE_TTL_S = 60;
@@ -25,8 +25,7 @@ const ASSERTION_MAX_S = 5 * 60;
 const codeType = "peer-code+jwt";
 const jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
-export const notOwnUserMessage =
-  "This server vouches only for its own users: log in at your own server";
+export { notOwnUserMessage } from "./home.ts";
 
 const str = (v: unknown): string | undefined =>
   typeof v === "string" && v !== "" ? v : undefined;

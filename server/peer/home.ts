@@ -52,6 +52,9 @@ export const asPeerUser = (
   name: user.name,
 });
 
+export const notOwnUserMessage =
+  "This server vouches only for its own users: log in at your own server";
+
 /**
  * Tell `peer` of this server's user `userId` (`users.upsert`), so it takes
  * server tokens for them, and keep the vouch. Again after an hour
@@ -60,21 +63,32 @@ export async function vouchAt(
   config: HomeConfig,
   userId: string,
   peer: string,
-): Promise<Result<void, { message: string }>> {
+): Promise<Result<void, { status: number; message: string }>> {
   const key = `${userId} ${peer}`;
   const at = told.get(key);
   if (at != null && Date.now() - at < TELL_AGAIN_MS) return ok(undefined);
   const user = await localStores(config.stores).users.getById(userId);
-  if (!user.success) return err({ message: user.error.message });
-  if (user.value == null) return err({ message: "User does not exist" });
+  if (!user.success) return err({ status: 500, message: user.error.message });
+  if (user.value == null) {
+    return err({ status: 401, message: "User does not exist" });
+  }
+  // Only this server's own users: a peer's has their home vouch for them
+  if (user.value.home != null) {
+    return err({ status: 403, message: notOwnUserMessage });
+  }
   const answer = await callPeer(config, peer, "users.upsert", {
     user: asPeerUser(user.value),
   });
   if (!answer.success) {
-    return err({ message: `${peer}: ${answer.error.message}` });
+    return err({ status: 502, message: answer.error.message });
   }
   await vouched(config, userId, peer);
-  told.set(key, Date.now());
+  const now = Date.now();
+  // Those told long enough ago are told again anyway
+  if (told.size > 10_000) {
+    for (const [k, t] of told) if (now - t >= TELL_AGAIN_MS) told.delete(k);
+  }
+  told.set(key, now);
   return ok(undefined);
 }
 

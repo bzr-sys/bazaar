@@ -26,11 +26,13 @@ import {
   type TakeCall,
 } from "./peer.ts";
 import { noSuchUserMessage } from "./contacts.ts";
+import { userIdPattern } from "./login.ts";
 
 const log = logger.child({ module: "peer" });
 
 export const notYourOwnerMessage = "This owner's data isn't on your server";
 export const noSuchPermissionMessage = "No such permission";
+export const notAnOwnerMessage = "Not an owner by this server's rules";
 
 /** A grant as peers name it */
 export type Grant = Pick<
@@ -60,7 +62,7 @@ export async function indexGrantWith(
     ? ok(undefined)
     : err({
         type: "EXTERNAL_ERROR",
-        message: `${home}: ${told.error.message}`,
+        message: told.error.message,
       });
 }
 
@@ -78,13 +80,13 @@ export async function unindexGrantWith(
     );
     return deleted.success ? ok(undefined) : err(deleted.error);
   }
+  // Taken back whether or not the home hears of it: a grant it keeps then
+  // finds no permission here (`grants.permission`), and lists nothing
   const told = await callPeer(config, home, "grants.unindex", { grant });
-  return told.success
-    ? ok(undefined)
-    : err({
-        type: "EXTERNAL_ERROR",
-        message: `${home}: ${told.error.message}`,
-      });
+  if (!told.success) {
+    log.warn({ home, error: told.error }, "Grant not taken out of the index");
+  }
+  return ok(undefined);
 }
 
 /** The permission behind a grant indexed here by the peer `server` */
@@ -143,6 +145,10 @@ export function grantCalls(config: ServerConfig) {
       Joi.object({ grant: grantSchema.required() }),
       (peer) => isPeer(config, peer),
       async (peer, { grant }) => {
+        // Owner IDs name DBs: UUIDs, as this server's
+        if (!userIdPattern.test(grant.ownerId)) {
+          return { status: 400, body: { error: notAnOwnerMessage } };
+        }
         if (!(await ownGrantee(grant.granteeId))) {
           return { status: 404, body: { error: noSuchUserMessage } };
         }

@@ -283,6 +283,8 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
         notification,
       });
       if (!indexed.success) {
+        // Not indexed (e.g. a peer's user's home is down): not kept either
+        await appStores.permissions.delete(id);
         callback({ error: indexed.error });
         return;
       }

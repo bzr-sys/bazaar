@@ -58,7 +58,7 @@ export const getApp = function (config: ServerConfig) {
     // A peer's app, its server named (peer/apps.ts)
     const server = str(req.query.server);
     if (server != null) {
-      const peers = await fetchPeerApp(config, server, appId);
+      const peers = await fetchPeerApp(config, server, appId, false);
       if (!peers.success) {
         return res.send({ error: { message: peers.error.message } });
       }
@@ -304,7 +304,7 @@ async function exchange(
   // A peer takes it only for a user it knows to be this server's
   if (await isPeer(config, audience!)) {
     const told = await vouchAt(config, login.userId, serverId(audience!));
-    if (!told.success) return refuse(told.error.message, 502);
+    if (!told.success) return refuse(told.error.message, told.error.status);
   }
   const issued = issueServerToken(config.serverKey, {
     iss: serverId(self),

@@ -64,6 +64,10 @@ export interface TeamRecord {
    * peer's URL (peer/teams.ts). Managed there; never written here otherwise
    */
   home?: string;
+  /** Peers whose copy is behind, told again until they take it (peer/teams.ts) */
+  copyTo?: string[];
+  /** `copyTo` holds any: the teams to tell again */
+  copyWanted?: boolean;
 }
 
 /** domains: verified sending domains for organizations */

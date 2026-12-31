@@ -342,7 +342,10 @@ export async function dataRefusal(
     if (config.acceptsPeer == null) return null;
     const there = await config.getDataLocation({ ownerId: owner });
     return elsewhere(config, there)
-      ? { type: ErrorTypes.NoPermission, message: ownerElsewhereMessage }
+      ? {
+          type: ErrorTypes.DatabaseDoesNotExist,
+          message: ownerElsewhereMessage,
+        }
       : null;
   }
   const at =

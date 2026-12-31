@@ -1,6 +1,9 @@
 import { tellContactHome } from "../peer/contacts.ts";
+import { logger } from "../logger.ts";
 import { createRestHandler, sendResult } from "./handler-factory.ts";
 import { publicUser } from "../utils/shown.ts";
+
+const peerLog = logger.child({ module: "peer" });
 
 /**
  * List all connection requests for user
@@ -78,9 +81,10 @@ export const deleteConnectionRequest = createRestHandler(
         me.value,
         sender.value,
       );
+      // Dropped here all the same: their copy, if it stays, is a request
+      // no one here has, so it connects no one
       if (!told.success) {
-        res.status(502).json({ message: told.error.message });
-        return;
+        peerLog.warn({ to: sender.value.home, error: told.error }, "Not told");
       }
     }
     if (

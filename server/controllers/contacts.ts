@@ -12,6 +12,9 @@ import {
   sendResultOr404,
 } from "./handler-factory.ts";
 import { publicUser } from "../utils/shown.ts";
+import { logger } from "../logger.ts";
+
+const peerLog = logger.child({ module: "peer" });
 
 const debugEmail = debug(debugPrefix + "email");
 
@@ -377,7 +380,9 @@ export const connectContact = createRestHandler(
 
 /**
  * Mark `otherUserId`'s entry for `userId` disconnected: a peer's user's
- * home does. False when it couldn't, answered
+ * home does, if it can. Theirs connected still only lets this user's
+ * notifications reach them, which this user's home decides (notifications
+ * to this user go by this user's rows). False when it couldn't, answered
  */
 async function disconnectOther(
   config: ServerConfig,
@@ -400,8 +405,7 @@ async function disconnectOther(
       other.value,
     );
     if (!told.success) {
-      res.status(502).json({ message: told.error.message });
-      return false;
+      peerLog.warn({ to: other.value.home, error: told.error }, "Not told");
     }
     return true;
   }

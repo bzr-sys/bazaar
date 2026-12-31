@@ -109,7 +109,7 @@ export const mutants: Mutant[] = [
   [
     "a grant main refused stays on the node",
     "api/permissions.ts",
-    "await appStores.permissions.delete(id);",
+    "        // Not indexed: not kept either\n        await appStores.permissions.delete(id);",
     "",
   ],
   [

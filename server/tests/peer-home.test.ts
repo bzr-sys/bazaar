@@ -37,16 +37,26 @@ import {
 import { sendCall } from "../node/calls.ts";
 import { ownerElsewhereMessage } from "../node/node.ts";
 import { peerApi } from "../peer/peer.ts";
-import { asPeerUser } from "../peer/home.ts";
+import { asPeerUser, notOwnUserMessage } from "../peer/home.ts";
 import { notAUserMessage } from "../peer/users.ts";
 import { takenAccountMessage } from "../peer/login.ts";
-import { notAPeerAppMessage, takenAppIdMessage } from "../peer/apps.ts";
+import {
+  notAnAppIdMessage,
+  notAPeerAppMessage,
+  takenAppIdMessage,
+} from "../peer/apps.ts";
 import { appsAtHomeMessage } from "../controllers/oauth2.ts";
 import { atHomeMessage } from "../middleware/auth.ts";
 import { orgAdminsHereMessage } from "../controllers/organizations.ts";
-import { teamElsewhereMessage } from "../peer/teams.ts";
+import {
+  notATeamMessage,
+  retryCopies,
+  teamElsewhereMessage,
+  teamsAtHomeMessage,
+} from "../peer/teams.ts";
 import {
   noSuchPermissionMessage,
+  notAnOwnerMessage,
   notYourOwnerMessage,
 } from "../peer/grants.ts";
 import { noSuchRequestMessage, noSuchUserMessage } from "../peer/contacts.ts";
@@ -68,9 +78,11 @@ for (const { factory, name } of getDbCases()) {
   describe(`Peers: data at home - ${name}`, () => {
     const ctx = useTestContextOnce({ factory });
     /** home: Alice's server; peer: Bob's, with Bob's app; other: a third peer */
-    const urls = { home: "", peer: "", other: "" };
+    // `gone`: a peer that never answers
+    const urls = { home: "", peer: "", other: "", gone: "http://127.0.0.1:9" };
     const keys = {} as Record<keyof typeof urls, ServerKey>;
     const stores = {} as Record<keyof typeof urls, BazaarStores>;
+    const configs = {} as Record<keyof typeof urls, ServerConfig>;
     const servers: http.Server[] = [];
     const sockets: Socket[] = [];
     /** The peer's app, and its owner */
@@ -92,7 +104,7 @@ for (const { factory, name } of getDbCases()) {
       }
       keys[which] = unwrap(serverKey());
       stores[which] = s;
-      const srv = server({
+      const config = {
         ...ctx().serverConfig,
         stores: s,
         appData,
@@ -104,7 +116,9 @@ for (const { factory, name } of getDbCases()) {
         getDataLocation: async () => undefined,
         acceptsPeer: (url: string) =>
           accepts.map((a) => urls[a as keyof typeof urls]).includes(url),
-      } as ServerConfig);
+      } as ServerConfig;
+      configs[which] = config;
+      const srv = server(config);
       servers.push(srv);
       urls[which] = await listen(srv);
     }
@@ -168,8 +182,8 @@ for (const { factory, name } of getDbCases()) {
         .send(body);
 
     beforeAll(async () => {
-      await start("home", ["peer", "other"]);
-      await start("peer", ["home", "other"]);
+      await start("home", ["peer", "other", "gone"]);
+      await start("peer", ["home", "other", "gone"]);
       await start("other", ["home", "peer"]);
       bob = { ...(await dashboard(urls.peer, "bobby")), handle: "bobby" };
       unwrap(
@@ -304,6 +318,46 @@ for (const { factory, name } of getDbCases()) {
         .get(`/api/v1/oauth2/app/${appId}`)
         .query({ server: urls.other });
       expect(taken.body).toEqual({ error: { message: takenAppIdMessage } });
+      // IDs name DBs: a UUID, telling DBs apart from every app's here
+      const ask = async (id: string) => {
+        unwrap(
+          await stores.other.apps.insert({
+            id,
+            ownerId: randomUUID(),
+            name: "Other's",
+            url: "http://localhost:3000",
+            redirectUris: [redirectUri],
+          }),
+        );
+        return (
+          await request(urls.home)
+            .get(`/api/v1/oauth2/app/${id}`)
+            .query({ server: urls.other })
+        ).body;
+      };
+      expect(await ask("x_..%2Fy")).toEqual({
+        error: { message: notAnAppIdMessage },
+      });
+      const own = randomUUID();
+      unwrap(
+        await stores.home.apps.insert({
+          id: own,
+          ownerId: alice.id,
+          name: "Home's",
+          url: "http://localhost:3000",
+          redirectUris: [redirectUri],
+        }),
+      );
+      const alike = own.slice(0, 26) + randomUUID().slice(26);
+      expect(await ask(alike)).toEqual({
+        error: { message: takenAppIdMessage },
+      });
+      // Shown, not kept, before anyone logs in to it
+      const fresh = randomUUID();
+      expect(await ask(fresh)).toMatchObject({ data: { id: fresh } });
+      expect(
+        unwrap(await localStores(stores.home).peerApps.getById(fresh)),
+      ).toBeNull();
     });
 
     it("sends a peer's user to their home for app logins", async () => {
@@ -429,7 +483,7 @@ for (const { factory, name } of getDbCases()) {
           })
         ).error,
       ).toEqual({
-        type: ErrorTypes.NoPermission,
+        type: ErrorTypes.DatabaseDoesNotExist,
         message: ownerElsewhereMessage,
       });
     });
@@ -575,6 +629,20 @@ for (const { factory, name } of getDbCases()) {
         success: false,
         error: { status: 404, message: noSuchPermissionMessage },
       });
+      // Owner IDs name DBs: UUIDs only
+      expect(
+        await sendCall(
+          keys.peer,
+          urls.peer,
+          urls.home,
+          "grants.index",
+          { grant: { ...grant, ownerId: "bob_x" } },
+          peerApi,
+        ),
+      ).toEqual({
+        success: false,
+        error: { status: 400, message: notAnOwnerMessage },
+      });
       expect(unwrap(await stores.home.grantedPermissions.of(ines.id))).toEqual(
         [],
       );
@@ -719,6 +787,33 @@ for (const { factory, name } of getDbCases()) {
       );
       expect(declined.status).toBe(200);
       expect(unwrap(await stores.peer.connectionRequests.of(dora.id))).toEqual(
+        [],
+      );
+      // Dropped here too when the sender's home doesn't answer
+      await rest(urls.peer, bob.token, "post", "/contacts/connect", {
+        userId: dora.id,
+      });
+      const [again] = unwrap(await stores.home.connectionRequests.of(dora.id));
+      unwrap(
+        await localStores(stores.home).users.update({
+          id: bob.id,
+          home: urls.gone,
+        }),
+      );
+      const unheard = await rest(
+        urls.home,
+        dora.token,
+        "delete",
+        `/connection_requests/${again!.id}`,
+      );
+      unwrap(
+        await localStores(stores.home).users.update({
+          id: bob.id,
+          home: urls.peer,
+        }),
+      );
+      expect(unheard.status).toBe(200);
+      expect(unwrap(await stores.home.connectionRequests.of(dora.id))).toEqual(
         [],
       );
     });
@@ -997,6 +1092,42 @@ for (const { factory, name } of getDbCases()) {
           peerApi,
         ),
       ).toMatchObject({ success: false, error: { status: 403 } });
+      // Nor one the caller says the home's users own
+      expect(
+        await index(keys.peer, urls.peer, {
+          ...team,
+          id: randomUUID(),
+          ownerId: kai.id,
+        }),
+      ).toEqual({
+        success: false,
+        error: { status: 403, message: notYourOwnerMessage },
+      });
+      // IDs name DBs: UUIDs only
+      expect(
+        await index(keys.peer, urls.peer, { ...team, id: "squad_x" }),
+      ).toEqual({
+        success: false,
+        error: { status: 400, message: notATeamMessage },
+      });
+      // A peer's user makes teams at their home
+      await tell("peer", "home", bob);
+      const { dashboardToken } = await import("../controllers/login.ts");
+      const bobAtHome = unwrap(
+        await dashboardToken(
+          { stores: stores.home } as ServerConfig,
+          bob.id,
+          "127.0.0.1",
+        ),
+      );
+      const made = await rest(urls.home, bobAtHome, "post", "/teams", {
+        name: "Mine",
+        ownerId: bob.id,
+      });
+      expect([made.status, made.body.message]).toEqual([
+        400,
+        teamsAtHomeMessage,
+      ]);
       // None of the home's users in it
       expect(
         await index(keys.peer, urls.peer, {
@@ -1008,6 +1139,193 @@ for (const { factory, name } of getDbCases()) {
       expect(unwrap(await stores.home.teams.getById(team.id))).toMatchObject({
         home: urls.peer,
       });
+    });
+
+    it("takes back grants and contacts of a user whose home doesn't answer", async () => {
+      const gil = {
+        ...(await dashboard(urls.home, "gilberto")),
+        handle: "gilberto",
+      };
+      await tell("home", "peer", gil);
+      await tell("peer", "home", bob);
+      await rest(urls.peer, bob.token, "post", "/contacts/connect", {
+        userId: gil.id,
+      });
+      await rest(urls.home, gil.token, "post", "/contacts/connect", {
+        userId: bob.id,
+      });
+      const bobs = await connected(urls.peer, await appToken("peer", bob.id));
+      await call(bobs, "v1:collections:create", { collectionName: "gils" });
+      const made = await call(bobs, "v1:permissions:create", {
+        permission: {
+          collectionName: "gils",
+          granteeType: GranteeType.USER,
+          granteeId: gil.id,
+          types: ["read"],
+        },
+      });
+      expect(made.error).toBeUndefined();
+      // His home goes away
+      unwrap(
+        await localStores(stores.peer).users.update({
+          id: gil.id,
+          home: urls.gone,
+        }),
+      );
+      expect(
+        (await call(bobs, "v1:permissions:delete", { permissionId: made.id }))
+          .error,
+      ).toBeUndefined();
+      expect(
+        (
+          (await call(bobs, "v1:permissions:list", {})).data as {
+            granteeId?: string;
+          }[]
+        ).filter((p) => p.granteeId === gil.id),
+      ).toEqual([]);
+      expect(
+        unwrap(await stores.peer.contacts.between(bob.id, gil.id)),
+      ).toMatchObject({ connected: true });
+      const out = await rest(
+        urls.peer,
+        bob.token,
+        "put",
+        `/contacts/${gil.id}`,
+      );
+      expect(out.status).toBe(200);
+      expect(
+        unwrap(await stores.peer.contacts.between(bob.id, gil.id)),
+      ).toMatchObject({ connected: false });
+
+      // Not indexed at the grantee's home: not granted, for a team too
+      const team = await rest(urls.peer, bob.token, "post", "/teams", {
+        name: "Gil's fans",
+        ownerId: bob.id,
+      });
+      const perms = `/teams/${team.body.id as string}/permissions`;
+      const forTeam = await rest(urls.peer, bob.token, "post", perms, {
+        appId,
+        permission: {
+          collectionName: "gils",
+          granteeType: GranteeType.USER,
+          granteeId: gil.id,
+          types: ["read"],
+        },
+      });
+      expect(forTeam.status).toBe(502);
+      const kept = await rest(
+        urls.peer,
+        bob.token,
+        "get",
+        `${perms}?appId=${appId}`,
+      );
+      expect(kept.body.exists).toBe(true);
+      expect(JSON.stringify(kept.body)).not.toContain(gil.id);
+      const again = await call(bobs, "v1:permissions:create", {
+        permission: {
+          collectionName: "gils",
+          granteeType: GranteeType.USER,
+          granteeId: gil.id,
+          types: ["read"],
+        },
+      });
+      expect(again.error).toBeDefined();
+      expect(
+        (
+          (await call(bobs, "v1:permissions:list", {})).data as {
+            granteeId?: string;
+          }[]
+        ).filter((p) => p.granteeId === gil.id),
+      ).toEqual([]);
+    });
+
+    it("tells a home again of a team until it takes the copy", async () => {
+      const olga = await dashboard(urls.other, "olgaolga");
+      unwrap(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.peer,
+          "users.upsert",
+          {
+            user: asPeerUser({ id: olga.id, handle: "olgaolga", name: "Olga" }),
+          },
+          peerApi,
+        ),
+      );
+      const made = await rest(urls.peer, bob.token, "post", "/teams", {
+        name: "Choir",
+        ownerId: bob.id,
+      });
+      const teamId = made.body.id as string;
+      // Her home doesn't take it now: she isn't there for a while
+      const record = unwrap(
+        await localStores(stores.other).users.getById(olga.id),
+      )!;
+      unwrap(await localStores(stores.other).users.delete(olga.id));
+      const invited = await rest(
+        urls.peer,
+        bob.token,
+        "put",
+        `/teams/${teamId}/inviteMember`,
+        { query: `olgaolga@${new URL(urls.other).host}` },
+      );
+      expect(invited.status).toBe(200);
+      expect(unwrap(await stores.other.teams.getById(teamId))).toBeNull();
+      expect(
+        unwrap(await localStores(stores.peer).teams.getById(teamId)),
+      ).toMatchObject({ copyTo: [urls.other], copyWanted: true });
+      unwrap(await localStores(stores.other).users.insert(record));
+      await retryCopies(configs.peer);
+      expect(unwrap(await stores.other.teams.getById(teamId))).toMatchObject({
+        invites: [olga.id],
+        home: urls.peer,
+      });
+      expect(
+        unwrap(await localStores(stores.peer).teams.getById(teamId)),
+      ).toMatchObject({ copyTo: [], copyWanted: false });
+    });
+
+    it("sends contexts of an owner it knows only by a grant to the peer that indexed it", async () => {
+      const hana = await dashboard(urls.home, "hanahana");
+      const login = (await appLogin(hana.token)).body.access_token as string;
+      // Known at the peer once her home vouches for her there
+      expect((await exchange(login)).status).toBe(200);
+      const cleo = await dashboard(urls.peer, "cleopatra");
+      const cleos = await connected(urls.peer, await appToken("peer", cleo.id));
+      await call(cleos, "v1:collections:create", { collectionName: "notes" });
+      expect(
+        (
+          await call(cleos, "v1:permissions:create", {
+            permission: {
+              collectionName: "notes",
+              granteeType: GranteeType.USER,
+              granteeId: hana.id,
+              types: ["read"],
+            },
+          })
+        ).error,
+      ).toBeUndefined();
+      // Cleo isn't known at the home
+      expect(unwrap(await stores.home.users.getById(cleo.id))).toBeNull();
+      const atHome = await connected(urls.home, login);
+      expect(
+        await call(atHome, "v1:createContext", { ownerId: cleo.id }),
+      ).toMatchObject({ uri: urls.peer });
+    });
+
+    it("vouches to peers only for its own users", async () => {
+      const ivo = await dashboard(urls.peer, "ivoivo");
+      await tell("peer", "home", { ...ivo, handle: "ivoivo" });
+      // An app login of the peer's user at the home, swapped for another peer
+      const swapped = await exchange(
+        await appToken("home", ivo.id),
+        urls.other,
+      );
+      expect([swapped.status, swapped.body.error?.message]).toEqual([
+        403,
+        notOwnUserMessage,
+      ]);
     });
   });
 }

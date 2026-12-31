@@ -93,6 +93,8 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     dbStorageUsedBytes: opt("number"),
     blobStorageUsedBytes: opt("number"),
     home: opt("string"),
+    copyTo: opt("json"),
+    copyWanted: opt("boolean"),
   }),
   [n.organizations]: columns<Organization>({
     ...usage,
@@ -321,6 +323,7 @@ export const bazaarTableIndices: Record<string, IndexSpec[]> = {
   ],
   [n.granted_permissions]: [
     { name: "granteeApp", columns: ["granteeId", "appId"] },
+    { name: "owner", columns: ["ownerId"] },
   ],
   [n.links]: [{ name: "ownerApp", columns: ["ownerId", "appId"] }],
   [n.notifications]: [

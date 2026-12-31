@@ -14,10 +14,17 @@ import type { DbError } from "../types/db-error.ts";
 import { serverId } from "../oauth2/signed.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { callPeer, idHolder, isPeer, type TakeCall } from "./peer.ts";
+import { userIdPattern } from "./login.ts";
 
 export const notAPeerAppMessage = "This server federates with no such server";
 export const noSuchAppMessage = "Client does not exist.";
 export const takenAppIdMessage = "Another owner here has this app's ID";
+export const notAnAppIdMessage = "Not an app ID by this server's rules";
+/**
+ * The characters of an app ID that tell DBs apart: a DB is named
+ * `<owner ID>_<app ID>`, and Postgres keeps the first 63 bytes of a name
+ */
+const APP_ID_IN_DB_NAME = 63 - 37;
 /** The longest app name kept */
 const MAX_NAME_LENGTH = 100;
 
@@ -66,16 +73,21 @@ const answerSchema = Joi.object({
 }).unknown(true);
 
 /**
- * `server`'s app `appId`, as it says now, kept here. Refused when `server`
- * isn't a peer, or another owner here has the ID
+ * `server`'s app `appId`, as it says now; kept here when `keep`. Refused
+ * when `server` isn't a peer, the ID isn't a lowercase UUID, or another
+ * app here has it, or one that names the same DBs
  */
 export async function fetchPeerApp(
   config: ServerConfig,
   server: string,
   appId: string,
+  keep = true,
 ): Promise<Result<PeerAppRecord, { status: number; message: string }>> {
   if (!(await isPeer(config, server))) {
     return err({ status: 403, message: notAPeerAppMessage });
+  }
+  if (!userIdPattern.test(appId)) {
+    return err({ status: 400, message: notAnAppIdMessage });
   }
   const peer = serverId(server);
   const holder = await idHolder(config, appId);
@@ -86,6 +98,22 @@ export async function fetchPeerApp(
     !(holder.value.kind === "peerApp" && holder.value.home === peer)
   ) {
     return err({ status: 409, message: takenAppIdMessage });
+  }
+  const local = localStores(config.stores);
+  if (holder.value == null) {
+    const like = {
+      filter: { id: { $startsWith: appId.slice(0, APP_ID_IN_DB_NAME) } },
+    };
+    const [apps, peerApps] = await Promise.all([
+      local.apps.getAll(like),
+      local.peerApps.getAll(like),
+    ]);
+    if (!apps.success || !peerApps.success) {
+      return err({ status: 500, message: "App ID not checked" });
+    }
+    if (apps.value.length > 0 || peerApps.value.length > 0) {
+      return err({ status: 409, message: takenAppIdMessage });
+    }
   }
   const answer = await callPeer<unknown>(config, peer, "apps.get", { appId });
   if (!answer.success) {
@@ -108,7 +136,7 @@ export async function fetchPeerApp(
     redirectUris: said.redirectUris,
     fetchedAt: new Date(),
   };
-  const local = localStores(config.stores);
+  if (!keep) return ok(app);
   const kept =
     holder.value == null
       ? await local.peerApps.insert(app)

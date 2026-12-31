@@ -228,7 +228,7 @@ export const mutants: Mutant[] = [
   [
     "a server token for a peer without telling it of the user",
     "controllers/oauth2.ts",
-    "    const told = await vouchAt(config, login.userId, serverId(audience!));\n    if (!told.success) return refuse(told.error.message, 502);",
+    "    const told = await vouchAt(config, login.userId, serverId(audience!));\n    if (!told.success) return refuse(told.error.message, told.error.status);",
     "",
   ],
   [
@@ -248,6 +248,42 @@ export const mutants: Mutant[] = [
     "node/node.ts",
     "    return elsewhere(config, there)",
     "    return false",
+  ],
+  [
+    "a home vouches for a peer's user",
+    "peer/home.ts",
+    "  if (user.value.home != null) {\n    return err({ status: 403, message: notOwnUserMessage });",
+    "  if (false) {\n    return err({ status: 403, message: notOwnUserMessage });",
+  ],
+  [
+    "a peer's app ID isn't a UUID",
+    "peer/apps.ts",
+    "  if (!userIdPattern.test(appId)) {",
+    "  if (false) {",
+  ],
+  [
+    "a peer's app names another app's DBs",
+    "peer/apps.ts",
+    "    if (apps.value.length > 0 || peerApps.value.length > 0) {",
+    "    if (false) {",
+  ],
+  [
+    "anyone keeps a peer's app by looking at it",
+    "peer/apps.ts",
+    "  if (!keep) return ok(app);\n",
+    "",
+  ],
+  [
+    "an owner known only by a grant opens here",
+    "peer/peer.ts",
+    "  return granted.value.find((g) => g.server != null)?.server;",
+    "  return undefined;",
+  ],
+  [
+    "data a peer keeps isn't looked up again",
+    "node/node.ts",
+    "          type: ErrorTypes.DatabaseDoesNotExist,\n          message: ownerElsewhereMessage,",
+    "          type: ErrorTypes.NoPermission,\n          message: ownerElsewhereMessage,",
   ],
   // Social calls
   [
@@ -293,6 +329,42 @@ export const mutants: Mutant[] = [
     "        if (false) {",
   ],
   [
+    "a contact stays when its home doesn't answer",
+    "controllers/contacts.ts",
+    '      peerLog.warn({ to: other.value.home, error: told.error }, "Not told");',
+    "      res.status(502).end();\n      return false;",
+  ],
+  [
+    "a request stays when its sender's home doesn't answer",
+    "controllers/connection_requests.ts",
+    '        peerLog.warn({ to: sender.value.home, error: told.error }, "Not told");',
+    "        res.status(502).end();\n        return;",
+  ],
+  [
+    "a grant stays when its grantee's home doesn't answer",
+    "peer/grants.ts",
+    '    log.warn({ home, error: told.error }, "Grant not taken out of the index");',
+    '    return err({ type: "EXTERNAL_ERROR", message: told.error.message });',
+  ],
+  [
+    "a grant its grantee's home didn't take is kept",
+    "api/permissions.ts",
+    "        // Not indexed (e.g. a peer's user's home is down): not kept either\n        await appStores.permissions.delete(id);\n",
+    "",
+  ],
+  [
+    "a team's grant its grantee's home didn't take is kept",
+    "controllers/team-permissions.ts",
+    "      if (!indexed.success) {\n        await appStores.permissions.delete(permissionId);",
+    "      if (false) {\n        await appStores.permissions.delete(permissionId);",
+  ],
+  [
+    "a peer indexes grants of an owner ID that isn't a UUID",
+    "peer/grants.ts",
+    "        if (!userIdPattern.test(grant.ownerId)) {",
+    "        if (false) {",
+  ],
+  [
     "a peer copies its team over an owner here",
     "peer/teams.ts",
     '      (holder.value.kind !== "team" || holder.value.home !== peer)',
@@ -303,6 +375,30 @@ export const mutants: Mutant[] = [
     "peer/teams.ts",
     "        if (!(await holdsOwnUser(config, involved(team)))) {",
     "        if (false) {",
+  ],
+  [
+    "a peer copies a team a user here owns",
+    "peer/teams.ts",
+    "        if (owner.value != null && owner.value.home !== peer) {",
+    "        if (false) {",
+  ],
+  [
+    "a peer copies a team whose IDs aren't UUIDs",
+    "peer/teams.ts",
+    "        if (!userIdPattern.test(team.id) || !userIdPattern.test(team.ownerId)) {",
+    "        if (false) {",
+  ],
+  [
+    "a home that missed a team's copy isn't told again",
+    "peer/teams.ts",
+    "  if (failed.length === 0 && owed.size === 0) return;",
+    "  return;",
+  ],
+  [
+    "a peer's user makes teams here",
+    "controllers/teams.ts",
+    "      if (user.home != null) {\n        res.status(400).send({ message: teamsAtHomeMessage });",
+    "      if (false) {\n        res.status(400).send({ message: teamsAtHomeMessage });",
   ],
   [
     "a copy of a peer's team is managed here",

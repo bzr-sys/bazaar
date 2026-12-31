@@ -213,13 +213,19 @@ export const createTeamPermission = createRestHandler(
       permission.granteeType === GranteeType.ORG ||
       permission.granteeType === GranteeType.TEAM;
     if (realGrantee && p.granteeId != null && p.granteeId !== "") {
-      // Stored with the grantee: at their home, for a peer's
-      await indexGrantWith(config, {
+      // Stored with the grantee: at their home, for a peer's. Not
+      // indexed: not kept either
+      const indexed = await indexGrantWith(config, {
         granteeId: p.granteeId as string,
         ownerId: teamId,
         appId: value.appId,
         permissionId: permissionId,
       });
+      if (!indexed.success) {
+        await appStores.permissions.delete(permissionId);
+        res.status(502).json({ message: indexed.error.message });
+        return;
+      }
     }
 
     res.json({ id: permissionId });

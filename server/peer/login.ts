@@ -42,7 +42,7 @@ const peerState = (peer: string, nonce: string) =>
  * A peer's user has their ID there here too: a lowercase UUID, as every
  * user ID, so it reaches no DB or file name but its own
  */
-const userIdPattern =
+export const userIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A peer's `name@host`: its user's handle there, and its host */
