@@ -1,5 +1,6 @@
 import { loggedOutMessage } from "../middleware/auth.ts";
 import { Writable } from "node:stream";
+import { memoryBlobStore } from "./helpers/memory-blob-store.ts";
 import type http from "http";
 import express from "express";
 import jwt from "jsonwebtoken";
@@ -168,13 +169,7 @@ for (const { factory, name } of getDbCases()) {
       Object.assign(serverConfig as unknown as Record<string, unknown>, {
         frontendDir: "./",
         getDataLocation: async () => undefined,
-        blobStore: {
-          put: async () => {},
-          putIfAbsent: async () => true,
-          get: async (key: string) => blobs.get(key) ?? null,
-          delete: async () => {},
-          exists: async (key: string) => blobs.has(key),
-        },
+        blobStore: memoryBlobStore(blobs),
       });
       await createAppDB(dbs, getDbName(ownerId, appId), ownerId);
       for (const id of [ownerId, otherId]) {
@@ -492,6 +487,18 @@ for (const { factory, name } of getDbCases()) {
         expect(res.headers["content-range"]).toBe("bytes 2-5/10");
         expect(res.headers["content-length"]).toBe("4");
         expect(res.headers["content-disposition"]).toContain("attachment");
+      });
+
+      it("asks the store for the part only", async () => {
+        const getStream = vi.spyOn(ctx().serverConfig.blobStore, "getStream");
+        await ranged("bytes=2-5");
+        expect(getStream).toHaveBeenCalledWith(
+          `${getDbName(ownerId, appId)}/f1`,
+          {
+            start: 2,
+            end: 5,
+          },
+        );
       });
 
       it("answers open and suffix ranges", async () => {

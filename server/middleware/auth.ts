@@ -22,6 +22,10 @@ import { loginByToken, sessionIdleMs, type Login } from "../oauth2/model.ts";
 import type { ToolGrant } from "../bazaar/types.ts";
 import { envType } from "../utils/names.ts";
 import {
+  downloadLinkInvalidMessage,
+  verifyDownloadLink,
+} from "../utils/download-link.ts";
+import {
   getProfileStatus,
   profileIncompleteBody,
   profileIncompleteSocketError,
@@ -42,6 +46,8 @@ export type AuthenticateOptions = {
    * `identity`: any tool token. Unset: the route refuses tool tokens.
    */
   tool?: ToolScope | ToolScope[] | typeof identity;
+  /** Without a login, take a download link for this path (`?link=`) */
+  link?: true;
 };
 
 export const toolRefusedMessage = "This route does not take tool tokens";
@@ -77,6 +83,22 @@ export const authenticate = function (
     next: NextFunction,
   ) {
     const token = bearer(req.headers?.authorization);
+    const link = options.link ? req.query?.link : undefined;
+    if (token == null && typeof link === "string") {
+      const userId = verifyDownloadLink(
+        link,
+        req.originalUrl.split("?")[0]!,
+        config.fileUrlSecret,
+      );
+      if (userId == null) {
+        res.status(401).json({ message: downloadLinkInvalidMessage });
+        return;
+      }
+      if (!(await accountMayPass(config, userId, options, res))) return;
+      req["user"] = userId;
+      next();
+      return;
+    }
     if (token == null) {
       res.status(401).json({ message: noTokenMessage });
       return;
@@ -103,18 +125,7 @@ export const authenticate = function (
       res.status(401).json({ message: loggedOutMessage });
       return;
     }
-    const userResult = await stores.users.account(login.userId);
-    if (!userResult.success || !userResult.value) {
-      res.status(401).json({ message: "User does not exist" });
-      return;
-    }
-    if (
-      options.allowIncompleteProfile !== true &&
-      !isProfileComplete(userResult.value)
-    ) {
-      res.status(403).json(profileIncompleteBody);
-      return;
-    }
+    if (!(await accountMayPass(config, login.userId, options, res))) return;
     req["user"] = login.userId;
     if (tool) {
       noteToolUse(config, login, req);
@@ -126,6 +137,28 @@ export const authenticate = function (
     next();
   };
 };
+
+/** Whether the user exists and, unless the route lets them, finished their profile; answers if not */
+async function accountMayPass(
+  config: ServerConfig,
+  userId: string,
+  options: AuthenticateOptions,
+  res: ExpressResponse,
+): Promise<boolean> {
+  const userResult = await config.stores.users.account(userId);
+  if (!userResult.success || !userResult.value) {
+    res.status(401).json({ message: "User does not exist" });
+    return false;
+  }
+  if (
+    options.allowIncompleteProfile !== true &&
+    !isProfileComplete(userResult.value)
+  ) {
+    res.status(403).json(profileIncompleteBody);
+    return false;
+  }
+  return true;
+}
 
 /** Whether a tool's login holds the route's scope and reaches its app; answers if not */
 function toolMayPass(

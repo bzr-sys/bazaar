@@ -6,13 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import LoadingIndicator from "@/components/LoadingIndicator.vue";
 import BaseCard from "@/components/BaseCard.vue";
 import TrashIconSVG from "@/components/TrashIconSVG.vue";
-import {
-  bytesToString,
-  externalAppUrl,
-  formatDate,
-  hostOf,
-  saveFile,
-} from "@/utils";
+import { bytesToString, externalAppUrl, formatDate, hostOf } from "@/utils";
 import PageHeader from "@/components/PageHeader.vue";
 import AvatarInitials from "@/components/AvatarInitials.vue";
 import AppNotifications from "@/components/AppNotifications.vue";
@@ -50,10 +44,9 @@ void (async () => {
   }
 })();
 
-async function exportDatabase(name: string) {
-  const ret = await store.downloadDatabase(name);
-  if (ret.data != null) saveFile(ret.data, `${name}.db`);
-  else store.addAlert(ret.error ?? "Export failed");
+async function download(path: string) {
+  const error = await store.download(path);
+  if (error != null) store.addAlert(error);
 }
 
 async function deleteDatabase(name: string, appName: string) {
@@ -127,26 +120,44 @@ async function deleteSession(sessionId: string) {
 
       <div class="flex flex-col gap-4">
         <BaseCard title="Your data" heading-level="h2">
-          <div
-            v-if="app.database"
-            class="flex flex-wrap items-end justify-between gap-3"
-          >
-            <div>
-              <div class="text-sm opacity-60">Data Used</div>
-              <div class="text-2xl font-semibold tabular-nums">
-                {{ bytesToString(app.database!.bytes) }}
-              </div>
-            </div>
-            <div class="flex gap-2">
-              <button
-                class="btn btn-sm"
-                @click="exportDatabase(app.database!.name)"
-              >
-                Export
-              </button>
+          <div v-if="app.database" class="flex flex-col gap-3">
+            <ul class="rows">
+              <li class="flex items-center justify-between gap-3 py-2">
+                <div>
+                  <div class="text-sm">Database</div>
+                  <div class="text-xs tabular-nums opacity-60">
+                    {{ bytesToString(app.database.bytes) }}
+                  </div>
+                </div>
+                <button
+                  class="btn btn-sm"
+                  aria-label="Export database"
+                  @click="download(`/databases/${app.database.name}`)"
+                >
+                  Export
+                </button>
+              </li>
+              <li class="flex items-center justify-between gap-3 py-2">
+                <div>
+                  <div class="text-sm">Files</div>
+                  <div class="text-xs tabular-nums opacity-60">
+                    {{ bytesToString(app.database.fileBytes) }}
+                  </div>
+                </div>
+                <button
+                  v-if="app.database.fileBytes > 0"
+                  class="btn btn-sm"
+                  aria-label="Export files"
+                  @click="download(`/databases/${app.database.name}/files`)"
+                >
+                  Export
+                </button>
+              </li>
+            </ul>
+            <div class="flex justify-end">
               <button
                 class="btn btn-sm btn-outline btn-error"
-                @click="deleteDatabase(app.database!.name, app.name)"
+                @click="deleteDatabase(app.database.name, app.name)"
               >
                 Delete Data
               </button>

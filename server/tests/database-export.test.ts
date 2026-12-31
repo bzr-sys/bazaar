@@ -17,7 +17,14 @@ import { useTestContextOnce, createAppDB } from "./helpers/context.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type http from "http";
 import { bazaarDb } from "./helpers/bazaar-db.ts";
+import { memoryBlobStore } from "./helpers/memory-blob-store.ts";
+import yauzl from "yauzl";
 import { seedOrganization, seedOrgTeam, seedUser } from "./helpers/seed.ts";
+import {
+  downloadLinkInvalidMessage,
+  signDownloadLink,
+} from "../utils/download-link.ts";
+import { noTokenMessage } from "../middleware/auth.ts";
 
 const userId = "export-user";
 const appId = "export-app";
@@ -38,6 +45,7 @@ function exportContext(factory: DBFactory, appFactory: DBFactory) {
     );
     const config = ctx().serverConfig;
     (config as Record<string, unknown>).frontendDir = "./";
+    (config as Record<string, unknown>).blobStore = memoryBlobStore();
     httpServer = server(config as unknown as ServerConfig);
   });
   afterAll(() => {
@@ -60,7 +68,63 @@ function exportContext(factory: DBFactory, appFactory: DBFactory) {
       });
   }
 
-  return { ctx, get, download: (name: string) => get(`databases/${name}`) };
+  /** GET of a full path, no login, the body as a Buffer */
+  function getPlain(fullPath: string) {
+    return request(httpServer)
+      .get(fullPath)
+      .buffer(true)
+      .parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => cb(null, Buffer.concat(chunks)));
+      });
+  }
+
+  /** A download link for `apiPath` (under /api/v1) */
+  async function link(apiPath: string, as = userId) {
+    return request(httpServer)
+      .post("/api/v1/download-links")
+      .set(
+        "Authorization",
+        `Bearer ${await loginToken(ctx().serverConfig.stores, as)}`,
+      )
+      .send({ path: apiPath });
+  }
+
+  return {
+    ctx,
+    get,
+    getPlain,
+    link,
+    download: (name: string) => get(`databases/${name}`),
+    downloadFiles: (name: string) => get(`databases/${name}/files`),
+  };
+}
+
+/** A zip's entries by name */
+async function unzip(zip: Buffer): Promise<Map<string, Buffer>> {
+  const file = await new Promise<yauzl.ZipFile>((resolve, reject) =>
+    yauzl.fromBuffer(zip, { lazyEntries: true }, (e, z) =>
+      e ? reject(e) : resolve(z),
+    ),
+  );
+  const entries = new Map<string, Buffer>();
+  return new Promise((resolve, reject) => {
+    file.on("entry", (entry: yauzl.Entry) => {
+      file.openReadStream(entry, (e, stream) => {
+        if (e) return reject(e);
+        const chunks: Buffer[] = [];
+        stream.on("data", (c: Buffer) => chunks.push(c));
+        stream.on("end", () => {
+          entries.set(entry.fileName, Buffer.concat(chunks));
+          file.readEntry();
+        });
+      });
+    });
+    file.on("end", () => resolve(entries));
+    file.on("error", reject);
+    file.readEntry();
+  });
 }
 
 function message(body: Buffer): string {
@@ -71,10 +135,14 @@ for (const { factory, name } of getDbCases()) {
   describe(name, () => {
     describe("database export on SQLite app DBs", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bzr-export-"));
-      const { ctx, download } = exportContext(
-        factory,
-        getSqliteDbFactory({ path: dir + "/" }),
-      );
+      const { ctx, get, download, downloadFiles, link, getPlain } =
+        exportContext(factory, getSqliteDbFactory({ path: dir + "/" }));
+      const getList = async () =>
+        JSON.parse(((await get("databases")).body as Buffer).toString()) as {
+          name: string;
+          bytes: number;
+          fileBytes: number;
+        }[];
 
       beforeAll(async () => {
         const db = await createAppDB(ctx().dbs, dbName, userId);
@@ -137,6 +205,153 @@ for (const { factory, name } of getDbCases()) {
         }
       });
 
+      it("sends the DB's files as a zip, by path and name", async () => {
+        const appDb = unwrap(await ctx().appData.open(dbName));
+        const store = ctx().serverConfig.blobStore;
+        const files: [string, string, string, string | null][] = [
+          // id, path, filename, bytes (null: no blob)
+          ["a", "", "top.txt", "top"],
+          ["b", "photos/2026/", "cat.jpg", "cat"],
+          ["c", "photos/2026/", "cat.jpg", "another cat"],
+          ["d", "photos/2026/", "CAT.jpg", "a third"],
+          ["e", "../../etc/", "..", "sneaky"],
+          ["f", "", "gone.txt", null],
+        ];
+        for (const [id, dir, filename, bytes] of files) {
+          unwrap(
+            await appDb.stores.files.insert({
+              id,
+              filename,
+              contentType: "text/plain",
+              size: bytes?.length ?? 0,
+              path: dir,
+              createdAt: new Date().toISOString(),
+              createdBy: userId,
+            }),
+          );
+          if (bytes != null)
+            await store.put(
+              `${dbName}/${id}`,
+              Buffer.from(bytes),
+              "text/plain",
+            );
+        }
+        // Another DB's file isn't in it
+        await store.put(`${dbName}x/z`, Buffer.from("not mine"), "text/plain");
+
+        const res = await downloadFiles(dbName);
+
+        expect(res.status).toBe(200);
+        expect(res.headers["content-type"]).toBe("application/zip");
+        expect(res.headers["content-disposition"]).toBe(
+          `attachment; filename=${dbName}-files.zip`,
+        );
+        const entries = await unzip(res.body as Buffer);
+        const text = Object.fromEntries(
+          [...entries].map(([name, data]) => [name, data.toString()]),
+        );
+        // No DB in it
+        expect(text).toEqual({
+          "top.txt": "top",
+          "photos/2026/cat.jpg": "cat",
+          "photos/2026/cat (2).jpg": "another cat",
+          "photos/2026/CAT (3).jpg": "a third",
+          "etc/e": "sneaky",
+        });
+      });
+
+      it("lists the DB's bytes and its files'", async () => {
+        const res = await getList();
+        const db = res.find((d) => d.name === dbName);
+        // top, cat, another cat, a third, sneaky; gone.txt has 0
+        expect(db?.fileBytes).toBe(3 + 3 + 11 + 7 + 6);
+        expect(db?.bytes).toBeGreaterThan(0);
+      });
+
+      describe("by download link", () => {
+        it("sends to a link, without login, what the login gets", async () => {
+          const made = await link(`/databases/${dbName}`);
+          expect(made.status).toBe(200);
+          const { url } = made.body as { url: string };
+          expect(url).toMatch(
+            new RegExp(`^/api/v1/databases/${dbName}\\?link=[\\w.-]+$`),
+          );
+          const res = await getPlain(url);
+          expect(res.status).toBe(200);
+          expect(res.headers["content-disposition"]).toBe(
+            `attachment; filename=${dbName}.db`,
+          );
+
+          const files = await link(`/databases/${dbName}/files`);
+          const zip = await getPlain((files.body as { url: string }).url);
+          expect(zip.status).toBe(200);
+          expect((await unzip(zip.body as Buffer)).has("top.txt")).toBe(true);
+        });
+
+        it("refuses a link for another path", async () => {
+          const made = await link(`/databases/${dbName}/files`);
+          const { url } = made.body as { url: string };
+          const res = await getPlain(url.replace("/files?", "?"));
+          expect(res.status).toBe(401);
+          expect(message(res.body as Buffer)).toBe(downloadLinkInvalidMessage);
+        });
+
+        it("refuses a link after a minute", async () => {
+          const made = await link(`/databases/${dbName}`);
+          const { url } = made.body as { url: string };
+          vi.useFakeTimers({ toFake: ["Date"] });
+          try {
+            vi.setSystemTime(Date.now() + 61_000);
+            const res = await getPlain(url);
+            expect(res.status).toBe(401);
+            expect(message(res.body as Buffer)).toBe(
+              downloadLinkInvalidMessage,
+            );
+          } finally {
+            vi.useRealTimers();
+          }
+        });
+
+        it("refuses a link signed with another secret", async () => {
+          const forged = signDownloadLink(
+            userId,
+            `/api/v1/databases/${dbName}`,
+            "x".repeat(32),
+          );
+          const res = await getPlain(
+            `/api/v1/databases/${dbName}?link=${forged}`,
+          );
+          expect(res.status).toBe(401);
+          expect(message(res.body as Buffer)).toBe(downloadLinkInvalidMessage);
+        });
+
+        it("checks permissions again: another owner's DB", async () => {
+          const other = getDbName("someone-else", appId);
+          const made = await link(`/databases/${other}`);
+          const res = await getPlain((made.body as { url: string }).url);
+          expect(res.status).toBe(400);
+          expect(message(res.body as Buffer)).toBe(
+            "You do not own this database",
+          );
+        });
+
+        it("makes links only for exports", async () => {
+          const res = await link("/users/me");
+          expect(res.status).toBe(400);
+          expect((res.body as { message: string }).message).toBe(
+            "No download at this path",
+          );
+        });
+
+        it("other routes don't take links", async () => {
+          const made = await link(`/databases/${dbName}`);
+          const token = (made.body as { url: string }).url.split("=")[1];
+          const res = await getPlain(`/api/v1/databases?link=${token}`);
+          expect(res.status).toBe(401);
+          expect(message(res.body as Buffer)).toBe(noTokenMessage);
+        });
+      });
+
       it("leaves the live DB's triggers in place", async () => {
         await download(dbName);
         const live = new Database(path.join(dir, `${dbName}.db`), {
@@ -173,14 +388,50 @@ for (const { factory, name } of getDbCases()) {
       });
     });
 
-    describe("database export on a backend without files", () => {
-      const { ctx, download } = exportContext(factory, getMockDbFactory());
+    describe("database export on a backend that can't copy DBs", () => {
+      const { ctx, download, downloadFiles, link } = exportContext(
+        factory,
+        getMockDbFactory(),
+      );
 
       beforeAll(async () => {
         await createAppDB(ctx().dbs, dbName, userId);
+        const appDb = unwrap(await ctx().appData.open(dbName));
+        unwrap(
+          await appDb.stores.files.insert({
+            id: "m1",
+            filename: "m.txt",
+            contentType: "text/plain",
+            size: 1,
+            path: "",
+            createdAt: new Date().toISOString(),
+            createdBy: userId,
+          }),
+        );
+        await ctx().serverConfig.blobStore.put(
+          `${dbName}/m1`,
+          Buffer.from("m"),
+          "text/plain",
+        );
       });
 
-      it("refuses", async () => {
+      it("sends the files", async () => {
+        const res = await downloadFiles(dbName);
+        expect(res.status).toBe(200);
+        const entries = await unzip(res.body as Buffer);
+        expect(entries.get("m.txt")?.toString()).toBe("m");
+      });
+
+      it("makes no link for the DB, one for the files", async () => {
+        const db = await link(`/databases/${dbName}`);
+        expect(db.status).toBe(500);
+        expect((db.body as { message: string }).message).toBe(
+          "This server can't export databases",
+        );
+        expect((await link(`/databases/${dbName}/files`)).status).toBe(200);
+      });
+
+      it("refuses the DB", async () => {
         const res = await download(dbName);
 
         expect(res.status).toBe(500);
@@ -192,7 +443,7 @@ for (const { factory, name } of getDbCases()) {
 
     describe("org database export", () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bzr-export-org-"));
-      const { ctx, get } = exportContext(
+      const { ctx, get, link, getPlain } = exportContext(
         factory,
         getSqliteDbFactory({ path: dir + "/" }),
       );
@@ -265,22 +516,68 @@ for (const { factory, name } of getDbCases()) {
         }
       });
 
+      it("sends an org team's DB's files to its admins, by link too", async () => {
+        const store = ctx().serverConfig.blobStore;
+        const sub = unwrap(await ctx().appData.open(subDb));
+        unwrap(
+          await sub.stores.files.insert({
+            id: "sf",
+            filename: "notes.txt",
+            contentType: "text/plain",
+            size: 4,
+            path: "docs/",
+            createdAt: new Date().toISOString(),
+            createdBy: userId,
+          }),
+        );
+        await store.put(`${subDb}/sf`, Buffer.from("notes"), "text/plain");
+
+        const res = await get(
+          `organizations/${orgId}/databases/${subDb}/files`,
+        );
+        expect(res.status).toBe(200);
+        expect(
+          (await unzip(res.body as Buffer)).get("docs/notes.txt")?.toString(),
+        ).toBe("notes");
+
+        const made = await link(
+          `/organizations/${orgId}/databases/${subDb}/files`,
+        );
+        const byLink = await getPlain((made.body as { url: string }).url);
+        expect(byLink.status).toBe(200);
+        // A member who isn't an admin: refused at the download
+        const theirs = await link(
+          `/organizations/${orgId}/databases/${subDb}`,
+          memberId,
+        );
+        const refused = await getPlain((theirs.body as { url: string }).url);
+        expect(refused.status).toBe(403);
+        expect(message(refused.body as Buffer)).toBe(
+          "Not an admin of this organization",
+        );
+      });
+
       it.each([
         ["its app's team", getDbName(appTeam, appTeam)],
         ["another org", getDbName(otherTeam, appId)],
         ["an admin's own", getDbName(userId, appId)],
       ])("refuses %s DB", async (_what, name) => {
-        const res = await get(`organizations/${orgId}/databases/${name}`);
-
-        expect(res.status).toBe(400);
-        expect(message(res.body as Buffer)).toBe(
-          "This database isn't the organization's",
-        );
+        for (const url of [
+          `organizations/${orgId}/databases/${name}`,
+          `organizations/${orgId}/databases/${name}/files`,
+        ]) {
+          const res = await get(url);
+          expect(res.status).toBe(400);
+          expect(message(res.body as Buffer)).toBe(
+            "This database isn't the organization's",
+          );
+        }
       });
 
       it.each([
         ["listing", `organizations/${orgId}/databases`],
         ["export", `organizations/${orgId}/databases/${orgDb}`],
+        ["files export", `organizations/${orgId}/databases/${orgDb}/files`],
       ])("refuses %s to members who aren't admins", async (_what, url) => {
         const res = await get(url, memberId);
 

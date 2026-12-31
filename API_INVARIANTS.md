@@ -897,10 +897,13 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | `GET` | `/databases/` | Login | List databases the user owns |
-| `GET` | `/databases/:databaseName` | Login | Download the database as a SQLite file |
+| `GET` | `/databases/:databaseName` | Login or download link | Download the database as a SQLite file |
+| `GET` | `/databases/:databaseName/files` | Login or download link | Download its files as a zip |
 | `DELETE` | `/databases/:databaseName` | Login | Delete a database |
 | `GET` | `/organizations/:orgId/databases` | Login | List the org's databases (org admins) |
-| `GET` | `/organizations/:orgId/databases/:databaseName` | Login | Download one of them as a SQLite file (org admins) |
+| `GET` | `/organizations/:orgId/databases/:databaseName` | Login or download link | Download one of them as a SQLite file (org admins) |
+| `GET` | `/organizations/:orgId/databases/:databaseName/files` | Login or download link | Download its files as a zip (org admins) |
+| `POST` | `/download-links` | Login | `{ path }` of one of the downloads above (under `/api/v1`): `{ url }`, the path with `?link=`, good for a minute |
 
 **Sessions (REST):**
 
@@ -923,7 +926,9 @@ Each recipient counts against the email rate limit (100 per hour, 300 per day, p
 - `DELETE /databases/:databaseName` puts a copy of the DB in the trash (where the server can copy DBs: SQLite), deletes the DB, then moves its files' blobs to the trash; no copy, no delete (500). Blobs it couldn't move, the daily sweep does
 - `GET /databases/` includes `appUrl` (the app's registered `url`) and `appIconUrl` when the app still exists
 - `GET /databases/:databaseName` sends one standalone SQLite file (`application/vnd.sqlite3`, attachment `{databaseName}.db`): a consistent copy with every collection, table and reserved collection, without the triggers that call `_bzr_notify`, so plain SQLite tools can write to it. A missing DB: 404. A backend that doesn't keep DBs as SQLite files (mock, Postgres): 500 "This server can't export databases"
-- Org admins CAN list and export the DBs of the org's primary team and sub-teams (`/organizations/:orgId/databases`, same file), the one access to an org-owned DB outside `_permissions`. Not its apps' teams' DBs (app DBs): 400 "This database isn't the organization's", as for any DB another owner holds. Not an org admin: 403 "Not an admin of this organization". The list adds `teamId` and `teamName` to what `GET /databases/` gives
+- `GET /databases/:databaseName/files` sends the DB's files as a zip, streamed (`application/zip`, attachment `{databaseName}-files.zip`), as `{path}{filename}` (no `.` or `..` segments; a name taken, case aside, gets ` (2)`, ` (3)` before its extension; a file whose bytes are missing is left out). Every backend. A missing DB: 404. Exports aren't counted as downloads. `GET /databases/` gives each DB's `fileBytes` (`_files` sizes)
+- A download link (`POST /download-links`, `?link=`) is a JWT signed with `FILE_URL_SECRET` naming the user and the full path, for a minute; only the four export routes take it, only for its path, and they check permissions as with a login. Another path, run out or forged: 401 "Download link invalid or expired: download again". A path that isn't an export: 400 "No download at this path". The dashboard downloads by link, so the browser writes to disk and the page holds nothing
+- Org admins CAN list and export the DBs of the org's primary team and sub-teams (`/organizations/:orgId/databases`, same files), the one access to an org-owned DB outside `_permissions`. Not its apps' teams' DBs (app DBs): 400 "This database isn't the organization's", as for any DB another owner holds. Not an org admin: 403 "Not an admin of this organization". The list adds `teamId` and `teamName` to what `GET /databases/` gives
 - User CANNOT see or terminate other users' sessions
 - `GET /sessions/` omits `accessTokenHash` and `refreshTokenHash`, marks the login that asked `current: true` (others `false`), and includes `appUrl` (the app's registered `url`) when the app still exists
 

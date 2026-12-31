@@ -10,8 +10,13 @@ vi.mock("@/extensions", () => ({
   },
 }));
 
+const post = vi.fn();
 vi.mock("@/http", () => ({
-  http: { defaults: { headers: { common: {} } } },
+  http: {
+    defaults: { headers: { common: {} } },
+    post: (...a: unknown[]) => post(...a),
+  },
+  apiUrl: () => "https://api.test",
   getHttpErrorMessage: (e: unknown) => String(e),
 }));
 
@@ -66,6 +71,7 @@ describe("userApps", () => {
         error: "",
         name: "db",
         bytes: 1,
+        fileBytes: 0,
       },
     ];
     expect(store.userApps.map((a) => a.name)).toEqual([
@@ -89,11 +95,51 @@ describe("userApps", () => {
         error: "",
         name: "db",
         bytes: 1,
+        fileBytes: 0,
       },
     ];
     expect(store.userApps.map((a) => [a.id, a.iconUrl])).toEqual([
       ["a", "https://icon.test/a"],
       ["b", "https://icon.test/b"],
     ]);
+  });
+});
+
+describe("download", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    post.mockReset();
+  });
+
+  it("has the browser fetch a link itself, nothing through the page", async () => {
+    post.mockResolvedValue({
+      data: { url: "/api/v1/databases/u_a/files?link=t" },
+    });
+    const clicked: HTMLAnchorElement[] = [];
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        clicked.push(this);
+      });
+    try {
+      expect(await useStateStore().download("/databases/u_a/files")).toBe(
+        undefined,
+      );
+    } finally {
+      click.mockRestore();
+    }
+    expect(post).toHaveBeenCalledWith("/download-links", {
+      path: "/databases/u_a/files",
+    });
+    expect(clicked.map((a) => a.href)).toEqual([
+      "https://api.test/api/v1/databases/u_a/files?link=t",
+    ]);
+  });
+
+  it("says why there's no link", async () => {
+    post.mockRejectedValue("No download at this path");
+    expect(await useStateStore().download("/x")).toBe(
+      "No download at this path",
+    );
   });
 });
