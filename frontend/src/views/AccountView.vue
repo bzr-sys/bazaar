@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BaseCard from "@/components/BaseCard.vue";
 import ConnectedTools from "@/components/ConnectedTools.vue";
+import ServerRegistry from "@/components/ServerRegistry.vue";
 import TrashIconSVG from "@/components/TrashIconSVG.vue";
 import AppNotifications from "@/components/AppNotifications.vue";
 import ProfileLink from "@/components/ProfileLink.vue";
@@ -154,6 +155,7 @@ async function logoutEverywhere() {
 
       <AppNotifications />
       <ConnectedTools />
+      <ServerRegistry />
 
       <BaseCard title="Logins" heading-level="h2">
         <ul v-if="logins.length > 0" class="rows mb-3">

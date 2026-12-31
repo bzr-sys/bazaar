@@ -14,8 +14,9 @@ import type { Request, Response, ServerConfig } from "../types/index.ts";
 import { serverId, jwksPath } from "../oauth2/signed.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { pkcePattern } from "../tools/index.ts";
-import { isRegistered } from "./peer.ts";
+import { isPeer } from "./peer.ts";
 import { vouched } from "./home.ts";
+import { federates } from "./registry.ts";
 
 export const peerLoginPath = "/peer-login";
 const CODE_TTL_S = 60;
@@ -41,9 +42,9 @@ export function redirectAllowed(clientId: string, redirectUri: string) {
 
 /** `/.well-known/openid-configuration`, when this server has peers */
 export function providerMetadata(config: ServerConfig) {
-  return (_req: Request, res: Response) => {
+  return async (_req: Request, res: Response) => {
     const self = config.publicUrl?.();
-    if (self == null || config.acceptsPeer == null) {
+    if (self == null || !(await federates(config))) {
       res.status(404).json({ error: "No OpenID provider here" });
       return;
     }
@@ -104,7 +105,7 @@ export function peerLoginRouter(config: ServerConfig): express.Router {
         self == null ||
         clientId == null ||
         redirectUri == null ||
-        !(await isRegistered(config, clientId)) ||
+        !(await isPeer(config, clientId)) ||
         !redirectAllowed(clientId, redirectUri)
       ) {
         res.status(400).json({ message: "No such server asks here" });
@@ -191,14 +192,14 @@ export function peerLoginRouter(config: ServerConfig): express.Router {
             "authorization_code only",
           );
         }
-        // The client: a registered peer, proven by its key
+        // The client: a peer, proven by its key
         const clientId = str(body.client_id);
         const assertion = str(body.client_assertion);
         if (
           clientId == null ||
           assertion == null ||
           body.client_assertion_type !== jwtBearer ||
-          !(await isRegistered(config, clientId))
+          !(await isPeer(config, clientId))
         ) {
           return oauthError(
             res,

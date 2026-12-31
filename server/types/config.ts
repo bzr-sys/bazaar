@@ -118,10 +118,14 @@ export interface ServerConfig {
   version: string;
   workos?: WorkOSConfig;
   /**
-   * The other servers this one federates with (peer/peer.ts, env `PEERS`):
-   * their users log in here, and its own log in there. None: no federation
+   * The other servers this one federates with (peer/peer.ts): their users
+   * log in here, and its own log in there. Set by `server()` when absent:
+   * the active backends of the registry this server joined
+   * (peer/registry.ts). None on a data node
    */
   acceptsPeer?: (url: string) => boolean | Promise<boolean>;
+  /** This server's admins' emails, lowercase (`SERVER_ADMINS`): they join it to a registry (peer/registry.ts) */
+  serverAdmins?: string[];
   /** Dashboard login through an OpenID Connect provider (not with `workos`) */
   oidc?: OidcConfig;
   /** Enables /auth/dev-login in prod, gated by the X-Dev-Login-Secret header. */

@@ -4,7 +4,6 @@ import "dotenv/config";
 import parseArgs from "minimist";
 
 import { server } from "./server.ts";
-import { peersFromEnv } from "./peer/peer.ts";
 import { metricsApp } from "./metrics.ts";
 import { getSqliteDbFactory } from "./db/factory/sqlite.ts";
 import { getPostgresDbFactory } from "./db/factory/postgres.ts";
@@ -362,7 +361,10 @@ void (async () => {
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
     oidc: oidcConfig,
-    acceptsPeer: peersFromEnv(process.env.PEERS),
+    serverAdmins: (process.env.SERVER_ADMINS ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter((email) => email !== ""),
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,

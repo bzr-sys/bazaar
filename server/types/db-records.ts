@@ -74,11 +74,11 @@ export interface DomainRecord {
   createdAt: string;
 }
 
-/** peers: a server registered with this one (peer/peer.ts) */
-export interface PeerRecord {
+/** registry: the registry this server joined (peer/registry.ts) */
+export interface RegistryRecord {
   /** Its URL (`serverId`) */
   id: string;
-  registeredAt: string | Date;
+  joinedAt: string | Date;
 }
 
 /**

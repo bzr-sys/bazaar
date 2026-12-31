@@ -24,7 +24,7 @@ import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { claimHandle, releaseHandle } from "../utils/handles.ts";
 import { createRemoteUser } from "../utils/users.ts";
-import { isPeer, notAPeerMessage, peerName, registerAt } from "./peer.ts";
+import { isPeer, notAPeerMessage, peerName } from "./peer.ts";
 
 const FETCH_TIMEOUT_MS = 5_000;
 const ASSERTION_TTL_S = 60;
@@ -88,11 +88,6 @@ export const initiatePeerLogin = function (config: ServerConfig) {
       return;
     }
     const peer = serverId(server);
-    const registered = await registerAt(config, peer);
-    if (!registered.success) {
-      res.status(502).json({ message: `${peer}: ${registered.error.message}` });
-      return;
-    }
     const [failed, provider] = await safeTry(providerOf(peer));
     if (failed != null) {
       res.status(502).json({ message: `${peer} isn't reachable` });
