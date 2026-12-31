@@ -231,15 +231,24 @@ describe("LoginFlow WorkOS login", () => {
 
   it("leaves for the home of an account named on the form", async () => {
     await mount("/login", "oidc", true);
+    httpPost.mockResolvedValue({
+      data: {
+        url: "https://peer.example/peer-login?state=p",
+        nonce: "pn",
+        server: "https://peer.example",
+      },
+    });
     const input = host.querySelector<HTMLInputElement>("#peer-server")!;
     input.value = " ada@example.com ";
     input.dispatchEvent(new Event("input"));
     input.form!.dispatchEvent(new Event("submit"));
     await flush();
 
-    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
-      params: { account: "ada@example.com" },
+    // In the body: no log has it
+    expect(httpPost).toHaveBeenCalledWith("/auth/peer", {
+      account: "ada@example.com",
     });
+    expect(httpGet).not.toHaveBeenCalledWith("/auth/peer", expect.anything());
     // The home the server found
     expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBe(
       "https://peer.example",

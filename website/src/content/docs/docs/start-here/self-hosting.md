@@ -82,13 +82,13 @@ Make the signing key with OpenSSL. Keep it: peers trust this server by it.
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 ```
 
-Servers find each other through a registry. Get a one-time code from the registry, then, with the server's env (`PUBLIC_URL`, `TOKEN_SIGNING_KEY` and the database settings), run:
+Servers find each other through a registry. Set `PUBLIC_URL` and `TOKEN_SIGNING_KEY`, get a one-time code from the registry, then run in the server's container (it reads the same `.env` and database):
 
 ```bash
-node server/register.ts https://registry.example <code>
+docker exec bazaar node server/register.ts https://registry.example <code>
 ```
 
-This joins the registry and lists your users there: their handle as `name@your-server` and a hash of their email, never the email. Users who sign up later are listed as they do. From then on, users of the registry's other servers log in here with "Account on another server?" on the sign-in page, by their email, `name@their-server` or their server, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Servers talk to each other directly; the registry only says which servers are in it. Without a registry, a server federates with no one.
+This joins the registry and lists your users there: their handle as `name@your-server` and a hash of their email, never the email. Users who sign up later are listed as they do. From then on, users of the registry's other servers log in here with "Account on another server?" on the sign-in page, by their email, `name@their-server` or their server, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Servers talk to each other directly; the registry only says which servers are in it, and on which one each account is. Without a registry, a server federates with no one.
 
 The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example secrets and passwords published in the repo.
 

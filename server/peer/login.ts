@@ -75,19 +75,24 @@ async function providerOf(peer: string): Promise<Provider> {
 const callbackUri = (config: ServerConfig, self: string) =>
   `${(config.dashboardUrl ?? self).replace(/\/+$/, "")}/auth/callback`;
 
+export const notListedMessage =
+  "The registry doesn't list this account at your server";
+
 export const noSuchAccountMessage =
   "No server in the registry has this account";
 
 /**
- * GET /auth/peer?server=<URL> or ?account=<name@host or email> — the
- * authorization URL of the peer (the account's home), the nonce to keep,
- * and the peer
+ * GET /auth/peer?server=<URL>, or POST /auth/peer `{ account }` (email or
+ * `name@server`: in the body, so no log has it) — the authorization URL of
+ * the peer (the account's home), the nonce to keep, and the peer
  */
 export const initiatePeerLogin = function (config: ServerConfig) {
   return async (req: Request, res: Response) => {
     let server: unknown = req.query.server;
-    if (typeof req.query.account === "string") {
-      server = await homeOf(config, req.query.account);
+    const account = (req.body as { account?: unknown } | undefined)?.account;
+    if (req.method === "POST") {
+      server =
+        typeof account === "string" ? await homeOf(config, account) : null;
       if (server == null) {
         res.status(404).json({ message: noSuchAccountMessage });
         return;
@@ -126,18 +131,23 @@ export const initiatePeerLogin = function (config: ServerConfig) {
 };
 
 /**
- * The home of the user with this account, `name@host` or email, as the
- * registry lists them; null when it lists none
+ * The home of the user with this account: for `name@<a peer's host>`, that
+ * peer; for an email, the server the registry lists it at (by its hash: the
+ * email never leaves). Null when there's none
  */
 async function homeOf(
-  config: Pick<ServerConfig, "registry">,
+  config: ServerConfig,
   account: string,
 ): Promise<string | null> {
-  if (config.registry == null) return null;
-  const by = account.trim().toLowerCase();
-  const found =
-    (await config.registry.findUser({ handle: by })) ??
-    (await config.registry.findUser({ emailHash: emailKey(by) }));
+  // URLs and email keys ignore case and spaces
+  const host = account.slice(account.lastIndexOf("@") + 1).trim();
+  for (const scheme of ["https", "http"]) {
+    const url = `${scheme}://${host}`;
+    if (URL.canParse(url) && (await isPeer(config, url))) return url;
+  }
+  const found = await config.registry?.findUser({
+    emailHash: emailKey(account),
+  });
   return typeof found?.home === "string" ? found.home : null;
 }
 
@@ -272,6 +282,17 @@ export async function peerAccount(
     }
     if (team.value != null || org.value != null || app.value != null) {
       return err({ status: 409, message: takenAccountMessage });
+    }
+    // The registry knows whose user this is: a peer names only its own
+    if (config.registry != null) {
+      const listed = await config.registry.findUser({ handle: user.handle });
+      if (
+        listed?.id !== user.id ||
+        typeof listed.home !== "string" ||
+        serverId(listed.home) !== user.home
+      ) {
+        return err({ status: 403, message: notListedMessage });
+      }
     }
     const created = await createRemoteUser(config.stores, user);
     return created.success

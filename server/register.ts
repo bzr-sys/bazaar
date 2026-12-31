@@ -25,7 +25,7 @@ if (publicUrl == null || publicUrl === "") {
   console.error("Set PUBLIC_URL: the registry knows this server by it");
   process.exit(1);
 }
-if (!key.success || process.env.TOKEN_SIGNING_KEY == null) {
+if (!key.success || (process.env.TOKEN_SIGNING_KEY ?? "") === "") {
   console.error(
     "Set TOKEN_SIGNING_KEY: peers check this server's calls with it",
   );
