@@ -696,8 +696,8 @@ function acceptRequest(teamId: string, userId: string) {
     <section v-if="isOrgAdmin && !isModal">
       <h2 class="eyebrow">Data</h2>
       <p class="pt-1 text-sm opacity-60">
-        What apps store for this organization and its teams. Export downloads a
-        SQLite file.
+        What apps store for this organization and its teams. Download each
+        database as a SQLite file and its files as a zip.
       </p>
       <OrgDatabases :org-id="org.id" />
     </section>

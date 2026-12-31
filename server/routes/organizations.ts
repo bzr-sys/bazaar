@@ -15,6 +15,7 @@ import {
 import {
   listOrgDatabases,
   downloadOrgDatabase,
+  downloadOrgDatabaseFiles,
 } from "../controllers/databases.ts";
 import { domainRouter } from "./domains.ts";
 
@@ -25,6 +26,21 @@ export const organizationRouter = (config: ServerConfig): express.Router => {
     "/",
     authenticate(config, { tool: "apps:read" }),
     getMyOrgs(config),
+  );
+  // Downloads take a download link too (utils/download-link.ts)
+  const download = [
+    authenticate(config, { link: true }),
+    atOwner(config, (req) => req.params.orgId),
+  ];
+  router.get(
+    "/:orgId/databases/:databaseName",
+    ...download,
+    downloadOrgDatabase(config),
+  );
+  router.get(
+    "/:orgId/databases/:databaseName/files",
+    ...download,
+    downloadOrgDatabaseFiles(config),
   );
   router.use(authenticate(config));
   router.post("/", createOrg(config));
@@ -44,7 +60,6 @@ export const organizationRouter = (config: ServerConfig): express.Router => {
 
   router.use("/:orgId/domains", domainRouter(config));
   router.get("/:orgId/databases", listOrgDatabases(config));
-  router.get("/:orgId/databases/:databaseName", downloadOrgDatabase(config));
 
   return router;
 };

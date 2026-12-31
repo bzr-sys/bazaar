@@ -20,8 +20,7 @@ import {
 
 import { ref, computed } from "vue";
 import { defineStore } from "pinia";
-import axios from "axios";
-import { getHttpErrorMessage, http, setApiUrl } from "@/http";
+import { apiUrl, getHttpErrorMessage, http, setApiUrl } from "@/http";
 import { setLogoutUrl, setToken } from "@/utils/token";
 import { extensions } from "@/extensions";
 
@@ -420,27 +419,22 @@ export const useStateStore = defineStore("state", () => {
     }
   }
 
-  /** The DB and its files as a zip: your own, or with `orgId` one of that org's */
-  async function downloadDatabase(
-    name: string,
-    orgId?: string,
-  ): Promise<{ data?: Blob; error?: string }> {
-    const path =
-      orgId == null
-        ? `/databases/${name}`
-        : `/organizations/${orgId}/databases/${name}`;
+  /**
+   * Downloads an export (`/databases/{name}`, its `/files`, or the same under
+   * `/organizations/{orgId}`) to disk: the browser fetches a link itself, so
+   * nothing big passes through this page. An error if there's no link
+   */
+  async function download(path: string): Promise<void | string> {
     try {
-      const response = await http.get<Blob>(path, { responseType: "blob" });
-      return { data: response.data };
+      const response = await http.post<{ url: string }>("/download-links", {
+        path,
+      });
+      const a = document.createElement("a");
+      a.href = apiUrl() + response.data.url;
+      a.download = "";
+      a.click();
     } catch (e) {
-      // A refusal arrives as a Blob too
-      if (axios.isAxiosError(e) && e.response?.data instanceof Blob) {
-        e.response.data = await e.response.data
-          .text()
-          .then(JSON.parse)
-          .catch(() => null);
-      }
-      return { error: getHttpErrorMessage(e) };
+      return getHttpErrorMessage(e);
     }
   }
 
@@ -554,7 +548,7 @@ export const useStateStore = defineStore("state", () => {
     updateApp,
     deleteApp,
     transferApp,
-    downloadDatabase,
+    download,
     deleteDatabase,
     revokeAppAuthorization,
     revokeSession,

@@ -28,7 +28,7 @@ The image runs the server on port 3377 and serves the dashboard from the same ad
 The server reads `.env` from its working directory (`/app` in the image). Create one:
 
 ```bash
-# Signs file URLs: your own random secret, 32+ characters
+# Signs file URLs and download links: your own random secret, 32+ characters
 FILE_URL_SECRET=...
 
 # Login

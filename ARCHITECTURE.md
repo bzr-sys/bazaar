@@ -65,7 +65,7 @@ Each DB has one storage form: the bazaar and audit DBs are SQL tables (TableDB),
 
 On SQLite a collection DB and a table DB of the same name share one file handle; the factory closes it when the last of them closes.
 
-Only the SQLite factory has `backup` (the dashboard's database export): SQLite's online backup into a file, then drops the triggers there, since they call `_bzr_notify`, a function registered on Bazaar's connection, and any write to the copy would fail elsewhere. Collection triggers feed subscriptions.
+Only the SQLite factory has `backup` (the dashboard's database export): SQLite's online backup into a file, then drops the triggers there, since they call `_bzr_notify`, a function registered on Bazaar's connection, and any write to the copy would fail elsewhere. Collection triggers feed subscriptions. The files export (`/files`) is a zip streamed from the blob store, on every backend. The dashboard downloads both by link (`utils/download-link.ts`, `POST /download-links`): a minute-long JWT in `?link=` that `authenticate(config, { link: true })` takes on the export routes, so the browser writes to disk, not the page.
 
 The Postgres TableDB reads a table's columns from `information_schema` once and keeps them for the instance's life; its own schema changes refresh them. A schema change through another instance or process isn't seen until reopen, so each DB is changed through one instance: the bazaar DB's, opened at startup (migrations included), and `AppData`'s per app DB.
 

@@ -16,6 +16,8 @@ import { isAdmin } from "../utils/auth-checks.ts";
 import type { TeamRecord } from "../types/db-records.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { safeTry } from "../utils/safe-try.ts";
+import { DOWNLOADS, signDownloadLink } from "../utils/download-link.ts";
+import Joi from "joi";
 
 /** A DB as the dashboard lists it, null when it can't be opened */
 async function describe(
@@ -29,10 +31,14 @@ async function describe(
   const appDbResult = await appData.open(dbName);
   if (!appDbResult.success) return null;
   const appDb = appDbResult.value.db;
+  const files = await appDbResult.value.stores.files.getAll();
   const tmpDB = {
     appId: appId,
     name: dbName,
     bytes: storageBytes(await appDb.getStats?.()),
+    fileBytes: files.success
+      ? files.value.reduce((sum, f) => sum + (Number(f.size) || 0), 0)
+      : 0,
   };
 
   if (!app) {
@@ -52,7 +58,7 @@ async function describe(
 }
 
 /**
- * A file's name in the export: `files/{path}{filename}`, without `.` or `..`
+ * A file's name in the files export: `{path}{filename}`, without `.` or `..`
  * segments; a name taken (case aside) gets ` (2)`, ` (3)` before its extension
  */
 export function exportName(
@@ -68,7 +74,7 @@ export function exportName(
   if (filename === "" || filename === "." || filename === "..") {
     filename = String(file.id);
   }
-  const dir = ["files", ...dirs, ""].join("/");
+  const dir = dirs.map((d) => `${d}/`).join("");
   const dot = filename.lastIndexOf(".");
   const [base, ext] =
     dot > 0 ? [filename.slice(0, dot), filename.slice(dot)] : [filename, ""];
@@ -80,12 +86,9 @@ export function exportName(
   return name;
 }
 
-/**
- * Sends the DB as a zip, streamed: `{dbName}.db`, one SQLite file, and its
- * files under `files/`
- */
-async function sendExport(
-  { appData, blobStore }: Pick<RestContext<void>, "appData" | "blobStore">,
+/** Sends the DB as one SQLite file */
+async function sendDatabase(
+  { appData }: Pick<RestContext<void>, "appData">,
   res: RestContext<void>["res"],
   dbName: string,
 ): Promise<void> {
@@ -98,57 +101,98 @@ async function sendExport(
       res.status(missing ? 404 : 500).send({ message: backup.error.message });
       return;
     }
-    const opened = await appData.open(dbName);
-    const files = opened.success
-      ? await opened.value.stores.files.getAll()
-      : opened;
-    if (!files.success) {
-      res.status(500).send({ message: files.error.message });
-      return;
-    }
-    // A row whose blob is missing has nothing to send
-    const [listError, blobs] = await safeTry(blobStore.list(`${dbName}/`));
-    if (listError) {
-      res.status(500).send({ message: listError.message });
-      return;
-    }
-    const stored = new Set(blobs.map((b) => b.key));
-
-    const zip = new ZipFile();
-    zip.addFile(file, `${dbName}.db`);
-    const taken = new Set<string>();
-    for (const f of files.value) {
-      const key = `${dbName}/${String(f.id)}`;
-      if (!stored.has(key)) continue;
-      const createdAt = new Date(String(f.createdAt));
-      zip.addReadStreamLazy(
-        exportName(f, taken),
-        {
-          // Mostly media, compressed already
-          compress: false,
-          ...(Number.isNaN(createdAt.getTime()) ? {} : { mtime: createdAt }),
-        },
-        (cb) => {
-          blobStore.getStream(key).then(
-            (blob) =>
-              // Deleted since the listing: empty
-              cb(null, blob?.body ?? Readable.from([])),
-            (e: unknown) => cb(e as Error, null as unknown as Readable),
-          );
-        },
-      );
-    }
-    zip.end();
-
-    res.setHeader("Content-Type", "application/zip");
-    res.attachment(`${dbName}.zip`);
-    const [e] = await safeTry(pipeline(zip.outputStream, res));
+    res.setHeader("Content-Type", "application/vnd.sqlite3");
+    const [e] = await safeTry(
+      new Promise<void>((resolve, reject) =>
+        res.download(file, `${dbName}.db`, (e) => (e ? reject(e) : resolve())),
+      ),
+    );
     // Once sending started (a client that went away) there's nothing to answer
     if (e && !res.headersSent) res.status(500).send({ message: e.message });
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 }
+
+/** Sends the DB's files as a zip, streamed, by path and name */
+async function sendFiles(
+  { appData, blobStore }: Pick<RestContext<void>, "appData" | "blobStore">,
+  res: RestContext<void>["res"],
+  dbName: string,
+): Promise<void> {
+  const opened = await appData.open(dbName);
+  const files = opened.success
+    ? await opened.value.stores.files.getAll()
+    : opened;
+  if (!files.success) {
+    const missing = files.error.type === ErrorTypes.DatabaseDoesNotExist;
+    res.status(missing ? 404 : 500).send({ message: files.error.message });
+    return;
+  }
+  // A row whose blob is missing has nothing to send
+  const [listError, blobs] = await safeTry(blobStore.list(`${dbName}/`));
+  if (listError) {
+    res.status(500).send({ message: listError.message });
+    return;
+  }
+  const stored = new Set(blobs.map((b) => b.key));
+
+  const zip = new ZipFile();
+  const taken = new Set<string>();
+  for (const f of files.value) {
+    const key = `${dbName}/${String(f.id)}`;
+    if (!stored.has(key)) continue;
+    const createdAt = new Date(String(f.createdAt));
+    zip.addReadStreamLazy(
+      exportName(f, taken),
+      {
+        // Mostly media, compressed already
+        compress: false,
+        ...(Number.isNaN(createdAt.getTime()) ? {} : { mtime: createdAt }),
+      },
+      (cb) => {
+        blobStore.getStream(key).then(
+          (blob) =>
+            // Deleted since the listing: empty
+            cb(null, blob?.body ?? Readable.from([])),
+          (e: unknown) => cb(e as Error, null as unknown as Readable),
+        );
+      },
+    );
+  }
+  zip.end();
+
+  res.setHeader("Content-Type", "application/zip");
+  res.attachment(`${dbName}-files.zip`);
+  const [e] = await safeTry(pipeline(zip.outputStream, res));
+  if (e && !res.headersSent) res.status(500).send({ message: e.message });
+}
+
+type Send = typeof sendFiles;
+
+/**
+ * A link the browser downloads itself, to disk, without the login header:
+ * `{ url }`, the API path with `?link=`, good for a minute
+ */
+export const createDownloadLink = createRestHandler<{ path: string }>(
+  { schema: Joi.object({ path: Joi.string().required() }) },
+  async ({ value, userId, config, appData, req, res }) => {
+    if (!DOWNLOADS.some((d) => d.test(value.path))) {
+      res.status(400).send({ message: "No download at this path" });
+      return;
+    }
+    // A DB export this server can't make: said here, not on an error page
+    if (!value.path.endsWith("/files") && !appData.canBackup) {
+      res.status(500).send({ message: "This server can't export databases" });
+      return;
+    }
+    // This route's mount, less its own name: the API's
+    const api = req.baseUrl.slice(0, -"/download-links".length);
+    const full = api + value.path;
+    const link = signDownloadLink(userId, full, config.fileUrlSecret);
+    res.send({ url: `${full}?link=${link}` });
+  },
+);
 
 export const listDatabases = createRestHandler(
   {},
@@ -181,19 +225,21 @@ export const deleteDatabase = createRestHandler(
   },
 );
 
-export const downloadDatabase = createRestHandler(
-  {},
-  async ({ userId, appData, blobStore, req, res }) => {
-    const databaseName = req.params.databaseName!;
-
-    if (!isDbOwner(databaseName, userId)) {
-      res.status(400).send({ message: "You do not own this database" });
+/** Your DB, sent by `send` */
+const downloadOwn = (send: Send) =>
+  createRestHandler({}, async (ctx) => {
+    const databaseName = ctx.req.params.databaseName!;
+    if (!isDbOwner(databaseName, ctx.userId)) {
+      ctx.res.status(400).send({ message: "You do not own this database" });
       return;
     }
+    await send(ctx, ctx.res, databaseName);
+  });
 
-    await sendExport({ appData, blobStore }, res, databaseName);
-  },
-);
+/** Your DB as a SQLite file */
+export const downloadDatabase = downloadOwn(sendDatabase);
+/** Your DB's files as a zip */
+export const downloadDatabaseFiles = downloadOwn(sendFiles);
 
 /**
  * The org's teams whose DBs its admins may export: its primary team and
@@ -241,16 +287,22 @@ export const listOrgDatabases = createRestHandler({}, async (ctx) => {
   ctx.res.send(orgDatabases.filter(Boolean));
 });
 
+/** One of the org's DBs, sent by `send`, for its admins */
+const downloadOrg = (send: Send) =>
+  createRestHandler({}, async (ctx) => {
+    const teams = await exportableTeams(ctx);
+    if (teams === null) return;
+    const databaseName = ctx.req.params.databaseName!;
+    if (!teams.has(getOwnerIdFromDb(databaseName))) {
+      ctx.res
+        .status(400)
+        .send({ message: "This database isn't the organization's" });
+      return;
+    }
+    await send(ctx, ctx.res, databaseName);
+  });
+
 /** One of the org's DBs as a SQLite file, for its admins */
-export const downloadOrgDatabase = createRestHandler({}, async (ctx) => {
-  const teams = await exportableTeams(ctx);
-  if (teams === null) return;
-  const databaseName = ctx.req.params.databaseName!;
-  if (!teams.has(getOwnerIdFromDb(databaseName))) {
-    ctx.res
-      .status(400)
-      .send({ message: "This database isn't the organization's" });
-    return;
-  }
-  await sendExport(ctx, ctx.res, databaseName);
-});
+export const downloadOrgDatabase = downloadOrg(sendDatabase);
+/** One of the org's DBs' files as a zip, for its admins */
+export const downloadOrgDatabaseFiles = downloadOrg(sendFiles);

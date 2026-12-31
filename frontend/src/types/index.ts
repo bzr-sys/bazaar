@@ -104,6 +104,8 @@ export type Database = {
   error: string;
   name: string;
   bytes: number;
+  /** Its files' (`_files` sizes) */
+  fileBytes: number;
 };
 
 /** An app's login, or a dashboard login (`appId` "") */

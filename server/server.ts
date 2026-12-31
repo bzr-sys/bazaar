@@ -14,7 +14,7 @@ import { userRouter } from "./routes/users.ts";
 import { contactRouter } from "./routes/contacts.ts";
 import { connectionRequestRouter } from "./routes/connection_requests.ts";
 import { appRouter } from "./routes/apps.ts";
-import { databaseRouter } from "./routes/databases.ts";
+import { databaseRouter, downloadLinkRouter } from "./routes/databases.ts";
 import { sessionRouter } from "./routes/sessions.ts";
 import { toolRouter } from "./routes/tools.ts";
 import {
@@ -232,6 +232,7 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/notifications", notificationRouter(config));
   api.use("/apps", appRouter(config));
   api.use("/databases", databaseRouter(config));
+  api.use("/download-links", downloadLinkRouter(config));
   api.use("/sessions", sessionRouter(config));
   api.use("/tools", toolRouter(config));
   api.use("/app_authorizations", appAuthorizationRouter(config));
