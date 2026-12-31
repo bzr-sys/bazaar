@@ -10,6 +10,7 @@ import { hashSecret } from "../utils/secret-hash.ts";
 
 import { server } from "../server.ts";
 import type { ServerConfig } from "../types/config.ts";
+import type { Organization } from "../types/db-records.ts";
 import { AppData } from "../appdata/index.ts";
 import { createBazaarStores, type BazaarStores } from "../bazaar/stores.ts";
 import { createLocalStores } from "../bazaar/local.ts";
@@ -25,7 +26,6 @@ import {
 import { notAPeerMessage, peerApi, peersFromEnv } from "../peer/peer.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";
 import {
-  peerUserId,
   peerAccount,
   peerLoginFailedMessage,
   takenAccountMessage,
@@ -294,7 +294,8 @@ for (const { factory, name } of getDbCases()) {
         .get("/api/v1/users")
         .set("Authorization", `Bearer ${token}`);
       // Their ID here is of the home's and theirs there
-      expect(me.body.id).toBe(peerUserId(urls.home, atHome.body.id));
+      // The same ID as at home
+      expect(me.body.id).toBe(atHome.body.id);
 
       // A new name at home comes along at the next login
       unwrap(
@@ -500,6 +501,7 @@ for (const { factory, name } of getDbCases()) {
     });
 
     it("takes only an ID token its peer signed, for it, for this login", async () => {
+      const ivy = randomUUID();
       const nonce = "fake-nonce";
       const state = loginState(`${urls.fake}\n${nonce}`);
       const idToken = (
@@ -513,7 +515,7 @@ for (const { factory, name } of getDbCases()) {
             nonce: state,
             iss: urls.fake,
             aud: urls.peer,
-            sub: "fake-ivy",
+            sub: ivy,
             ...claims,
           },
           key.privateKey,
@@ -546,11 +548,7 @@ for (const { factory, name } of getDbCases()) {
       expect(ok.status).toBe(200);
       const host = new URL(urls.fake).host;
       expect(
-        unwrap(
-          await localStores(stores.peer).users.getById(
-            peerUserId(urls.fake, "fake-ivy"),
-          ),
-        ),
+        unwrap(await localStores(stores.peer).users.getById(ivy)),
       ).toMatchObject({ handle: `ivana@${host}`, home: urls.fake });
       // No handle but a handle of the peer's rules
       expect(
@@ -570,12 +568,7 @@ for (const { factory, name } of getDbCases()) {
       const victim = judy.body.id as string;
       const nonce = "taker-nonce";
       const state = loginState(`${urls.fake}\n${nonce}`);
-      // The peer names them, as itself, and as a path to their files
-      for (const [i, sub] of [
-        victim,
-        `./${victim}`,
-        `../${victim}`,
-      ].entries()) {
+      const login = async (sub: string, i: number) => {
         fakeIdToken = jwt.sign(
           {
             iss: urls.fake,
@@ -592,18 +585,35 @@ for (const { factory, name } of getDbCases()) {
             header: { alg: "ES256", kid: keys.fake.kid, typ: "JWT" },
           },
         );
-        const res = await request(urls.peer)
+        return request(urls.peer)
           .post("/api/v1/auth/callback")
           .send({ code: "c", state, nonce, peer: urls.fake });
-        const me = await request(urls.peer)
-          .get("/api/v1/users")
-          .set("Authorization", `Bearer ${res.body.token}`);
-        expect(me.body.id).toBe(peerUserId(urls.fake, sub));
-        expect(me.body.id).toMatch(
-          /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
-        );
-        expect(me.body.id).not.toBe(victim);
+      };
+      // As a user here
+      expect(await login(victim, 0)).toMatchObject({
+        status: 409,
+        body: { message: takenAccountMessage },
+      });
+      // As a path to their files, or no user ID at all
+      for (const [i, sub] of [
+        `./${victim}`,
+        `../${victim}`,
+        victim.toUpperCase(),
+        "fake-ivy",
+      ].entries()) {
+        expect(await login(sub, i + 1)).toMatchObject({
+          status: 401,
+          body: { message: peerLoginFailedMessage },
+        });
       }
+      // Its own user: their ID there
+      const own = randomUUID();
+      const res = await login(own, 9);
+      expect(res.status).toBe(200);
+      const me = await request(urls.peer)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${res.body.token}`);
+      expect(me.body.id).toBe(own);
       // Judy is still Judy
       expect(
         unwrap(await localStores(stores.peer).users.getById(victim)),
@@ -726,6 +736,43 @@ for (const { factory, name } of getDbCases()) {
         success: false,
         error: { status: 409, message: takenAccountMessage },
       });
+      // Nor a team's (an app's) or org's: they name DBs too
+      const teamId = randomUUID();
+      unwrap(
+        await localStores(stores.peer).teams.insert({
+          id: teamId,
+          name: "T",
+          ownerType: "user",
+          ownerId: me.body.id as string,
+          primary: false,
+          admins: [me.body.id as string],
+          members: [],
+          requests: [],
+          invites: [],
+          createdAt: new Date(),
+        }),
+      );
+      const orgId = randomUUID();
+      unwrap(
+        await localStores(stores.peer).orgs.insert({
+          id: orgId,
+          name: "O",
+          handle: "oorg",
+          admins: [me.body.id as string],
+          createdAt: new Date(),
+        } as Organization),
+      );
+      for (const id of [teamId, orgId]) {
+        expect(
+          await peerAccount(
+            { ...ctx().serverConfig, stores: stores.peer } as ServerConfig,
+            { id, handle: "x@home", name: "X", home: urls.home },
+          ),
+        ).toMatchObject({
+          success: false,
+          error: { status: 409, message: takenAccountMessage },
+        });
+      }
     });
   });
 }

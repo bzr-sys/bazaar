@@ -121,10 +121,16 @@ export const mutants: Mutant[] = [
     "      if (false)",
   ],
   [
-    "a peer's user here has the ID the peer chose",
+    "a peer's user's ID may be any string",
     "peer/login.ts",
-    "    id: peerUserId(peer, sub),",
-    "    id: sub,",
+    "    !userIdPattern.test(sub) ||",
+    "    false ||",
+  ],
+  [
+    "a peer's user may have a team's or org's ID",
+    "peer/login.ts",
+    "    if (team.value != null || org.value != null) {",
+    "    if (false) {",
   ],
   [
     "a handle against the rules comes in",

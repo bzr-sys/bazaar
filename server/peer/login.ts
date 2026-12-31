@@ -9,7 +9,7 @@
  * callback can't be for another peer than the one this browser chose.
  */
 import jwt from "jsonwebtoken";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { Request, Response, ServerConfig } from "../types/index.ts";
 import type { UserRecord } from "../types/db-records.ts";
 import { err, ok, type Result } from "../types/result.ts";
@@ -38,31 +38,15 @@ export const takenAccountMessage =
 const peerState = (peer: string, nonce: string) =>
   loginState(`${serverId(peer)}\n${nonce}`);
 
-/** OpenID Connect's limit of `sub` */
-const MAX_SUB_LENGTH = 255;
 /** Of a peer's user's name; the rest is cut */
 const MAX_NAME_LENGTH = 100;
 
 /**
- * The ID here of a peer's user: a UUID (v8) of the peer and their ID there.
- * So a peer names only its own users, and no ID of its choosing reaches a
- * DB or file name here.
+ * A peer's user has their ID there here too: a lowercase UUID, as every
+ * user ID, so it reaches no DB or file name but its own
  */
-export function peerUserId(peer: string, sub: string): string {
-  const hash = createHash("sha256")
-    .update(`${serverId(peer)}\n${sub}`)
-    .digest();
-  hash[6] = (hash[6]! & 0x0f) | 0x80;
-  hash[8] = (hash[8]! & 0x3f) | 0x80;
-  const hex = hash.subarray(0, 16).toString("hex");
-  return [
-    hex.slice(0, 8),
-    hex.slice(8, 12),
-    hex.slice(12, 16),
-    hex.slice(16, 20),
-    hex.slice(20),
-  ].join("-");
-}
+const userIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** A peer's `name@host`: its user's handle there, and its host */
 export const peerHandle = (handle: string, peer: string) =>
@@ -216,8 +200,7 @@ export async function peerUser(
   const handle = handleValidation.required().validate(preferred_username);
   if (
     typeof sub !== "string" ||
-    sub === "" ||
-    sub.length > MAX_SUB_LENGTH ||
+    !userIdPattern.test(sub) ||
     handle.error != null ||
     typeof name !== "string" ||
     name === ""
@@ -225,7 +208,7 @@ export async function peerUser(
     return err({ status: 401, message: peerLoginFailedMessage });
   }
   return ok({
-    id: peerUserId(peer, sub),
+    id: sub,
     handle: peerHandle(handle.value as string, peer),
     name: name.slice(0, MAX_NAME_LENGTH),
     home: peer,
@@ -241,6 +224,17 @@ export async function peerAccount(
   const found = await local.users.getById(user.id);
   if (!found.success) return err({ status: 500, message: found.error.message });
   if (found.value == null) {
+    // Nor a team's, org's or app's ID: they name DBs too
+    const [team, org] = await Promise.all([
+      local.teams.getById(user.id),
+      local.orgs.getById(user.id),
+    ]);
+    if (!team.success || !org.success) {
+      return err({ status: 500, message: "Account not checked" });
+    }
+    if (team.value != null || org.value != null) {
+      return err({ status: 409, message: takenAccountMessage });
+    }
     const created = await createRemoteUser(config.stores, user);
     return created.success
       ? created
