@@ -1,8 +1,10 @@
+import { peerApiPath, peerCallsRouter } from "./peer/peer.ts";
 import {
+  CACHE_MS,
   endFormerPeersLogins,
-  peerApiPath,
-  peerCallsRouter,
-} from "./peer/peer.ts";
+  registryPeers,
+  registryRouter,
+} from "./peer/registry.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -140,6 +142,8 @@ export const server = function (config: ServerConfig): http.Server {
   if (node != null) {
     config.trustsIssuer ??= (iss) => iss === serverId(node.main);
   }
+  // Peers: by default, the registry's active backends (peer/registry.ts)
+  if (node == null) config.acceptsPeer ??= registryPeers(config);
   config.issuerKeys ??= issuerKeys(() => ({
     iss: config.publicUrl?.(),
     key: ownKey,
@@ -236,7 +240,9 @@ export const server = function (config: ServerConfig): http.Server {
   );
   // Peers' calls, and this server as their OpenID provider (peer/)
   if (node == null) {
+    // A former peer's users' logins end (its removal missed, or at start)
     void endFormerPeersLogins(config);
+    setInterval(() => void endFormerPeersLogins(config), CACHE_MS).unref();
     app.use(peerApiPath, peerCallsRouter(config));
     app.get("/.well-known/openid-configuration", providerMetadata(config));
   }
@@ -295,6 +301,7 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
   api.use("/peer-login", peerLoginRouter(config));
+  if (node == null) api.use("/registry", registryRouter(config));
   api.use("/auth", workosAuthRouter(config));
   api.use("/audit-logs", auditLogRouter(config));
 

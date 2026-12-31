@@ -5,28 +5,86 @@
 import type { Mutant, Run } from "../spec/mutants.ts";
 
 export const runs: Run[] = [
-  ["npx", ["vitest", "run", "tests/peer-login.test.ts"], "."],
+  [
+    "npx",
+    ["vitest", "run", "tests/peer-login.test.ts", "tests/registry.test.ts"],
+    ".",
+  ],
 ];
 
 export const mutants: Mutant[] = [
-  // Who's a peer
+  // Who's a peer: the registry says (peer/registry.ts)
   [
-    "a server no one listed is a peer",
-    "peer/peer.ts",
-    "  return (url) => peers.has(serverId(url));",
-    "  return () => true;",
+    "a server the registry suspended is a peer",
+    "peer/registry.ts",
+    "      asked.value.active === true &&\n",
+    "",
   ],
   [
-    "any server registers",
+    "a data node is a peer",
+    "peer/registry.ts",
+    '      asked.value.tier === "backend";',
+    "      true;",
+  ],
+  [
+    "the registry is asked each time",
+    "peer/registry.ts",
+    "    if (known != null && Date.now() - known.at < CACHE_MS) {",
+    "    if (false) {",
+  ],
+  [
+    "an unreachable registry ends all peers",
+    "peer/registry.ts",
+    "      return known?.accepted ?? false;",
+    "      return false;",
+  ],
+  [
+    "a code the registry refused links it",
+    "peer/registry.ts",
+    "  if (!joined.success) {\n    return err({",
+    "  if (false) {\n    return err({",
+  ],
+  [
+    "a registry at a plain http URL is joined",
+    "peer/registry.ts",
+    '  if (protocol !== "https:" && !(protocol === "http:" && local)) {',
+    "  if (false) {",
+  ],
+  [
+    "a second registry is added to the first",
+    "peer/registry.ts",
+    "    if (link.id !== url) await config.stores.registry.delete(link.id);\n",
+    "",
+  ],
+  [
+    "any user joins the server to a registry",
+    "peer/registry.ts",
+    "    if (!(await isServerAdmin(config, req.user!))) {",
+    "    if (false) {",
+  ],
+  [
+    "any server tells of a removal",
     "peer/peer.ts",
-    "    (peer) => isPeer(config, peer),",
-    "    () => true,",
+    "      return link.success && link.value === caller;",
+    "      return true;",
+  ],
+  [
+    "a removed server's calls are taken until the registry is asked again",
+    "peer/registry.ts",
+    "    answers.set(cacheKey(self, url), { accepted: false, at: Date.now() });\n",
+    "",
+  ],
+  [
+    "a removed server's users stay logged in",
+    "peer/registry.ts",
+    "  await endLoginsOf(config, serverId(url));",
+    "",
   ],
   // This server as its users' OpenID provider
   [
-    "a code goes to a server that isn't a registered peer",
+    "a code goes to a server that isn't a peer",
     "peer/provider.ts",
-    "        !(await isRegistered(config, clientId)) ||\n",
+    "        !(await isPeer(config, clientId)) ||\n",
     "",
   ],
   [
@@ -42,9 +100,9 @@ export const mutants: Mutant[] = [
     "      if (false) {",
   ],
   [
-    "a server that isn't a registered peer swaps codes",
+    "a server that isn't a peer swaps codes",
     "peer/provider.ts",
-    "          !(await isRegistered(config, clientId))\n",
+    "          !(await isPeer(config, clientId))\n",
     "          false\n",
   ],
   [

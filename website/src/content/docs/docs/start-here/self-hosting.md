@@ -51,7 +51,7 @@ USER_EMAIL_FROM=users@example.com
 # Optional: let users of other Bazaar servers log in here, and yours there
 PUBLIC_URL=https://bazaar.example.com
 TOKEN_SIGNING_KEY=...                      # PKCS#8 PEM of an EC P-256 key; peers trust it
-PEERS=https://other.example.org            # comma-separated
+SERVER_ADMINS=you@example.com              # comma-separated; they join a registry
 
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails
@@ -83,7 +83,7 @@ Make the signing key with OpenSSL. Keep it: peers trust this server by it.
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 ```
 
-With `PEERS` set, users of those servers log in here as `name@their-server`, with "Account on another server?" on the sign-in page, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Both servers list each other.
+Servers find each other through a registry. Get a one-time code from the registry, then as one of `SERVER_ADMINS` enter its address and the code under Account → Registry. From then on, users of the registry's other servers log in here as `name@their-server`, with "Account on another server?" on the sign-in page, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Servers talk to each other directly; the registry only says which servers are in it. Without a registry, a server federates with no one.
 
 The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example secrets and passwords published in the repo.
 
