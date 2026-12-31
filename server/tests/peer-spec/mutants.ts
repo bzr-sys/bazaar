@@ -172,13 +172,13 @@ export const mutants: Mutant[] = [
   [
     "logging out everywhere leaves the logins at peers",
     "controllers/users.ts",
-    '    await tellPeers(config, userId, "sessions.close", { userId });\n',
+    '    void tellPeers(config, userId, "sessions.close", { userId });\n',
     "",
   ],
   [
     "a new name stays at home",
     "controllers/users.ts",
-    'await tellPeers(config, userId, "users.update", {',
+    'void tellPeers(config, userId, "users.update", {',
     'void ("users.update", {',
   ],
   [
@@ -192,5 +192,17 @@ export const mutants: Mutant[] = [
     "node/calls.ts",
     "        if (refusal != null) {",
     "        if (false) {",
+  ],
+  [
+    "a peer that didn't take a user's logins ending isn't asked again",
+    "peer/home.ts",
+    "          closeWanted: wanted,",
+    "          closeWanted: false,",
+  ],
+  [
+    "a peer that took it is asked again and again",
+    "peer/home.ts",
+    "      await config.stores.vouches.update({ id: vouch.id, closeWanted: false });\n",
+    "",
   ],
 ];

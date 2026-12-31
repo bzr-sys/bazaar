@@ -91,8 +91,8 @@ export interface VouchRecord {
   id: string;
   userId: string;
   peer: string;
-  /** The last time */
-  vouchedAt: string | Date;
+  /** The peer hasn't taken the user's logins ending yet */
+  closeWanted?: boolean;
 }
 
 /** handles: one row per user or org handle, so a handle can't be taken twice */

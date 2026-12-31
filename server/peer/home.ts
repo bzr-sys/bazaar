@@ -1,16 +1,25 @@
 /**
  * This server as its users' home, to the peers it logged them in at
  * (peer/provider.ts): it keeps which (`vouches`), and tells those peers
- * when a user's logins end or their name changes. Best effort: a peer
- * that doesn't answer still has its logins end with their tokens.
+ * when a user's logins end or their name changes. Not in the request: a
+ * slow peer holds up no one. Ending logins is asked again until the peer
+ * takes it (`closeWanted`, every 5 minutes).
  */
 import type { ServerConfig } from "../types/config.ts";
+import type { VouchRecord } from "../types/db-records.ts";
 import type { CallArgs } from "../node/calls.ts";
 import { sendCall } from "../node/calls.ts";
 import { peerApi } from "./peer.ts";
 import { logger } from "../logger.ts";
+import { safeTry } from "../utils/safe-try.ts";
 
 const log = logger.child({ module: "peer" });
+export const RETRY_CLOSE_MS = 5 * 60 * 1000;
+
+type HomeConfig = Pick<
+  ServerConfig,
+  "stores" | "publicUrl" | "serverKey" | "acceptsPeer"
+>;
 
 /** This server just vouched for `userId` to `peer` */
 export async function vouched(
@@ -18,36 +27,94 @@ export async function vouched(
   userId: string,
   peer: string,
 ): Promise<void> {
-  const row = { id: `${userId} ${peer}`, userId, peer, vouchedAt: new Date() };
-  const inserted = await config.stores.vouches.insert(row);
-  const kept =
-    inserted.success ||
-    (inserted.error.type === "DUPLICATE_ID" &&
-      (await config.stores.vouches.update(row)).success);
-  if (!kept) log.warn({ userId, peer }, "Vouch not kept");
+  const inserted = await config.stores.vouches.insert({
+    id: `${userId} ${peer}`,
+    userId,
+    peer,
+  });
+  if (!inserted.success && inserted.error.type !== "DUPLICATE_ID") {
+    log.warn({ userId, peer }, "Vouch not kept");
+  }
 }
 
-/** Make `call` at each peer this server vouched for `userId` to */
-export async function tellPeers(
-  config: Pick<ServerConfig, "stores" | "publicUrl" | "serverKey">,
-  userId: string,
+/** Make `call` at a peer for its vouch; whether it took it */
+async function tell(
+  config: HomeConfig,
+  vouch: VouchRecord,
   call: string,
   args: CallArgs,
-): Promise<void> {
+): Promise<boolean> {
   const self = config.publicUrl?.();
-  if (self == null || config.serverKey == null) return;
-  const key = config.serverKey;
+  if (self == null || config.serverKey == null) return false;
+  const answer = await sendCall(
+    config.serverKey,
+    self,
+    vouch.peer,
+    call,
+    args,
+    peerApi,
+  );
+  if (!answer.success) {
+    log.warn({ userId: vouch.userId, peer: vouch.peer, call }, "Peer not told");
+  }
+  return answer.success;
+}
+
+/** Make `call` at each peer this server vouched for `userId` to; never throws */
+export async function tellPeers(
+  config: HomeConfig,
+  userId: string,
+  call: "sessions.close" | "users.update",
+  args: CallArgs,
+): Promise<void> {
+  const [failed] = await safeTry(tellEach(config, userId, call, args));
+  if (failed != null) log.warn({ userId, call, failed }, "Peers not told");
+}
+
+async function tellEach(
+  config: HomeConfig,
+  userId: string,
+  call: "sessions.close" | "users.update",
+  args: CallArgs,
+): Promise<void> {
+  if (config.acceptsPeer == null) return;
   const vouches = await config.stores.vouches.getAll({ filter: { userId } });
   if (!vouches.success) {
     log.warn({ userId, call }, "Peers not told: vouches unreadable");
     return;
   }
   await Promise.all(
-    vouches.value.map(async ({ peer }) => {
-      const answer = await sendCall(key, self, peer, call, args, peerApi);
-      if (!answer.success) {
-        log.warn({ userId, peer, call, error: answer.error }, "Peer not told");
+    vouches.value.map(async (vouch) => {
+      const told = await tell(config, vouch, call, args);
+      // Ending logins is asked again until the peer takes it
+      const wanted = !told;
+      if (
+        call === "sessions.close" &&
+        wanted !== (vouch.closeWanted === true)
+      ) {
+        await config.stores.vouches.update({
+          id: vouch.id,
+          closeWanted: wanted,
+        });
       }
     }),
   );
+}
+
+/** Ask again the peers that didn't take a user's logins ending; never throws */
+export async function retryCloses(config: HomeConfig): Promise<void> {
+  const [failed] = await safeTry(retryEach(config));
+  if (failed != null) log.warn({ failed }, "Peers not asked again");
+}
+
+async function retryEach(config: HomeConfig): Promise<void> {
+  const wanted = await config.stores.vouches.getAll({
+    filter: { closeWanted: true },
+  });
+  if (!wanted.success) return;
+  for (const vouch of wanted.value) {
+    if (await tell(config, vouch, "sessions.close", { userId: vouch.userId })) {
+      await config.stores.vouches.update({ id: vouch.id, closeWanted: false });
+    }
+  }
 }

@@ -109,7 +109,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   [n.vouches]: columns<VouchRecord>({
     userId: req("string"),
     peer: req("string"),
-    vouchedAt: req("datetime"),
+    closeWanted: opt("boolean"),
   }),
   [n.peers]: columns<PeerRecord>({
     registeredAt: req("datetime"),

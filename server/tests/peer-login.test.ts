@@ -38,6 +38,7 @@ import {
 import { loginState, staleLoginMessage } from "../controllers/workos-auth.ts";
 import { dashboardToken } from "../controllers/login.ts";
 import { nameAtHomeMessage } from "../controllers/users.ts";
+import { retryCloses } from "../peer/home.ts";
 import { rateLimitNames } from "../limits/constants.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { createRemoteUser } from "../utils/users.ts";
@@ -833,8 +834,62 @@ for (const { factory, name } of getDbCases()) {
         .set("Authorization", `Bearer ${kim.homeToken}`);
       expect(out.status).toBe(204);
 
-      expect(await statusAt(urls.peer, kim.peerToken)).toBe(401);
+      await vi.waitFor(async () =>
+        expect(await statusAt(urls.peer, kim.peerToken)).toBe(401),
+      );
       expect(await statusAt(urls.peer, lee.peerToken)).toBe(200);
+    });
+
+    it("asks again a peer that didn't take a user's logins ending", async () => {
+      const rex = await atPeer("rexie", "Rex");
+      // Logged in at a server that's down, too
+      unwrap(
+        await stores.home.vouches.insert({
+          id: `${rex.homeId} ${stranger}`,
+          userId: rex.homeId,
+          peer: stranger,
+        }),
+      );
+      const vouchOf = async (peer: string) =>
+        unwrap(
+          await stores.home.vouches.getAll({
+            filter: { userId: rex.homeId, peer },
+          }),
+        )[0];
+      const out = await request(urls.home)
+        .post("/api/v1/users/logout-everywhere")
+        .set("Authorization", `Bearer ${rex.homeToken}`);
+      expect(out.status).toBe(204);
+      await vi.waitFor(async () =>
+        expect((await vouchOf(stranger))?.closeWanted).toBe(true),
+      );
+      expect((await vouchOf(urls.peer))?.closeWanted).not.toBe(true);
+
+      // A peer that was down: asked again, and once it takes it, no more
+      const home = {
+        stores: stores.home,
+        publicUrl: () => urls.home,
+        serverKey: keys.home,
+        acceptsPeer: () => true,
+      };
+      const again = await atPeer("rexette", "Rexette");
+      unwrap(
+        await stores.home.vouches.update({
+          id: `${again.homeId} ${urls.peer}`,
+          closeWanted: true,
+        }),
+      );
+      expect(await statusAt(urls.peer, again.peerToken)).toBe(200);
+      await retryCloses(home);
+      expect(await statusAt(urls.peer, again.peerToken)).toBe(401);
+      expect(
+        unwrap(
+          await stores.home.vouches.getAll({
+            filter: { userId: again.homeId },
+          }),
+        )[0]?.closeWanted,
+      ).toBe(false);
+      expect((await vouchOf(stranger))?.closeWanted).toBe(true);
     });
 
     it("lets a peer end and rename only its own users", async () => {
@@ -879,9 +934,11 @@ for (const { factory, name } of getDbCases()) {
         .set("Authorization", `Bearer ${nia.homeToken}`)
         .send({ name: "Nia N." });
       expect(renamed.status).toBe(200);
-      expect(
-        unwrap(await localStores(stores.peer).users.getById(nia.peerId)),
-      ).toMatchObject({ name: "Nia N." });
+      await vi.waitFor(async () =>
+        expect(
+          unwrap(await localStores(stores.peer).users.getById(nia.peerId)),
+        ).toMatchObject({ name: "Nia N." }),
+      );
 
       const here = await request(urls.peer)
         .put("/api/v1/users")

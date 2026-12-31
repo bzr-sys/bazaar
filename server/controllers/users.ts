@@ -280,7 +280,7 @@ export const updateMyself = createRestHandler(
     )
       return;
     // The peers they're logged in at
-    await tellPeers(config, userId, "users.update", {
+    void tellPeers(config, userId, "users.update", {
       userId,
       name: value.name,
     });
@@ -308,7 +308,7 @@ export const logoutEverywhere = createRestHandler(
     // Every app's and tool's socket, here and on other servers
     await closeRevoked(config, { userId });
     // And the logins at peers this server logged them in at
-    await tellPeers(config, userId, "sessions.close", { userId });
+    void tellPeers(config, userId, "sessions.close", { userId });
     res.status(204).end();
   },
 );

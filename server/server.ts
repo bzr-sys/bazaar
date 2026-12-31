@@ -4,6 +4,7 @@ import {
   peerCallsRouter,
 } from "./peer/peer.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
+import { retryCloses, RETRY_CLOSE_MS } from "./peer/home.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
@@ -237,6 +238,10 @@ export const server = function (config: ServerConfig): http.Server {
   // Peers' calls, and this server as their OpenID provider (peer/)
   if (node == null) {
     void endFormerPeersLogins(config);
+    // Peers that didn't take a user's logins ending are asked again
+    if (config.acceptsPeer != null) {
+      setInterval(() => void retryCloses(config), RETRY_CLOSE_MS).unref();
+    }
     app.use(peerApiPath, peerCallsRouter(config));
     app.get("/.well-known/openid-configuration", providerMetadata(config));
   }
