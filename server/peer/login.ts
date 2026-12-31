@@ -8,6 +8,7 @@
  * the peer's URL and it is `state` (and the ID token's `nonce`), so a
  * callback can't be for another peer than the one this browser chose.
  */
+import { emailKey } from "../utils/email-key.ts";
 import jwt from "jsonwebtoken";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Request, Response, ServerConfig } from "../types/index.ts";
@@ -74,10 +75,24 @@ async function providerOf(peer: string): Promise<Provider> {
 const callbackUri = (config: ServerConfig, self: string) =>
   `${(config.dashboardUrl ?? self).replace(/\/+$/, "")}/auth/callback`;
 
-/** GET /auth/peer?server=<URL> — the peer's authorization URL, and the nonce to keep */
+export const noSuchAccountMessage =
+  "No server in the registry has this account";
+
+/**
+ * GET /auth/peer?server=<URL> or ?account=<name@host or email> — the
+ * authorization URL of the peer (the account's home), the nonce to keep,
+ * and the peer
+ */
 export const initiatePeerLogin = function (config: ServerConfig) {
   return async (req: Request, res: Response) => {
-    const server = req.query.server;
+    let server: unknown = req.query.server;
+    if (typeof req.query.account === "string") {
+      server = await homeOf(config, req.query.account);
+      if (server == null) {
+        res.status(404).json({ message: noSuchAccountMessage });
+        return;
+      }
+    }
     const self = config.publicUrl?.();
     if (
       self == null ||
@@ -106,9 +121,25 @@ export const initiatePeerLogin = function (config: ServerConfig) {
       code_challenge: loginState(nonce),
       code_challenge_method: "S256",
     }).toString();
-    res.json({ url: url.href, nonce });
+    res.json({ url: url.href, nonce, server: peer });
   };
 };
+
+/**
+ * The home of the user with this account, `name@host` or email, as the
+ * registry lists them; null when it lists none
+ */
+async function homeOf(
+  config: Pick<ServerConfig, "registry">,
+  account: string,
+): Promise<string | null> {
+  if (config.registry == null) return null;
+  const by = account.trim().toLowerCase();
+  const found =
+    (await config.registry.findUser({ handle: by })) ??
+    (await config.registry.findUser({ emailHash: emailKey(by) }));
+  return typeof found?.home === "string" ? found.home : null;
+}
 
 interface PeerUser {
   id: string;
