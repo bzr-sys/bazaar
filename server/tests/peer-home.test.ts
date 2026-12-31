@@ -498,6 +498,23 @@ for (const { factory, name } of getDbCases()) {
           granteeId?: string;
         }[]
       ).find((p) => p.granteeId === alice.id);
+      // Asked only by her home
+      const grant = {
+        granteeId: alice.id,
+        ownerId: bob.id,
+        appId,
+        permissionId: permission!.id,
+      };
+      const ask = (key: ServerKey, from: string) =>
+        sendCall(key, from, urls.peer, "grants.permission", { grant }, peerApi);
+      expect(await ask(keys.home, urls.home)).toMatchObject({
+        success: true,
+        value: { permission: { id: permission!.id } },
+      });
+      expect(await ask(keys.other, urls.other)).toEqual({
+        success: false,
+        error: { status: 404, message: noSuchPermissionMessage },
+      });
       expect(
         (
           await call(bobs, "v1:permissions:delete", {
