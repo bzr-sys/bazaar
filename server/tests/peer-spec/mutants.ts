@@ -513,4 +513,41 @@ export const mutants: Mutant[] = [
     "    if (user.home != null) {\n      res.status(400).send({ message: orgAdminsHereMessage });",
     "    if (false) {\n      res.status(400).send({ message: orgAdminsHereMessage });",
   ],
+  // Users of other servers, found through the registry (peer/users.ts)
+  [
+    "a user unknown here isn't asked of the registry in a search",
+    "controllers/users.ts",
+    "    if (found.length === 0) {",
+    "    if (false) {",
+  ],
+  [
+    "an app's handle lookup doesn't ask the registry",
+    "api/users.ts",
+    "      if (u == null) {\n        const peers",
+    "      if (false) {\n        const peers",
+  ],
+  [
+    "a team invite doesn't ask the registry",
+    "utils/team-membership.ts",
+    "  if (user == null) {\n    const peers",
+    "  if (false) {\n    const peers",
+  ],
+  [
+    "the registry's user of a server that isn't a peer is taken",
+    "peer/users.ts",
+    "    !(await isPeer(config, listed.home))\n",
+    "    false\n",
+  ],
+  [
+    "the registry's user at another host than its home's is taken",
+    "peer/users.ts",
+    "  if (user == null || user.handle !== handle) return ok(null);",
+    "  if (user == null) return ok(null);",
+  ],
+  [
+    "the registry names a user here by their ID",
+    "peer/users.ts",
+    "    return ok(known.value.home === home ? known.value : null);",
+    "    return ok(known.value);",
+  ],
 ];

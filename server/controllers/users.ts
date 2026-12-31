@@ -1,4 +1,5 @@
 import { tellPeers } from "../peer/home.ts";
+import { findPeerUser } from "../peer/users.ts";
 import type { OtherUser } from "../types/index.ts";
 import type {
   ApiUsageContext,
@@ -383,7 +384,7 @@ export const getUser = createRestHandler(
  */
 export const findUser = createRestHandler(
   { schema: findUserSchema },
-  async ({ value, stores, res }) => {
+  async ({ value, stores, config, res }) => {
     const q = value.query.trim();
     if (q == null || q === "") {
       // disregard empty queries
@@ -393,6 +394,15 @@ export const findUser = createRestHandler(
 
     const found = sendResult(res, await stores.users.find(q));
     if (found === null) return;
+    // A peer's user never seen here: the registry knows them
+    if (found.length === 0) {
+      const peers = await findPeerUser(config, q);
+      if (!peers.success) {
+        res.status(peers.error.status).json({ message: peers.error.message });
+        return;
+      }
+      if (peers.value != null) found.push(peers.value);
+    }
 
     // Users who have not finished onboarding have no handle or name to show.
     res.status(200).send(found.filter(isProfileComplete).map(publicUser));

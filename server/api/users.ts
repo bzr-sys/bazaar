@@ -5,6 +5,7 @@ import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import type { UsersGetPayload } from "../types/payloads.ts";
 import { createBazaarHandler } from "./handler-factory.ts";
 import { userFor } from "../utils/shown.ts";
+import { findPeerUser } from "../peer/users.ts";
 
 const usersGetSchema = Joi.object({
   userId: Joi.string(),
@@ -13,7 +14,7 @@ const usersGetSchema = Joi.object({
 
 export const usersGet = createBazaarHandler<UsersGetPayload>(
   { schema: usersGetSchema, event: "users:get" },
-  async ({ value, socket, stores, callback }) => {
+  async ({ value, socket, stores, config, callback }) => {
     // check if user is specified, else use socket.userId
     let { userId, handle } = value;
     if (
@@ -57,6 +58,11 @@ export const usersGet = createBazaarHandler<UsersGetPayload>(
         return;
       }
       u = getUserResult.value ?? undefined;
+      // A peer's user never seen here: the registry knows them
+      if (u == null) {
+        const peers = await findPeerUser(config, handle!);
+        u = peers.success ? (peers.value ?? undefined) : undefined;
+      }
       if (u == null) {
         callback({
           error: {

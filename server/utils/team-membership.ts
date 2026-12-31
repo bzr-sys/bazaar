@@ -6,6 +6,7 @@
  * notifications. Controllers become thin HTTP adapters.
  */
 import type { EmailHandler, ServerConfig } from "../types/config.ts";
+import { findPeerUser } from "../peer/users.ts";
 import type { Organization, TeamRecord } from "../types/db-records.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { Result } from "../types/result.ts";
@@ -315,7 +316,13 @@ export async function invite(
   const byEmail =
     byHandle.value == null ? await stores.users.byEmail(query) : byHandle;
   if (!byEmail.success) return mErr(500, byEmail.error.message);
-  const user = byEmail.value;
+  let user = byEmail.value;
+  // A peer's user never seen here: the registry knows them
+  if (user == null) {
+    const peers = await findPeerUser(config, query);
+    if (!peers.success) return mErr(500, peers.error.message);
+    user = peers.value;
+  }
   if (user == null) return mErr(404, "User not found");
 
   const teamResult = await fetchTeam(stores, teamId);

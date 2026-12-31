@@ -64,6 +64,7 @@ import { ErrorTypes } from "../errors/api.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
 import { challenge, codeVerifier } from "./helpers/pkce.ts";
+import { fakeRegistry, type FakeRegistry } from "./helpers/fake-registry.ts";
 
 const listen = (s: http.Server) =>
   new Promise<string>((resolve) =>
@@ -89,6 +90,7 @@ for (const { factory, name } of getDbCases()) {
     const appId = randomUUID();
     let bob: { id: string; token: string; handle: string };
     let sessions = 0;
+    let registry: FakeRegistry;
 
     async function start(which: keyof typeof urls, accepts: string[]) {
       let s: BazaarStores = ctx().stores;
@@ -121,6 +123,11 @@ for (const { factory, name } of getDbCases()) {
       const srv = server(config);
       servers.push(srv);
       urls[which] = await listen(srv);
+      // In the registry: for finding users only, `acceptsPeer` says who's a peer
+      unwrap(
+        await s.registry.insert({ id: registry.url, joinedAt: new Date() }),
+      );
+      registry.servers.set(urls[which], { active: true, tier: "backend" });
     }
 
     /** A dashboard login at `at`: its token and the user's ID */
@@ -182,6 +189,7 @@ for (const { factory, name } of getDbCases()) {
         .send(body);
 
     beforeAll(async () => {
+      registry = await fakeRegistry();
       await start("home", ["peer", "other", "gone"]);
       await start("peer", ["home", "other", "gone"]);
       await start("other", ["home", "peer"]);
@@ -200,6 +208,7 @@ for (const { factory, name } of getDbCases()) {
     afterAll(() => {
       for (const s of sockets) s.close();
       for (const s of servers) s.close();
+      registry.close();
     });
 
     /** Connects; the refusal's message, or the socket */
@@ -764,6 +773,114 @@ for (const { factory, name } of getDbCases()) {
       expect(
         unwrap(await stores.peer.contacts.between(bob.id, alice.id)),
       ).toMatchObject({ connected: false });
+    });
+
+    it("finds a peer's user never seen here through the registry", async () => {
+      const carla = await dashboard(urls.home, "carla");
+      const dave = await dashboard(urls.other, "davey");
+      const host = new URL(urls.home).host;
+      const find = async (query: string) =>
+        (await rest(urls.other, dave.token, "post", "/users/find", { query }))
+          .body;
+      // Listed by her home as she signed up
+      expect(registry.users.get(carla.id)).toMatchObject({
+        handle: `carla@${host}`,
+        home: urls.home,
+      });
+
+      // Found at another server, made there with her home
+      expect(await find(`Carla@${host}`)).toMatchObject([
+        { id: carla.id, handle: `carla@${host}` },
+      ]);
+      expect(
+        unwrap(await localStores(stores.other).users.getById(carla.id)),
+      ).toMatchObject({ home: urls.home, handle: `carla@${host}` });
+      // So she's asked to connect, at her home
+      const fromDave = await rest(
+        urls.other,
+        dave.token,
+        "post",
+        "/contacts/connect",
+        {
+          userId: carla.id,
+        },
+      );
+      expect(fromDave.status).toBe(200);
+      expect(
+        unwrap(
+          await stores.home.connectionRequests.of(carla.id, {
+            filter: { contactUserId: dave.id },
+          }),
+        ),
+      ).toHaveLength(1);
+    });
+
+    it("finds a listed peer's user by handle for apps and team invites", async () => {
+      const kai = await dashboard(urls.home, "kaikai");
+      const host = new URL(urls.home).host;
+
+      // An app at the other server asks for them by handle
+      const lou = await dashboard(urls.other, "loulou");
+      const socket = await connected(
+        urls.other,
+        await appToken("other", lou.id),
+      );
+      const got = await call(socket, "v1:users:get", {
+        handle: `kaikai@${host}`,
+      });
+      expect(got).toMatchObject({ data: { id: kai.id } });
+
+      // And a team there invites them
+      const made = await rest(urls.other, lou.token, "post", "/teams", {
+        name: "Choir",
+        ownerId: lou.id,
+      });
+      expect(made.status).toBe(200);
+      const mia = await dashboard(urls.home, "miamia");
+      // Never seen there
+      expect(
+        unwrap(await localStores(stores.other).users.getById(mia.id)),
+      ).toBeNull();
+      const invited = await rest(
+        urls.other,
+        lou.token,
+        "put",
+        `/teams/${made.body.id as string}/inviteMember`,
+        { query: `miamia@${host}` },
+      );
+      expect(invited.status).toBe(200);
+      expect(
+        unwrap(await stores.other.teams.getById(made.body.id as string)),
+      ).toMatchObject({ invites: [mia.id] });
+    });
+
+    it("takes from the registry only a peer's user, by the handle asked", async () => {
+      const dave = await dashboard(urls.other, "devon");
+      const find = async (query: string) =>
+        (await rest(urls.other, dave.token, "post", "/users/find", { query }))
+          .body;
+      const id = randomUUID();
+      const list = (handle: string, home: string, as = id) =>
+        registry.users.set(as, { id: as, handle, home });
+      // At a server that isn't the other's peer
+      const gone = new URL(urls.gone).host;
+      list(`erin@${gone}`, urls.gone);
+      expect(await find(`erin@${gone}`)).toEqual([]);
+      // Listed at another host than its home's
+      const host = new URL(urls.home).host;
+      const peer = new URL(urls.peer).host;
+      list(`fern@${peer}`, urls.home);
+      expect(await find(`fern@${peer}`)).toEqual([]);
+      // With an ID against the rules
+      list(`hana@${host}`, urls.home, "../x");
+      expect(await find(`hana@${host}`)).toEqual([]);
+      // With the ID of another user here
+      const ivy = await dashboard(urls.other, "ivyy");
+      list(`ivana@${host}`, urls.home, ivy.id);
+      expect(await find(`ivana@${host}`)).toEqual([]);
+      expect(
+        unwrap(await localStores(stores.other).users.getById(id)),
+      ).toBeNull();
     });
 
     it("drops a declined request at its sender's home", async () => {

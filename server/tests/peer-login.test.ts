@@ -23,11 +23,7 @@ import {
   invalidCallMessage,
   sendCall,
 } from "../node/calls.ts";
-import {
-  notAPeerMessage,
-  notYourUserMessage,
-  peerApi,
-} from "../peer/peer.ts";
+import { notAPeerMessage, notYourUserMessage, peerApi } from "../peer/peer.ts";
 import { CACHE_MS } from "../peer/registry.ts";
 import { fakeRegistry, type FakeRegistry } from "./helpers/fake-registry.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";

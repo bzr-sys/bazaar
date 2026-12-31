@@ -6,8 +6,10 @@
 import Joi from "joi";
 import type { ServerConfig } from "../types/config.ts";
 import type { UserRecord } from "../types/db-records.ts";
-import { err, type Result } from "../types/result.ts";
+import { err, ok, type Result } from "../types/result.ts";
 import type { Answer } from "../node/calls.ts";
+import { serverId } from "../oauth2/signed.ts";
+import { localStores } from "../bazaar/stores.ts";
 import { isPeer, type TakeCall } from "./peer.ts";
 import { peerAccount, peerUserOf } from "./login.ts";
 
@@ -37,6 +39,48 @@ export async function theirAccount(
         status: account.error.status,
         body: { error: account.error.message },
       });
+}
+
+/**
+ * A peer's user by `name@host`, never seen here: the registry says who they
+ * are and where; their account here is made, named by their handle until
+ * their home names them. Null when the registry lists none (or a home that
+ * isn't a peer)
+ */
+export async function findPeerUser(
+  config: ServerConfig,
+  query: string,
+): Promise<Result<UserRecord | null, { status: number; message: string }>> {
+  const handle = query.trim().toLowerCase();
+  if (!handle.includes("@")) return ok(null);
+  const listed = await config.registry?.findUser({ handle });
+  if (
+    listed == null ||
+    typeof listed.home !== "string" ||
+    typeof listed.id !== "string" ||
+    typeof listed.handle !== "string" ||
+    !(await isPeer(config, listed.home))
+  ) {
+    return ok(null);
+  }
+  const home = serverId(listed.home);
+  // Listed as `name@<home's host>`
+  const name = listed.handle.slice(0, listed.handle.lastIndexOf("@"));
+  const user = peerUserOf(home, {
+    sub: listed.id,
+    preferred_username: name,
+    name,
+  });
+  // Who was asked for, by this server's rules
+  if (user == null || user.handle !== handle) return ok(null);
+  const known = await localStores(config.stores).users.getById(user.id);
+  if (!known.success) return err({ status: 500, message: known.error.message });
+  if (known.value != null) {
+    return ok(known.value.home === home ? known.value : null);
+  }
+  const made = await peerAccount(config, user);
+  if (!made.success) return made.error.status === 409 ? ok(null) : made;
+  return made;
 }
 
 /** `users.upsert`: a peer's user, before their server tokens come */
