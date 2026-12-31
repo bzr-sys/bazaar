@@ -6,6 +6,7 @@ import type { Mutant, Run } from "../spec/mutants.ts";
 
 export const runs: Run[] = [
   ["npx", ["vitest", "run", "tests/peer-login.test.ts"], "."],
+  ["npx", ["vitest", "run", "tests/peer-home.test.ts"], "."],
 ];
 
 export const mutants: Mutant[] = [
@@ -129,7 +130,7 @@ export const mutants: Mutant[] = [
   [
     "a peer's user may have a team's or org's ID",
     "peer/login.ts",
-    "    if (team.value != null || org.value != null) {",
+    "    if (team.value != null || org.value != null || app.value != null) {",
     "    if (false) {",
   ],
   [
@@ -204,5 +205,115 @@ export const mutants: Mutant[] = [
     "peer/home.ts",
     "      await config.stores.vouches.update({ id: vouch.id, closeWanted: false });\n",
     "",
+  ],
+  // Data and app logins at the user's home
+  [
+    "a peer's server token is taken for anyone",
+    "oauth2/signed.ts",
+    "    if (user.value?.home !== claims.iss) {",
+    "    if (false) {",
+  ],
+  [
+    "a peer's user logs in to apps here",
+    "controllers/oauth2.ts",
+    "    if (me.value?.home != null) {",
+    "    if (false) {",
+  ],
+  [
+    "a peer's app's code doesn't name the home",
+    "controllers/oauth2.ts",
+    '      back.searchParams.set("iss", serverId(self));',
+    "      void self;",
+  ],
+  [
+    "a server token for a peer without telling it of the user",
+    "controllers/oauth2.ts",
+    "    const told = await vouchAt(config, login.userId, serverId(audience!));\n    if (!told.success) return refuse(told.error.message, 502);",
+    "",
+  ],
+  [
+    "any server is asked for its apps",
+    "peer/apps.ts",
+    "  if (!(await isPeer(config, server))) {",
+    "  if (false) {",
+  ],
+  [
+    "a peer's app may have another owner's ID",
+    "peer/apps.ts",
+    '    !(holder.value.kind === "peerApp" && holder.value.home === peer)',
+    "    false",
+  ],
+  [
+    "data a peer keeps is served here",
+    "node/node.ts",
+    "    return elsewhere(config, there)",
+    "    return false",
+  ],
+  // Social calls
+  [
+    "a peer writes contacts of another server's user",
+    "peer/contacts.ts",
+    "    if (mine.value == null || mine.value.home != null) {",
+    "    if (mine.value == null) {",
+  ],
+  [
+    "a peer accepts a request no one sent",
+    "peer/contacts.ts",
+    "        if (copies.value.length === 0) {",
+    "        if (false) {",
+  ],
+  [
+    "a peer's user's contacts are served here",
+    "middleware/auth.ts",
+    "  if (options.atHome === true && userResult.value.home != null) {",
+    "  if (false) {",
+  ],
+  [
+    "a notification reaches a peer's user unasked",
+    "peer/notifications.ts",
+    "        if (!(await reachedBy(config.stores, to, appId, them.value.id))) {",
+    "        if (false) {",
+  ],
+  [
+    "a peer indexes grants of an owner it doesn't keep",
+    "peer/grants.ts",
+    "        if (owner.value != null && owner.value.home !== peer) {",
+    "        if (false) {",
+  ],
+  [
+    "a peer indexes grants for another server's user",
+    "peer/grants.ts",
+    "      holder.value.home == null &&",
+    "",
+  ],
+  [
+    "a peer reads a permission granted to another server's user",
+    "peer/grants.ts",
+    "        if (grantee.value?.home !== peer) {",
+    "        if (false) {",
+  ],
+  [
+    "a peer copies its team over an owner here",
+    "peer/teams.ts",
+    '      (holder.value.kind !== "team" || holder.value.home !== peer)',
+    "      false",
+  ],
+  [
+    "a peer copies a team none of this server's users are in",
+    "peer/teams.ts",
+    "        if (!(await holdsOwnUser(config, involved(team)))) {",
+    "        if (false) {",
+  ],
+  [
+    "a copy of a peer's team is managed here",
+    "utils/team-membership.ts",
+    "  if (result.value.home != null) return mErr(400, teamElsewhereMessage);",
+    "",
+  ],
+  [
+    "a peer's user is made an org admin",
+    "controllers/organizations.ts",
+    "    if (user.home != null) {\n      res.status(400).send({ message: orgAdminsHereMessage });",
+    "    if (false) {\n      res.status(400).send({ message: orgAdminsHereMessage });",
   ],
 ];

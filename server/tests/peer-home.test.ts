@@ -467,6 +467,9 @@ for (const { factory, name } of getDbCases()) {
           ownerId: bob.id,
         }),
       ).toMatchObject({ data: [{ id: "n1", text: "for Aliyah" }] });
+      // The app's market is at its server
+      expect(await call(hers, "v1:products:list", {})).toEqual({ data: [] });
+      expect(await call(hers, "v1:purchases:list", {})).toEqual({ data: [] });
 
       // Her list of what she was granted is at her home, which asks Bob's
       // server for the permission

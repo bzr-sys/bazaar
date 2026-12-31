@@ -158,7 +158,7 @@ All tables below live in the **bazaar system database**, not in per-app database
 | Table | Purpose |
 |---|---|
 | `users` | User profiles (id, handle, name, email, storage used, feature flags) |
-| `teams` | Teams — personal primary teams, org primary teams, and org sub-teams |
+| `teams` | Teams — personal primary teams, org primary teams, and org sub-teams; with `home`, a copy of a peer's team one of this server's users is in (`peer/teams.ts`) |
 | `organizations` | Organizations (contain teams) |
 | `handles` | One row per user or org handle (id = the handle), so a handle can't be taken twice |
 | `emails` | One row per user email (id = `emailKey`), so an email is one user only |
@@ -169,10 +169,11 @@ All tables below live in the **bazaar system database**, not in per-app database
 |---|---|
 | `contacts` | User contacts and connection status |
 | `connection_requests` | Pending mutual connection requests |
-| `granted_permissions` | Index of permissions granted to a user/team across all apps (indexed by `granteeId` + `appId`). The actual access control record lives in the app DB's `_permissions` collection; this is a lookup index. |
+| `granted_permissions` | Index of permissions granted to a user/team across all apps (indexed by `granteeId` + `appId`). The actual access control record lives in the app DB's `_permissions` collection; this is a lookup index. With `server`, a grant a peer indexed: the permission is there (`peer/grants.ts`). |
 | `links` | Sharing links across all apps (indexed by `ownerId` + `appId`). Per-app storage would require iterating every app DB to list a user's links. |
 | `notifications` | User notifications (in-app), stored with the recipient; pushed to their devices unless sent with `push: false` (`push/deliver.ts`) |
 | `peers` | Servers registered as peers (`peer/peer.ts`): their URL, when |
+| `peer_apps` | Apps of peers that this server's users logged in to (`peer/apps.ts`): ID, the app's server, name, URL, redirect URIs, when asked |
 | `vouches` | Which peer this server logged which of its users in at (`peer/home.ts`) |
 | `notification_settings` | Which pushes a recipient takes, per app or for all apps (`appId` `*`): `push`, and from whom (`fromContacts`, `fromTeams`, `fromOthers`); no row: all (`utils/notification-settings.ts`) |
 | `blocked_users` | Users a recipient blocked: their notifications are dropped (`utils/blocked.ts`) |
@@ -253,6 +254,7 @@ Each seam has a spec in `server/tests/<seam>-spec/`. `rules.ts` is what a human 
 - Tools (the CLI, MCP clients) get their own grant, not an app login: OAuth 2.1 with the dashboard's `/connect` page as consent, separate endpoints (`/api/v1/tools/*`), a login in `sessions` (`clientId` set, `appId` ""). RFC 8414 metadata, RFC 9728 metadata for `/mcp`, RFC 9207 `iss` in the consent answer, `resource` stored per grant, deny-by-default routes (`authenticate(config, { tool })`). Clients are built in (`bzr-cli`) or describe themselves with a metadata document (CIMD, `server/tools/cimd.ts`), fetched with SSRF guards and cached, never stored. No DCR: the MCP spec keeps it only for older clients, and a name anyone registers proves nothing. A tool's socket takes its token with the app it's for (`auth.appId`); there is no app token for tools. `/mcp` calls this server's API at the address the request came in on, never a URL from the request (`Host`).
 - One `app_authorizations` row per user and app is reused for every login: `saveAuthorizationCode` must overwrite every field of the new code (a stale `redirectUri` once skipped the `redirect_uri` check).
 - Peers (`peer/`): servers that federate, each home to its own users. A peer's user logs in here through their own server, which is an OpenID provider for its users to its peers (`peer/provider.ts`): this server is the client, its URL the client ID, authenticating with its server key (`private_key_jwt`). The user record here has their ID at home (a UUID, refused if any owner here has it), `home` (the peer), handle `name@host`, and no email; `users.email` became optional, made so in tables from before by `migrateBazaar`. Peers call each other as nodes do (`takeCalls`/`sendCall` in `node/calls.ts`, with `peerApi`, rate-limited per peer and call). A home keeps which peers it vouched for each user to (`vouches`) and tells them when the user logs out everywhere or is renamed (`peer/home.ts`).
+- A user's home keeps what is theirs: their data, contacts and requests, notifications, and the index of what they were granted. Apps log them in there, also a peer's (`peer/apps.ts` asks the app's server what it is; the login answer's `app_uri` names it, and the SDK sends the app's market calls there). A peer's server tokens are taken for its own users only (`serverTokenLogin`); `getDataLocation` sends contexts of owners a peer keeps to that peer (`peerDataAt`). Social calls carry the caller's user (`from`), made or updated as at a login: contacts (`peer/contacts.ts`), notifications (`peer/notifications.ts`, the home checks they reach the user), grants (`peer/grants.ts`, indexed at the grantee's home, the permission asked of the owner's server), teams (`peer/teams.ts`, kept at their server, copied to members' homes). Org admins are local users.
 
 ## Sockets
 

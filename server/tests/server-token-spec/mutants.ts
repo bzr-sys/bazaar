@@ -66,8 +66,8 @@ export const mutants: Mutant[] = [
     `  if (status === "incomplete") {
     return res.status(403).send({ error: profileIncompleteBody });
   }
-  const issued`,
-    "  const issued",
+  // A peer takes it`,
+    "  // A peer takes it",
   ],
   [
     "a server token's socket is kept open past its expiry",
