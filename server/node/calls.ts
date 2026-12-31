@@ -119,10 +119,9 @@ export async function sendCall<T>(
   to: string,
   name: string,
   args: CallArgs,
-  fetchFn: typeof fetch = fetch,
 ): Promise<Result<T, CallRefusal>> {
   const [e, res] = await safeTry(
-    fetchFn(`${serverId(to)}${nodeApiPath}/${name}`, {
+    fetch(`${serverId(to)}${nodeApiPath}/${name}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ call: signCall(key, from, to, name, args) }),

@@ -30,6 +30,7 @@ import { hashSecret } from "../utils/secret-hash.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import {
   dataElsewhereMessage,
+  linksElsewhereMessage,
   nodeEventMessage,
   nodeLink,
   notPlacedMessage,
@@ -320,6 +321,17 @@ for (const { factory, name } of getDbCases()) {
           message: dataElsewhereMessage,
         });
       }
+      // Nor a link to it: activated, it would grant on main's copy
+      expect(
+        errorOf(
+          await call(socket, "v1:links:create", {
+            permission: { collectionName: "notes", types: ["read"] },
+          }),
+        ),
+      ).toEqual({
+        type: ErrorTypes.NoPermission,
+        message: linksElsewhereMessage,
+      });
       expect(await ctx().appData.exists(getDbName(owner, appId))).toBe(false);
       // The rest stays on main
       expect(
@@ -375,6 +387,14 @@ for (const { factory, name } of getDbCases()) {
           type: ErrorTypes.BadRequest,
           message: nodeEventMessage(event),
         });
+      }
+      // Nor the REST API of accounts
+      const token = await nodeToken(await appToken(owner));
+      for (const path of ["/api/v1/users", "/api/v1/oauth2/app/x"]) {
+        const res = await request(urls.node)
+          .get(path)
+          .set("Authorization", `Bearer ${token}`);
+        expect(res.status).toBe(404);
       }
     });
 
@@ -572,8 +592,46 @@ for (const { factory, name } of getDbCases()) {
         });
       const forOther = await sendCall(nodeKey, urls.node, urls.main, "access", {
         token: forMain.body.access_token,
+        ownerId: owner,
       });
       expect(forOther).toMatchObject({
+        success: false,
+        error: { status: 403, message: callNotAllowedMessage },
+      });
+      // Any app user can have a token for a server of their choosing: that
+      // server holds no owner, so main asks for none of its keys
+      const forAny = await request(urls.main)
+        .post("/api/v1/oauth2/token")
+        .send({
+          grant_type: tokenExchangeGrant,
+          subject_token_type: accessTokenType,
+          subject_token: await appToken(friend),
+          audience: "http://localhost:1",
+        });
+      expect(forAny.status).toBe(200);
+      const anyServer = await sendCall(
+        imposter,
+        "http://localhost:1",
+        urls.main,
+        "access",
+        { token: forAny.body.access_token, ownerId: owner },
+      );
+      expect(anyServer).toMatchObject({
+        success: false,
+        error: { status: 403, message: callNotAllowedMessage },
+      });
+      // Nor does the node learn a user's teams for an owner it doesn't hold
+      const notPlaced = await sendCall(
+        nodeKey,
+        urls.node,
+        urls.main,
+        "access",
+        {
+          token: await nodeToken(await appToken(friend)),
+          ownerId: stranger,
+        },
+      );
+      expect(notPlaced).toMatchObject({
         success: false,
         error: { status: 403, message: callNotAllowedMessage },
       });

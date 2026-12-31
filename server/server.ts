@@ -241,7 +241,8 @@ export const server = function (config: ServerConfig): http.Server {
       mcpResourceMetadata(config),
     );
   }
-  app.use(mcpPath, mcpRouter(config));
+  // A data node serves only the context API: socket and files REST
+  if (node == null) app.use(mcpPath, mcpRouter(config));
 
   app.use(
     history({
@@ -285,21 +286,23 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/audit-logs", auditLogRouter(config));
 
   app.use(cspReportPath, cspReportRouter());
-  app.use("/api/v1", api);
+  if (node == null) app.use("/api/v1", api);
   app.use("/sdk-api/v1", sdkRouter(config));
   // After the API: static would stat the frontend dir for every API request
   const csp = dashboardCsp(config.extensions?.csp);
-  app.use(
-    express.static(config.frontendDir, {
-      setHeaders: (res, path) => {
-        if (!path.endsWith(".html")) return;
-        res.setHeader(cspHeader, csp);
-        // No other site may frame a page and trick the user into clicking Allow
-        // or Buy. Not frame-ancestors: browsers ignore it in a report-only CSP
-        res.setHeader("X-Frame-Options", "DENY");
-      },
-    }),
-  );
+  if (node == null) {
+    app.use(
+      express.static(config.frontendDir, {
+        setHeaders: (res, path) => {
+          if (!path.endsWith(".html")) return;
+          res.setHeader(cspHeader, csp);
+          // No other site may frame a page and trick the user into clicking Allow
+          // or Buy. Not frame-ancestors: browsers ignore it in a report-only CSP
+          res.setHeader("X-Frame-Options", "DENY");
+        },
+      }),
+    );
+  }
   app.use(errorHandler());
 
   /*

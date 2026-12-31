@@ -8,8 +8,9 @@
  * answer kept 30 s:
  *
  * - `owner`: the team record of an owner placed here; none for others
- * - `access`: a user's teams and their purchases in the app, given that
- *   user's server token for this node as proof
+ * - `access`: a user's teams and their purchases in the app, for an owner
+ *   placed here whose DB they open, given that user's server token for this
+ *   node as proof
  * - `grant`/`ungrant`: a permission given or taken here goes into the
  *   grantee's index on main, which notifies
  * - `sizes`: what each owner's DBs and files take here, every hour
@@ -26,6 +27,7 @@ import type { ServerConfig } from "../types/config.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import type { ApiError } from "../types/api.ts";
 import { measureDb } from "../utils/space.ts";
+import { askingFor } from "./asking-for.ts";
 import express from "express";
 import Joi from "joi";
 import {
@@ -45,6 +47,7 @@ export const notOnNodeMessage = (what: string) =>
   `A data node doesn't keep ${what}: ask the main server`;
 export const noTokenMessage =
   "No server token of this user here: connect again";
+const noOwnerMessage = "A user's teams are asked for only for an owner's DB";
 
 /** The part of a team record a node gets for access checks */
 export type MemberTeam = Pick<TeamRecord, "id" | "primary" | "ownerType">;
@@ -106,7 +109,6 @@ export function nodeLink(opts: {
   /** This node's public URL */
   self: () => string | undefined;
   key: ServerKey;
-  fetchFn?: typeof fetch;
 }): NodeLink {
   const { main, key } = opts;
   const call = <T>(name: string, args: CallArgs) => {
@@ -116,7 +118,7 @@ export function nodeLink(opts: {
         err({ status: 0, message: "This node has no public URL" }),
       ) as Promise<Result<T, CallRefusal>>;
     }
-    return sendCall<T>(key, self, main, name, args, opts.fetchFn);
+    return sendCall<T>(key, self, main, name, args);
   };
 
   /** Per user, per app: their newest token */
@@ -157,13 +159,15 @@ export function nodeLink(opts: {
   ): Promise<Result<Access, DbError>> => {
     const held = tokenOf(userId, appId);
     if (held == null) return err(external(noTokenMessage));
+    const ownerId = askingFor.getStore();
+    if (ownerId == null) return err(external(noOwnerMessage));
     const [app, { token }] = held;
-    const cacheKey = `${userId}\n${app}`;
+    const cacheKey = `${userId}\n${app}\n${ownerId}`;
     const kept = accesses.get(cacheKey);
     if (kept != null && Date.now() - kept.at < NODE_CACHE_MS) {
       return ok(kept.access);
     }
-    const answer = await call<Access>("access", { token });
+    const answer = await call<Access>("access", { token, ownerId });
     if (!answer.success) return err(external(answer.error.message));
     accesses.set(cacheKey, { at: Date.now(), access: answer.value });
     return ok(answer.value);
@@ -280,6 +284,13 @@ export const isContextEvent = (event: string): boolean =>
   /^v1:(createContext|releaseContext|refreshToken|collection|collections|table|tables|permissions|groups|files)(:|$)/.test(
     event,
   );
+
+export const linksElsewhereMessage =
+  "Links to data on another server aren't supported yet";
+
+/** A link's creation: it opens the owner's DB on this server */
+export const isLinkCreate = (event: string): boolean =>
+  /^(v1:)?links:create$/.test(event);
 
 /** Calls on an owner's DB (`collection:getAll`, `v1:files:list`, ...) */
 export const isDataEvent = (event: string): boolean =>

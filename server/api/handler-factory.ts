@@ -16,7 +16,12 @@ import type { CollectionDB } from "../db/collection/types.ts";
 import type { TableDB } from "../db/table/types.ts";
 import type { AppDbStores } from "../appdb/types.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
-import { dataRefusal, isDataEvent } from "../node/node.ts";
+import {
+  dataRefusal,
+  isDataEvent,
+  isLinkCreate,
+  linksElsewhereMessage,
+} from "../node/node.ts";
 import type { Result } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import { reservedCollectionName } from "../db/names.ts";
@@ -144,8 +149,9 @@ async function checkAndOpenAppDb<
       : options.permissionTarget;
 
   // Not this server's data: a data node's owners, or the user's own elsewhere
+  const link = config.node == null && isLinkCreate(options.event);
   const refusal =
-    config.node != null || isDataEvent(options.event)
+    config.node != null || isDataEvent(options.event) || link
       ? await dataRefusal(
           config,
           socket.userId,
@@ -154,7 +160,9 @@ async function checkAndOpenAppDb<
         )
       : null;
   if (refusal != null) {
-    callback({ error: refusal });
+    callback({
+      error: link ? { ...refusal, message: linksElsewhereMessage } : refusal,
+    });
     return null;
   }
 

@@ -21,10 +21,24 @@ export const mutants: Mutant[] = [
     "    jwt.decode(token, {",
   ],
   [
+    "main tells any server a user's teams",
+    "node/main.ts",
+    `    accessArgs,
+    async (node, { token, ownerId }) =>
+      (await placedOn(config, ownerId, node)) &&
+      (await userAt(config, token, node)) != null,`,
+    `    accessArgs,
+    async (node, { token }) => (await userAt(config, token, node)) != null,`,
+  ],
+  [
     "main tells a node a user's teams without their token for it",
     "node/main.ts",
-    "async (node, { token }) => (await userAt(config, token, node)) != null,",
-    "async () => true,",
+    `    accessArgs,
+    async (node, { token, ownerId }) =>
+      (await placedOn(config, ownerId, node)) &&
+      (await userAt(config, token, node)) != null,`,
+    `    accessArgs,
+    async (node, { ownerId }) => await placedOn(config, ownerId, node),`,
   ],
   [
     "main takes sizes of owners placed elsewhere",
@@ -43,6 +57,12 @@ export const mutants: Mutant[] = [
     "routes/api.ts",
     "if (isContextEvent(event)) return next();",
     "return next();",
+  ],
+  [
+    "a node serves the accounts REST API",
+    "server.ts",
+    'if (node == null) app.use("/api/v1", api);',
+    'app.use("/api/v1", api);',
   ],
   [
     "a node checks its owners' storage with main's limits",
@@ -67,6 +87,12 @@ export const mutants: Mutant[] = [
     "node/node.ts",
     "allowed: async (iss) => iss === serverId(node.main),",
     "allowed: async () => true,",
+  ],
+  [
+    "main makes links to a placed user's data",
+    "api/handler-factory.ts",
+    "config.node != null || isDataEvent(options.event) || link",
+    "config.node != null || isDataEvent(options.event)",
   ],
   [
     "main serves a placed user's own data",

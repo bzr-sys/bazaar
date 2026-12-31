@@ -55,7 +55,10 @@ async function userAt(
 }
 
 const ownerArgs = Joi.object({ ownerId: Joi.string().required() });
-const accessArgs = Joi.object({ token: Joi.string().required() });
+const accessArgs = Joi.object({
+  token: Joi.string().required(),
+  ownerId: Joi.string().required(),
+});
 const grantArgs = Joi.object({
   token: Joi.string().required(),
   ownerId: Joi.string().required(),
@@ -145,11 +148,14 @@ export function nodeCallsRouter(config: ServerConfig): express.Router {
     },
   );
 
-  // A user's teams and their purchases in the app, for the node they connected to
-  take<{ token: string }>(
+  // A user's teams and their purchases in the app, for the node holding the
+  // owner whose DB they open
+  take<{ token: string; ownerId: string }>(
     "access",
     accessArgs,
-    async (node, { token }) => (await userAt(config, token, node)) != null,
+    async (node, { token, ownerId }) =>
+      (await placedOn(config, ownerId, node)) &&
+      (await userAt(config, token, node)) != null,
     async (node, { token }) => {
       const user = (await userAt(config, token, node))!;
       const teams = await config.stores.teams.memberOf(user.sub);
