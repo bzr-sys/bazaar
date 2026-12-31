@@ -15,7 +15,7 @@ import { serverId, jwksPath } from "../oauth2/signed.ts";
 import { authenticate } from "../middleware/auth.ts";
 import { pkcePattern } from "../tools/index.ts";
 import { isPeer } from "./peer.ts";
-import { federates } from "./registry.ts";
+import { federates, listUsers } from "./registry.ts";
 
 export const peerLoginPath = "/peer-login";
 const CODE_TTL_S = 60;
@@ -280,6 +280,9 @@ export function peerLoginRouter(config: ServerConfig): express.Router {
         if (!user.success || user.value == null || user.value.home != null) {
           return oauthError(res, 400, "invalid_grant", "No such user here");
         }
+        // Listed, so the peer finds them at the registry (a listing that
+        // failed before is made again)
+        await listUsers(config, [user.value]);
         const idToken = jwt.sign(
           {
             preferred_username: user.value.handle,
