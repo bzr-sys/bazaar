@@ -4,6 +4,7 @@ import {
   sendResult,
   sendResultOr404,
 } from "./handler-factory.ts";
+import { loginApp } from "../peer/apps.ts";
 
 export const listSessions = createRestHandler(
   {},
@@ -25,7 +26,7 @@ export const listSessions = createRestHandler(
           const safe = { ...rest, current: session.id === req.sessionId };
           if (session.appId === "") return safe;
 
-          const appResult = await stores.apps.getById(session.appId);
+          const appResult = await loginApp({ stores }, session.appId);
           const app = appResult.success ? appResult.value : null;
           if (!app) return safe;
 

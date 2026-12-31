@@ -9,6 +9,7 @@ import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import { userCalls } from "./peer/users.ts";
 import { appCalls } from "./peer/apps.ts";
 import { contactCalls } from "./peer/contacts.ts";
+import { notificationCalls } from "./peer/notifications.ts";
 import { retryCloses, RETRY_CLOSE_MS } from "./peer/home.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -264,6 +265,7 @@ export const server = function (config: ServerConfig): http.Server {
         userCalls(config),
         appCalls(config),
         contactCalls(config),
+        notificationCalls(config),
       ),
     );
     app.get("/.well-known/openid-configuration", providerMetadata(config));

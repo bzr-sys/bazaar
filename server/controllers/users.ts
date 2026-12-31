@@ -22,6 +22,7 @@ import { closeRevoked } from "../utils/revoked.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { getAppIdFromDb, isDbOwner } from "../db/names.ts";
 import { measureDb, siteBytes } from "../utils/space.ts";
+import { loginApp } from "../peer/apps.ts";
 
 const updateMyselfSchema = Joi.object({
   name: Joi.string().required(),
@@ -90,7 +91,7 @@ export const getStorage = createRestHandler(
     const appNames = new Map(apps.map((a) => [a.id, a.name]));
     async function appName(appId: string): Promise<string> {
       if (!appNames.has(appId)) {
-        const app = await stores.apps.getById(appId);
+        const app = await loginApp({ stores }, appId);
         appNames.set(
           appId,
           (app.success ? app.value?.name : undefined) ?? appId,
@@ -172,7 +173,7 @@ export const getApiUsage = createRestHandler<{ month?: string }>(
       const key = `${appId}_${ownerId ?? ""}`;
       if (contexts.has(key)) continue;
       if (!appNames.has(appId)) {
-        const app = await stores.apps.getById(appId);
+        const app = await loginApp({ stores }, appId);
         appNames.set(
           appId,
           (app.success ? app.value?.name : undefined) ?? appId,

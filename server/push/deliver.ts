@@ -10,6 +10,7 @@ import { safeTry } from "../utils/safe-try.ts";
 import { takesPush } from "../utils/notification-settings.ts";
 import { publicUser } from "../utils/shown.ts";
 import { apiLogger } from "../logger.ts";
+import { loginApp } from "../peer/apps.ts";
 
 /** What a device gets: enough to show the notification without asking */
 export interface PushPayload {
@@ -82,7 +83,7 @@ async function startPushes(
   }
 
   const [app, sender] = await Promise.all([
-    stores.apps.getById(appId),
+    loginApp({ stores }, appId),
     stores.users.getById(notification.senderId),
   ]);
   const payload: PushPayload = {

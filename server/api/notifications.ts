@@ -5,6 +5,7 @@ import { uuidv4 } from "uuidv7";
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import { appPathValidation } from "../errors/validation.ts";
 import { pushNotifications } from "../push/deliver.ts";
+import { notifyAtHome } from "../peer/notifications.ts";
 import type { FilterObject } from "@bzr/bazaar-types";
 import type {
   NotificationsListPayload,
@@ -135,6 +136,21 @@ export const notificationsCreate =
             message: `User with this ID does not exist.`,
           },
         });
+        return;
+      }
+
+      // A peer's user's: their home stores it, if it reaches them
+      if (getUserResult.value.home != null) {
+        const me = await stores.users.getById(socket.userId);
+        if (me.success && me.value != null) {
+          await notifyAtHome(config, me.value, getUserResult.value, {
+            appId: socket.appId,
+            message,
+            ...(path != null && { path }),
+            ...(push != null && { push }),
+          });
+        }
+        callback(created);
         return;
       }
 

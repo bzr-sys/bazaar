@@ -4,6 +4,7 @@ import {
   sendResult,
   sendResultOr404,
 } from "./handler-factory.ts";
+import { loginApp } from "../peer/apps.ts";
 
 export const listAppAuthorizations = createRestHandler(
   {},
@@ -22,7 +23,7 @@ export const listAppAuthorizations = createRestHandler(
 
     const authorizationInfos = await Promise.all(
       authorizations.map(async (a) => {
-        const appResult = await stores.apps.getById(a.appId);
+        const appResult = await loginApp({ stores }, a.appId);
         const app = appResult.success ? appResult.value : null;
 
         const {

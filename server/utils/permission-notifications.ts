@@ -6,6 +6,7 @@ import { resolveOwnerDisplayName } from "./display-names.ts";
 import { pushNotifications } from "../push/deliver.ts";
 import { unrelated } from "./related.ts";
 import { blocked } from "./blocked.ts";
+import { loginApp } from "../peer/apps.ts";
 
 export interface NotifyPermissionGrantedParams {
   stores: BazaarStores;
@@ -47,7 +48,7 @@ export async function notifyPermissionGranted(
   if (message == null || message === "") {
     const name = await resolveOwnerDisplayName(stores, ownerId);
     let appName = appId;
-    const appResult = await stores.apps.getById(appId);
+    const appResult = await loginApp({ stores }, appId);
     const app = appResult.success ? appResult.value : null;
     if (app) {
       appName = app.name + " (" + app.url + ")";

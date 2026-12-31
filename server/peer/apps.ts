@@ -22,10 +22,11 @@ export const takenAppIdMessage = "Another owner here has this app's ID";
 const MAX_NAME_LENGTH = 100;
 
 /** The app as a login needs it: this server's or a peer's */
-export type LoginApp = Pick<App, "id" | "name" | "url" | "redirectUris"> & {
-  /** The peer that keeps it; none for this server's */
-  server?: string;
-};
+export type LoginApp = Pick<App, "id" | "name" | "url" | "redirectUris"> &
+  Partial<Omit<App, "id" | "name" | "url" | "redirectUris">> & {
+    /** The peer that keeps it; none for this server's */
+    server?: string;
+  };
 
 /** `apps.get`: what an app of this server is, for a peer's users' logins */
 export function appCalls(config: ServerConfig) {

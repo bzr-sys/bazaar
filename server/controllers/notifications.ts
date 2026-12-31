@@ -13,6 +13,7 @@ import {
   setPushSettings,
   type PushSettings,
 } from "../utils/notification-settings.ts";
+import { loginApp } from "../peer/apps.ts";
 
 /**
  * List the user's notifications, without hidden ones
@@ -33,7 +34,7 @@ export const listNotifications = createRestHandler(
         let n: NotificationRecord & Record<string, unknown> = {
           ...notification,
         };
-        const appResult = await stores.apps.getById(n.appId);
+        const appResult = await loginApp({ stores }, n.appId);
         const app = appResult.success ? appResult.value : null;
         if (!app) {
           n = {
@@ -195,7 +196,7 @@ export const setNotificationSettings = createRestHandler<Partial<PushSettings>>(
     if (appId != null) {
       const app = sendResultOr404(
         res,
-        await stores.apps.getById(appId),
+        await loginApp({ stores }, appId),
         "App does not exist",
       );
       if (app === null) return;

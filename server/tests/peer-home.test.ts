@@ -5,6 +5,7 @@
  * a third for refusals.
  */
 import request from "supertest";
+import { vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -682,6 +683,67 @@ for (const { factory, name } of getDbCases()) {
           { message: atHomeMessage, home: urls.home },
         ]);
       }
+    });
+
+    it("stores a peer's user's notifications at their home, when they reach them", async () => {
+      const gina = {
+        ...(await dashboard(urls.home, "ginevra")),
+        handle: "ginevra",
+      };
+      const hal = {
+        ...(await dashboard(urls.home, "halbert")),
+        handle: "halbert",
+      };
+      for (const u of [gina, hal]) await tell("home", "peer", u);
+      await tell("peer", "home", bob);
+      // Gina and Bob are contacts; Hal is a stranger to Bob
+      await rest(urls.peer, bob.token, "post", "/contacts/connect", {
+        userId: gina.id,
+      });
+      await rest(urls.home, gina.token, "post", "/contacts/connect", {
+        userId: bob.id,
+      });
+      const bobs = await connected(urls.peer, await appToken("peer", bob.id));
+      for (const recipientId of [gina.id, hal.id]) {
+        expect(
+          await call(bobs, "v1:notifications:create", {
+            recipientId,
+            message: "Hello from Bob",
+            path: "/inbox",
+          }),
+        ).toEqual({ message: "Created notification successfully" });
+      }
+      await vi.waitFor(async () =>
+        expect(
+          unwrap(await stores.home.notifications.of(gina.id)),
+        ).toMatchObject([
+          {
+            senderId: bob.id,
+            appId,
+            message: "Hello from Bob",
+            path: "/inbox",
+          },
+        ]),
+      );
+      expect(unwrap(await stores.home.notifications.of(hal.id))).toEqual([]);
+      // Nothing of hers at his server
+      expect(unwrap(await stores.peer.notifications.of(gina.id))).toEqual([]);
+
+      // Blocked: dropped too
+      const blocked = await rest(
+        urls.home,
+        gina.token,
+        "put",
+        `/notifications/blocked/${bob.id}`,
+      );
+      expect(blocked.status).toBeLessThan(300);
+      await call(bobs, "v1:notifications:create", {
+        recipientId: gina.id,
+        message: "Again",
+      });
+      expect(unwrap(await stores.home.notifications.of(gina.id))).toHaveLength(
+        1,
+      );
     });
   });
 }
