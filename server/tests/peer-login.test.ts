@@ -1,9 +1,12 @@
 import request from "supertest";
+import { vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import express from "express";
+import { io } from "socket.io-client";
+import { hashSecret } from "../utils/secret-hash.ts";
 
 import { server } from "../server.ts";
 import type { ServerConfig } from "../types/config.ts";
@@ -628,6 +631,85 @@ for (const { factory, name } of getDbCases()) {
         401,
         peerLoginFailedMessage,
       ]);
+    });
+
+    it("finds a peer's user as any user who signed up", async () => {
+      const token = await dashboard(urls.home, "olive", "Olive");
+      const res = await login(token);
+      const me = await request(urls.peer)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${res.body.token}`);
+      const id = me.body.id as string;
+      const handle = `olive@${new URL(urls.home).host}`;
+      expect(
+        unwrap(await stores.peer.users.find(handle)).map((u) => u.id),
+      ).toEqual([id]);
+
+      // In an app here, they ask who they are
+      unwrap(
+        await localStores(stores.peer).apps.insert({
+          id: "peer-app",
+          ownerId: id,
+          name: "Peer app",
+          redirectUris: ["http://localhost:3000/callback"],
+          url: "http://localhost:3000",
+        }),
+      );
+      const appToken = "peer-app-login";
+      unwrap(
+        await stores.peer.sessions.insert({
+          userId: id,
+          appId: "peer-app",
+          accessTokenHash: hashSecret(appToken),
+          accessTokenExpiresAt: new Date(Date.now() + 86_400_000),
+          created: new Date(),
+        }),
+      );
+      const socket = io(urls.peer, {
+        auth: { token: appToken },
+        reconnection: false,
+        transports: ["websocket"],
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          socket.on("connect", () => resolve());
+          socket.on("connect_error", reject);
+        });
+        const answer = await new Promise<Record<string, unknown>>((resolve) =>
+          socket.emit("v1:users:get", {}, resolve),
+        );
+        expect(answer).toMatchObject({ data: { id, handle } });
+      } finally {
+        socket.close();
+      }
+    });
+
+    it("ends the logins of a former peer's users when it restarts without it", async () => {
+      const token = await dashboard(urls.home, "pablo", "Pablo");
+      const res = await login(token);
+      const peerToken = res.body.token as string;
+      const local = await dashboard(urls.peer, "quinn", "Quinn");
+      const status = async (t: string) =>
+        (
+          await request(urls.peer)
+            .get("/api/v1/users")
+            .set("Authorization", `Bearer ${t}`)
+        ).status;
+      expect(await status(peerToken)).toBe(200);
+
+      // The peer again, on its data, no longer federating with the home
+      const again = server({
+        ...ctx().serverConfig,
+        stores: stores.peer,
+        frontendDir: "./",
+        publicUrl: () => urls.peer,
+        serverKey: keys.peer,
+        issuerKeys: undefined,
+        acceptsPeer: (url: string) => url === urls.other,
+      } as ServerConfig);
+      servers.push(again);
+      await vi.waitFor(async () => expect(await status(peerToken)).toBe(401));
+      expect(await status(local)).toBe(200);
     });
 
     it("logs a peer's user into no account that isn't theirs", async () => {

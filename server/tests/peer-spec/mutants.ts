@@ -138,4 +138,16 @@ export const mutants: Mutant[] = [
     "  if (found.value.home !== user.home) {",
     "  if (false) {",
   ],
+  [
+    "a peer's user isn't found as one who signed up",
+    "bazaar/types.ts",
+    "  u.emailVerified || u.home != null;",
+    "  u.emailVerified;",
+  ],
+  [
+    "a former peer's users stay logged in",
+    "server.ts",
+    "    void endFormerPeersLogins(config);\n",
+    "",
+  ],
 ];

@@ -21,6 +21,8 @@ import {
   type CallApi,
   type CallRefusal,
 } from "../node/calls.ts";
+import { localStores } from "../bazaar/stores.ts";
+import { logger } from "../logger.ts";
 
 export const peerApiPath = "/peer/v1";
 export const peerApi: CallApi = { path: peerApiPath, typ: "peer-call+jwt" };
@@ -59,6 +61,31 @@ export async function isRegistered(
   if (!(await isPeer(config, url))) return false;
   const found = await config.stores.peers.getById(serverId(url));
   return found.success && found.value != null;
+}
+
+/**
+ * A server no longer a peer vouches for no one here: at start, the logins
+ * of its users end (`PEERS` changes with a restart)
+ */
+export async function endFormerPeersLogins(config: ServerConfig) {
+  const remote = await localStores(config.stores).users.getAll({
+    filter: { home: { $ne: null } },
+  });
+  if (!remote.success) {
+    logger.warn({ error: remote.error }, "Former peers' logins not ended");
+    return;
+  }
+  for (const user of remote.value) {
+    if (await isPeer(config, user.home!)) continue;
+    const pushes = await config.stores.pushSubscriptions.deleteOf(user.id);
+    const sessions = await config.stores.sessions.deleteOf(user.id);
+    if (!pushes.success || !sessions.success) {
+      logger.warn(
+        { userId: user.id },
+        "A former peer's user's logins not ended",
+      );
+    }
+  }
 }
 
 /** The calls a peer takes */

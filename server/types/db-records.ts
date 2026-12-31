@@ -74,7 +74,6 @@ export interface DomainRecord {
   createdAt: string;
 }
 
-/** handles: one row per user or org handle, so a handle can't be taken twice */
 /** peers: a server registered with this one (peer/peer.ts) */
 export interface PeerRecord {
   /** Its URL (`serverId`) */
@@ -82,6 +81,7 @@ export interface PeerRecord {
   registeredAt: string | Date;
 }
 
+/** handles: one row per user or org handle, so a handle can't be taken twice */
 export interface HandleRecord {
   /** The handle */
   id: string;

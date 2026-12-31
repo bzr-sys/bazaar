@@ -1,4 +1,8 @@
-import { peerApiPath, peerCallsRouter } from "./peer/peer.ts";
+import {
+  endFormerPeersLogins,
+  peerApiPath,
+  peerCallsRouter,
+} from "./peer/peer.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -232,6 +236,7 @@ export const server = function (config: ServerConfig): http.Server {
   );
   // Peers' calls, and this server as their OpenID provider (peer/)
   if (node == null) {
+    void endFormerPeersLogins(config);
     app.use(peerApiPath, peerCallsRouter(config));
     app.get("/.well-known/openid-configuration", providerMetadata(config));
   }
