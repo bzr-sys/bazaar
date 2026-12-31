@@ -57,6 +57,10 @@ const isDataEvent = (event: string): boolean =>
     event,
   );
 
+/** The app's market: kept by the app's server, with its seller */
+const isMarketEvent = (event: string): boolean =>
+  /^v1:(products|purchases|sales|market|monetization):/.test(event);
+
 /**
  * The class that encapsulates the low level data API
  * @internal
@@ -112,11 +116,18 @@ export class API {
    */
   private dataConnection?: () => Connection;
 
+  /**
+   * The app's server, when the user logged in at another one: the app's
+   * own API sends market calls there (`via`)
+   */
+  private appConnection?: () => Connection | undefined;
+
   constructor(
     options: APIOptions,
     connection: Connection,
     findOwner?: () => Promise<Connection>,
     dataConnection?: () => Connection,
+    appConnection?: () => Connection | undefined,
   ) {
     this.bazaarUri = options.bazaarUri;
     if (options.context) {
@@ -125,13 +136,22 @@ export class API {
     this.connection = connection;
     this.findOwner = findOwner;
     this.dataConnection = dataConnection;
+    this.appConnection = appConnection;
   }
 
-  /** Where `event` goes: data calls to the data's server, others to the API */
+  /**
+   * Where `event` goes: data calls to the data's server, market calls to
+   * the app's, others to the API
+   */
   private via(event: string): Connection {
-    return this.dataConnection !== undefined && isDataEvent(event)
-      ? this.dataConnection()
-      : this.connection;
+    if (this.dataConnection !== undefined && isDataEvent(event)) {
+      return this.dataConnection();
+    }
+    if (isMarketEvent(event)) {
+      const app = this.appConnection?.();
+      if (app !== undefined) return app;
+    }
+    return this.connection;
   }
 
   /** Where file uploads and downloads go */

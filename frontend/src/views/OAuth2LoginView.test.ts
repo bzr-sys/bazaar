@@ -24,6 +24,7 @@ vi.mock("@/http", () => ({
   },
   getHttpErrorMessage: (e: unknown) =>
     e instanceof Error ? e.message : "error",
+  apiUrl: () => "https://cloud.example.com",
 }));
 
 import OAuth2LoginView from "./OAuth2LoginView.vue";
@@ -165,5 +166,34 @@ describe("OAuth2LoginView", () => {
     expect(httpPost).toHaveBeenCalledTimes(1);
     expect(fakeLocation.href).toBe(PAGE);
     expect(alerts()).toContain("This app's redirect URI is not valid.");
+  });
+
+  it("sends a peer's user to their home, for this login of this server's app", async () => {
+    await open("unused", true);
+    httpPost.mockResolvedValue({
+      data: { error: { message: "at home", home: "https://home.example" } },
+    });
+    await clickAuthorize();
+    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
+      params: { server: "https://home.example" },
+    });
+    const there = new URL(fakeLocation.href);
+    expect(there.origin + there.pathname).toBe("https://home.example/oauth2");
+    expect(Object.fromEntries(there.searchParams)).toEqual({
+      ...Object.fromEntries(new URLSearchParams(QUERY)),
+      server: "https://cloud.example.com",
+    });
+  });
+
+  it("at the user's home, shows a peer's app, asked of its server", async () => {
+    await open(
+      "https://app.example.com/cb",
+      false,
+      `${QUERY}&server=${encodeURIComponent("https://peer.example")}`,
+    );
+    expect(httpGet).toHaveBeenCalledWith("/oauth2/app/app-1", {
+      params: { server: "https://peer.example" },
+    });
+    expect(host.textContent).toContain("App is at peer.example.");
   });
 });

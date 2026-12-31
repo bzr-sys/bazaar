@@ -11,6 +11,7 @@ import TermsPrivacy from "@/components/TermsPrivacy.vue";
 import LoginFlow from "@/components/LoginFlow.vue";
 import AvatarInitials from "@/components/AvatarInitials.vue";
 import { isHttpUrl, logoutUtil } from "@/utils";
+import { apiUrl } from "@/http";
 import { isLoggedIn } from "@/utils/token";
 
 const route = useRoute();
@@ -19,6 +20,15 @@ const store = useStateStore();
 const loaded = ref(false);
 const loggedIn = ref(false);
 const appName = ref("");
+/** A peer's app, logged in to here at the user's home: the app's server */
+const appServer =
+  typeof route.query.server === "string" && route.query.server !== ""
+    ? route.query.server
+    : null;
+const appHost =
+  appServer != null && URL.canParse(appServer)
+    ? new URL(appServer).host
+    : appServer;
 const authorizeButtonText = ref("Authorize");
 const error = ref("");
 
@@ -88,6 +98,35 @@ if (badParam("code_challenge_method")) {
   loaded.value = true;
 }
 
+/**
+ * A peer's user logs in to this server's apps at their home: this login,
+ * there, for an app of this server's. Only to a peer of this server's
+ */
+async function toHome(server: string): Promise<void> {
+  try {
+    await http.get("/auth/peer", { params: { server } });
+  } catch (e) {
+    error.value = getHttpErrorMessage(e);
+    return;
+  }
+  const there = new URL("/oauth2", server);
+  for (const [key, value] of Object.entries(route.query)) {
+    if (typeof value === "string" && key !== "server") {
+      there.searchParams.set(key, value);
+    }
+  }
+  there.searchParams.set("server", apiUrl());
+  window.location.href = there.href;
+}
+
+/** Refused as a peer's user's: on to their home */
+function sentHome(answer: { error?: { home?: unknown } }): boolean {
+  const home = answer.error?.home;
+  if (typeof home !== "string" || !isHttpUrl(home)) return false;
+  void toHome(home);
+  return true;
+}
+
 /** Back to the app. Stored redirect URIs can predate the server's check. */
 function redirectToApp(url: string): void {
   if (!isHttpUrl(url)) {
@@ -116,6 +155,7 @@ const checkAuthorization = async () => {
 
     // Already authorized this app, so lets get the code.
     const authResp = await http.post("/oauth2/authorize", route.query);
+    if (sentHome(authResp.data)) return;
 
     if (authResp.data.error != null) {
       // An  error occurred. Log error.
@@ -153,7 +193,9 @@ void (async () => {
   // Not logged in or not authorized, request scopes
   let appResp;
   try {
-    appResp = await http.get(`/oauth2/app/${route.query.client_id}`);
+    appResp = await http.get(`/oauth2/app/${route.query.client_id}`, {
+      params: appServer != null ? { server: appServer } : {},
+    });
   } catch (e) {
     error.value = getHttpErrorMessage(e);
     loaded.value = true;
@@ -182,6 +224,7 @@ async function submitAuthorize(): Promise<void> {
   authorizeButtonText.value = "Authorizing...";
   try {
     const authResp = await http.post("/oauth2/authorize", route.query);
+    if (sentHome(authResp.data)) return;
 
     if (authResp.data.error != null) {
       // An error occurred. Show error.
@@ -224,6 +267,9 @@ async function submitAuthorize(): Promise<void> {
           </h1>
           <p class="-mt-1.5 text-sm text-muted">
             Continue with your Bazaar account.
+          </p>
+          <p v-if="appHost" class="-mt-2 text-sm text-muted">
+            {{ appName }} is at <span class="text-strong">{{ appHost }}</span>.
           </p>
           <div
             v-if="store.info.handle"
@@ -293,7 +339,10 @@ async function submitAuthorize(): Promise<void> {
             <strong class="text-strong">{{ appName }}</strong>.
           </p>
 
-          <LoginFlow :do-login="doLogin" />
+          <LoginFlow
+            :do-login="doLogin"
+            :at-peer="appServer == null ? toHome : undefined"
+          />
 
           <div
             class="flex flex-col gap-3.5 border-t border-[var(--color-line)] pt-4"

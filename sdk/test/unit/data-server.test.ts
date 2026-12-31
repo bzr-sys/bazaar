@@ -113,3 +113,50 @@ describe("The user's own data on another server", () => {
     ]);
   });
 });
+
+describe("An app another server keeps", () => {
+  it("sends market calls there, the rest to the user's home", async () => {
+    const home = fakeConnection(main);
+    const app = fakeConnection(node);
+    const raw = new API(
+      { bazaarUri: main },
+      home as unknown as Connection,
+      undefined,
+      undefined,
+      () => app as unknown as Connection,
+    );
+    await raw.productsList({});
+    await raw.purchasesList({});
+    await raw.salesList({});
+    await raw.marketCanSell({});
+    await raw.monetizationStatus({});
+    await raw.collectionGetAll("notes");
+    await raw.contactsList();
+    expect(app.emit.mock.calls.map(([event]) => event)).toEqual([
+      "v1:products:list",
+      "v1:purchases:list",
+      "v1:sales:list",
+      "v1:market:canSell",
+      "v1:monetization:status",
+    ]);
+    expect(home.emit.mock.calls.map(([event]) => event)).toEqual([
+      "v1:collection:getAll",
+      "v1:contacts:list",
+    ]);
+  });
+
+  it("an app at the user's own server keeps market calls there", async () => {
+    const home = fakeConnection(main);
+    const raw = new API(
+      { bazaarUri: main },
+      home as unknown as Connection,
+      undefined,
+      undefined,
+      () => undefined,
+    );
+    await raw.productsList({});
+    expect(home.emit.mock.calls.map(([event]) => event)).toEqual([
+      "v1:products:list",
+    ]);
+  });
+});

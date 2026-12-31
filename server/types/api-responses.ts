@@ -36,6 +36,8 @@ export interface MyUser {
   name: string;
   email: string;
   createdAt: string;
+  /** A peer's user: their server, which keeps their contacts and notifications */
+  home?: string;
   dbStorageUsedBytes: number;
   blobStorageUsedBytes: number;
   /** What the deployment's limits allow; null: no limit */

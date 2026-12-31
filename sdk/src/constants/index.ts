@@ -31,3 +31,9 @@ export const apiUriKeyName = `${namespacePrefix}api_uri`;
  * isn't the API's (a data node)
  */
 export const dataUriKeyName = `${namespacePrefix}data_uri`;
+
+/**
+ * The key name of the URI of the app's server, when the user logged in at
+ * another one (their home, a peer of the app's)
+ */
+export const appUriKeyName = `${namespacePrefix}app_uri`;

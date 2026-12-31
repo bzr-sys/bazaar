@@ -8,7 +8,12 @@ import { PermissionsAPI } from "./api/permissions.js";
 import { SocialAPI } from "./api/social.js";
 import { Auth } from "./auth/index.js";
 import { ServerTokens } from "./auth/server-tokens.js";
-import { apiUriKeyName, bazaarUri, dataUriKeyName } from "./constants/index.js";
+import {
+  apiUriKeyName,
+  appUriKeyName,
+  bazaarUri,
+  dataUriKeyName,
+} from "./constants/index.js";
 import type {
   AnyDoc,
   BazaarOptions,
@@ -243,6 +248,7 @@ export class BazaarApp {
       this.connection,
       undefined,
       () => this.dataConnection(),
+      () => this.appConnection(),
     );
     this.connection.connect();
 
@@ -479,6 +485,12 @@ export class BazaarApp {
   private dataConnection(): Connection {
     const uri = localStorage.getItem(dataUriKeyName);
     return uri === null ? this.connection : this.connectionTo(uri);
+  }
+
+  /** The app's server, when the user logged in at another one */
+  private appConnection(): Connection | undefined {
+    const uri = localStorage.getItem(appUriKeyName);
+    return uri === null ? undefined : this.connectionTo(uri);
   }
 
   private connectionTo(uri: string): Connection {

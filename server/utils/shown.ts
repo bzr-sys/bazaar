@@ -39,6 +39,7 @@ export function ownUser(user: UserRecord, shown?: ShownFields) {
       "name",
       "email",
       "createdAt",
+      "home",
       "dbStorageUsedBytes",
       "blobStorageUsedBytes",
       "appDbStorageUsedBytes",

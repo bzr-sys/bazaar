@@ -13,7 +13,11 @@ import {
   isAuthCompleteMessage,
   isEmbeddedFrame,
 } from "@/utils/auth-popup";
-defineProps<{ doLogin: () => void }>();
+const props = defineProps<{
+  doLogin: () => void;
+  /** Instead of a login here: what a peer's user does at their server */
+  atPeer?: (server: string) => Promise<void>;
+}>();
 
 const store = useStateStore();
 const route = useRoute();
@@ -145,6 +149,10 @@ async function startPeerLogin(): Promise<void> {
       /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
     ).origin;
     store.removeAllAlerts();
+    if (props.atPeer != null) {
+      await props.atPeer(server);
+      return;
+    }
     sessionStorage.setItem(
       "authReturnTo",
       authReturnToStore(window.location.href),
