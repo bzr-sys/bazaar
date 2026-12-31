@@ -231,11 +231,11 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
     @submit.prevent="startPeerLogin"
   >
     <label class="label" for="peer-server">Account on another server?</label>
-    <div class="flex gap-2">
+    <div class="flex flex-col gap-2 sm:flex-row">
       <input
         id="peer-server"
         v-model="peerServer"
-        class="input min-w-0 flex-1"
+        class="input min-w-0 sm:flex-1"
         type="text"
         inputmode="email"
         autocapitalize="off"
