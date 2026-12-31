@@ -1,10 +1,15 @@
 import {
   isPeer,
-  peerDataAt,
-  endFormerPeersLogins,
   peerApiPath,
   peerCallsRouter,
+  peerDataAt,
 } from "./peer/peer.ts";
+import {
+  CACHE_MS,
+  endFormerPeersLogins,
+  registryPeers,
+  registryRouter,
+} from "./peer/registry.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import { userCalls } from "./peer/users.ts";
 import { appCalls } from "./peer/apps.ts";
@@ -149,6 +154,8 @@ export const server = function (config: ServerConfig): http.Server {
   if (node != null) {
     config.trustsIssuer ??= (iss) => iss === serverId(node.main);
   }
+  // Peers: by default, the registry's active backends (peer/registry.ts)
+  if (node == null) config.acceptsPeer ??= registryPeers(config);
   // Peers: their server tokens for their own users (oauth2/signed.ts), and
   // the data of owners they keep
   if (config.acceptsPeer != null) {
@@ -255,12 +262,12 @@ export const server = function (config: ServerConfig): http.Server {
   );
   // Peers' calls, and this server as their OpenID provider (peer/)
   if (node == null) {
+    // A former peer's users' logins end (its removal missed, or at start)
     void endFormerPeersLogins(config);
+    setInterval(() => void endFormerPeersLogins(config), CACHE_MS).unref();
     // Peers that didn't take a user's logins ending are asked again
-    if (config.acceptsPeer != null) {
-      setInterval(() => void retryCloses(config), RETRY_CLOSE_MS).unref();
-      setInterval(() => void retryCopies(config), RETRY_COPY_MS).unref();
-    }
+    setInterval(() => void retryCloses(config), RETRY_CLOSE_MS).unref();
+    setInterval(() => void retryCopies(config), RETRY_COPY_MS).unref();
     app.use(
       peerApiPath,
       peerCallsRouter(
@@ -330,6 +337,7 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
   api.use("/peer-login", peerLoginRouter(config));
+  if (node == null) api.use("/registry", registryRouter(config));
   api.use("/auth", workosAuthRouter(config));
   api.use("/audit-logs", auditLogRouter(config));
 

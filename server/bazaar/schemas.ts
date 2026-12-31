@@ -12,9 +12,9 @@ import type {
   Organization,
   HandleRecord,
   SlugRecord,
-  PeerRecord,
   PeerAppRecord,
   VouchRecord,
+  RegistryRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -115,8 +115,8 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     peer: req("string"),
     closeWanted: opt("boolean"),
   }),
-  [n.peers]: columns<PeerRecord>({
-    registeredAt: req("datetime"),
+  [n.registry]: columns<RegistryRecord>({
+    joinedAt: req("datetime"),
   }),
   [n.peerApps]: columns<PeerAppRecord>({
     server: req("string"),

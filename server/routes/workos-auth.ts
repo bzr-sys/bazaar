@@ -11,6 +11,7 @@ import {
 import { checkHandle, logout } from "../controllers/login.ts";
 import { initiateOidc, oidcCallback } from "../controllers/oidc-auth.ts";
 import { initiatePeerLogin, peerCallback } from "../peer/login.ts";
+import { federates } from "../peer/registry.ts";
 
 export const workosAuthRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
@@ -19,10 +20,10 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
   // "none": neither WorkOS nor a dev login usable without the secret header
   const openDevLogin =
     config.env !== envType.prod && config.devLoginSecret === undefined;
-  router.get("/config", (_req, res) => {
+  router.get("/config", async (_req, res) => {
     res.json({
       // Logins of the peers' users too (peer/login.ts)
-      ...(config.acceptsPeer != null && { peers: true }),
+      ...((await federates(config)) && { peers: true }),
       method: config.workos
         ? "workos"
         : config.oidc

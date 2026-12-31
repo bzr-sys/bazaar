@@ -27,8 +27,9 @@ import {
   notAPeerMessage,
   notYourUserMessage,
   peerApi,
-  peersFromEnv,
 } from "../peer/peer.ts";
+import { CACHE_MS } from "../peer/registry.ts";
+import { fakeRegistry, type FakeRegistry } from "./helpers/fake-registry.ts";
 import { notOwnUserMessage } from "../peer/provider.ts";
 import {
   peerAccount,
@@ -57,17 +58,6 @@ let fakeIdToken = "";
 
 const jwtBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
-describe("PEERS", () => {
-  it("names the servers to federate with", () => {
-    expect(peersFromEnv(undefined)).toBeUndefined();
-    expect(peersFromEnv(" ")).toBeUndefined();
-    const two = peersFromEnv("https://a.example/, https://b.example")!;
-    expect(two("https://a.example")).toBe(true);
-    expect(two("https://b.example")).toBe(true);
-    expect(two("https://c.example")).toBe(false);
-  });
-});
-
 for (const { factory, name } of getDbCases()) {
   describe(`Peer login - ${name}`, () => {
     const ctx = useTestContextOnce({ factory });
@@ -77,8 +67,16 @@ for (const { factory, name } of getDbCases()) {
     const stores = {} as Record<keyof typeof urls, BazaarStores>;
     const servers: http.Server[] = [];
 
+    /** The registry all of them joined: each sees the peers `accepts` names */
+    let registry: FakeRegistry;
+    const accepts: Record<string, (keyof typeof urls)[]> = {
+      home: ["peer", "other"],
+      peer: ["home", "other", "fake"],
+      other: ["home", "peer"],
+    };
+
     /** A server with stores of its own (but `home`: the backend under test) */
-    async function start(which: keyof typeof urls, accepts: string[]) {
+    async function start(which: keyof typeof urls) {
       let s: BazaarStores = ctx().stores;
       let appData = ctx().appData;
       if (which !== "home") {
@@ -100,8 +98,6 @@ for (const { factory, name } of getDbCases()) {
         publicUrl: () => urls[which],
         serverKey: keys[which],
         issuerKeys: undefined,
-        acceptsPeer: (url: string) =>
-          accepts.map((a) => urls[a as keyof typeof urls]).includes(url),
         // The peer's limit: `other` has used up its renames
         ...(which === "peer" && {
           watchdog: {
@@ -117,15 +113,27 @@ for (const { factory, name } of getDbCases()) {
       } as ServerConfig);
       servers.push(srv);
       urls[which] = await listen(srv);
+      unwrap(
+        await s.registry.insert({ id: registry.url, joinedAt: new Date() }),
+      );
+      registry.servers.set(urls[which], { active: true, tier: "backend" });
     }
 
     /** A server no one here federates with */
     const stranger = "http://localhost:1";
 
     beforeAll(async () => {
-      await start("home", ["peer", "other"]);
-      await start("peer", ["home", "other", "fake"]);
-      await start("other", ["home", "peer"]);
+      registry = await fakeRegistry();
+      registry.view = (caller, url) => {
+        const which = (Object.keys(urls) as (keyof typeof urls)[]).find(
+          (k) => urls[k] === caller,
+        );
+        const seen = (accepts[which!] ?? []).some((a) => urls[a] === url);
+        return seen ? { active: true, tier: "backend" } : undefined;
+      };
+      await start("home");
+      await start("peer");
+      await start("other");
 
       // A peer of the peer's that answers with the ID token a test chose
       keys.fake = unwrap(serverKey());
@@ -149,6 +157,7 @@ for (const { factory, name } of getDbCases()) {
     });
     afterAll(() => {
       for (const s of servers) s.close();
+      registry.close();
     });
 
     /** A dashboard login at `at`: its token */
@@ -180,19 +189,19 @@ for (const { factory, name } of getDbCases()) {
     }
 
     /** The whole login: the answer of the peer's callback */
-    async function login(token: string) {
-      const { res, nonce } = await untilCode(token);
+    async function login(token: string, at = urls.peer, home = urls.home) {
+      const { res, nonce } = await untilCode(token, at, home);
       expect(res.status).toBe(200);
       const back = new URL(res.body.redirectURL as string);
-      expect(back.origin + back.pathname).toBe(`${urls.peer}/auth/callback`);
-      expect(back.searchParams.get("iss")).toBe(urls.home);
-      return request(urls.peer)
+      expect(back.origin + back.pathname).toBe(`${at}/auth/callback`);
+      expect(back.searchParams.get("iss")).toBe(home);
+      return request(at)
         .post("/api/v1/auth/callback")
         .send({
           code: back.searchParams.get("code"),
           state: back.searchParams.get("state"),
           nonce,
-          peer: urls.home,
+          peer: home,
         });
     }
 
@@ -242,53 +251,40 @@ for (const { factory, name } of getDbCases()) {
       expect(config.body.peers).toBe(true);
     });
 
-    it("registers only peers it accepts, by their signed call", async () => {
-      unwrap(
-        await sendCall(
-          keys.peer,
-          urls.peer,
+    it("takes word of a server's removal from its registry only", async () => {
+      const removed = (key: ServerKey, from: string) =>
+        sendCall(
+          key,
+          from,
           urls.home,
-          "register",
-          {},
+          "servers.removed",
+          { url: urls.fake },
           peerApi,
-        ),
-      );
-      expect(unwrap(await stores.home.peers.getById(urls.peer))).toMatchObject({
-        id: urls.peer,
-      });
-      // Not the home's peer: refused before its keys are asked for
-      const other = await sendCall(
-        keys.other,
-        stranger,
-        urls.home,
-        "register",
-        {},
-        peerApi,
-      );
-      expect(other).toMatchObject({
-        success: false,
-        error: { status: 403, message: callNotAllowedMessage },
-      });
-      // In the peer's name, signed by another key
-      const forged = await sendCall(
-        { ...keys.other, kid: keys.peer.kid },
-        urls.peer,
-        urls.home,
-        "register",
-        {},
-        peerApi,
-      );
-      expect(forged).toMatchObject({
+        );
+      // Not its registry: refused before its keys are asked for
+      for (const [key, from] of [
+        [keys.peer, urls.peer],
+        [keys.other, stranger],
+      ] as const) {
+        expect(await removed(key, from)).toMatchObject({
+          success: false,
+          error: { status: 403, message: callNotAllowedMessage },
+        });
+      }
+      // In the registry's name, signed by another key
+      expect(
+        await removed({ ...keys.other, kid: registry.key.kid }, registry.url),
+      ).toMatchObject({
         success: false,
         error: { status: 401, message: invalidCallMessage },
       });
       // A node's call is no peer's
       const asNode = await sendCall(
-        keys.peer,
-        urls.peer,
+        registry.key,
+        registry.url,
         urls.home,
-        "register",
-        {},
+        "servers.removed",
+        { url: urls.fake },
       );
       expect(asNode).toMatchObject({ success: false, error: { status: 404 } });
     });
@@ -446,16 +442,6 @@ for (const { factory, name } of getDbCases()) {
         ).body,
       ).toMatchObject({ error: "invalid_client" });
       // By another peer
-      unwrap(
-        await sendCall(
-          keys.other,
-          urls.other,
-          urls.home,
-          "register",
-          {},
-          peerApi,
-        ),
-      );
       expect(
         (
           await tokenRequest(d.code, d.nonce, d.redirectUri, {
@@ -714,34 +700,6 @@ for (const { factory, name } of getDbCases()) {
       }
     });
 
-    it("ends the logins of a former peer's users when it restarts without it", async () => {
-      const token = await dashboard(urls.home, "pablo", "Pablo");
-      const res = await login(token);
-      const peerToken = res.body.token as string;
-      const local = await dashboard(urls.peer, "quinn", "Quinn");
-      const status = async (t: string) =>
-        (
-          await request(urls.peer)
-            .get("/api/v1/users")
-            .set("Authorization", `Bearer ${t}`)
-        ).status;
-      expect(await status(peerToken)).toBe(200);
-
-      // The peer again, on its data, no longer federating with the home
-      const again = server({
-        ...ctx().serverConfig,
-        stores: stores.peer,
-        frontendDir: "./",
-        publicUrl: () => urls.peer,
-        serverKey: keys.peer,
-        issuerKeys: undefined,
-        acceptsPeer: (url: string) => url === urls.other,
-      } as ServerConfig);
-      servers.push(again);
-      await vi.waitFor(async () => expect(await status(peerToken)).toBe(401));
-      expect(await status(local)).toBe(200);
-    });
-
     it("logs a peer's user into no account that isn't theirs", async () => {
       // A user of this server: their server isn't the peer
       const token = await dashboard(urls.peer, "hank", "Hank");
@@ -986,6 +944,69 @@ for (const { factory, name } of getDbCases()) {
           peerApi,
         ),
       );
+    });
+
+    // These two remove peers: last
+    it("ends the logins of a removed peer's users at once, when its registry says", async () => {
+      const token = await dashboard(urls.other, "pablo", "Pablo");
+      const res = await login(token, urls.peer, urls.other);
+      expect(res.status).toBe(200);
+      const peerToken = res.body.token as string;
+      const local = await dashboard(urls.peer, "quinn", "Quinn");
+      const status = async (t: string) =>
+        (
+          await request(urls.peer)
+            .get("/api/v1/users")
+            .set("Authorization", `Bearer ${t}`)
+        ).status;
+      expect(await status(peerToken)).toBe(200);
+
+      unwrap(await registry.remove(urls.peer, urls.other));
+      expect(await status(peerToken)).toBe(401);
+      expect(await status(local)).toBe(200);
+      // Its users log in no more
+      const start = await request(urls.peer)
+        .get("/api/v1/auth/peer")
+        .query({ server: urls.other });
+      expect([start.status, start.body.message]).toEqual([
+        403,
+        notAPeerMessage,
+      ]);
+    });
+
+    it("ends the logins of a former peer's users once its registry is asked again", async () => {
+      const token = await dashboard(urls.home, "rosa", "Rosa");
+      const res = await login(token, urls.other, urls.home);
+      expect(res.status).toBe(200);
+      const otherToken = res.body.token as string;
+      const status = async () =>
+        (
+          await request(urls.other)
+            .get("/api/v1/users")
+            .set("Authorization", `Bearer ${otherToken}`)
+        ).status;
+      expect(await status()).toBe(200);
+
+      // The registry no longer lists the home; no word sent. Its answer is
+      // asked again once the last one is old: at start, and as time passes
+      accepts.other = ["peer"];
+      const later = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.now() + CACHE_MS + 1);
+      try {
+        const again = server({
+          ...ctx().serverConfig,
+          stores: stores.other,
+          frontendDir: "./",
+          publicUrl: () => urls.other,
+          serverKey: keys.other,
+          issuerKeys: undefined,
+        } as ServerConfig);
+        servers.push(again);
+        await vi.waitFor(async () => expect(await status()).toBe(401));
+      } finally {
+        later.mockRestore();
+      }
     });
   });
 }

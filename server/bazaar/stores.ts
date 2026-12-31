@@ -21,9 +21,9 @@ import type {
   Organization,
   HandleRecord,
   SlugRecord,
-  PeerRecord,
   PeerAppRecord,
   VouchRecord,
+  RegistryRecord,
   EmailRecord,
   App,
   Contact,
@@ -550,12 +550,12 @@ export type StoreDefs = typeof defs;
 interface Plain {
   handles: Pick<FullStore<HandleRecord>, "getById" | "insert" | "delete">;
   slugs: Pick<FullStore<SlugRecord>, "getById" | "insert" | "delete">;
-  peers: Pick<FullStore<PeerRecord>, "getById" | "getAll" | "insert">;
   peerApps: Pick<
     FullStore<PeerAppRecord>,
     "getById" | "getAll" | "insert" | "update"
   >;
   vouches: Pick<FullStore<VouchRecord>, "getAll" | "insert" | "update">;
+  registry: Pick<FullStore<RegistryRecord>, "getAll" | "insert" | "delete">;
   emails: Pick<FullStore<EmailRecord>, "getById" | "insert" | "delete">;
   apps: Pick<FullStore<App>, "getById" | "getAll" | "insert" | "update">;
   sentEmails: Pick<FullStore<SentEmailRecord>, "insert">;
@@ -591,9 +591,9 @@ export function createBazaarStores(
     ...bind(all, ctx, route),
     handles: local.handles,
     slugs: local.slugs,
-    peers: local.peers,
     peerApps: local.peerApps,
     vouches: local.vouches,
+    registry: local.registry,
     emails: local.emails,
     apps: local.apps,
     sentEmails: local.sentEmails,
