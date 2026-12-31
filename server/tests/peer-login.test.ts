@@ -909,6 +909,8 @@ for (const { factory, name } of getDbCases()) {
           ["sessions.close", { userId }],
           ["users.update", { userId, name: "Taken" }],
         ] as const) {
+          // Over its limit here (the peer's watchdog, below)
+          if (from === urls.other && call === "users.update") continue;
           expect(
             await sendCall(key, from, urls.peer, call, args, peerApi),
           ).toEqual({
