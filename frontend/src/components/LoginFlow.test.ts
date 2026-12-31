@@ -138,7 +138,12 @@ describe("LoginFlow WorkOS login", () => {
     vi.clearAllMocks();
   });
 
-  async function mount(path: string, method = "workos", peers = false) {
+  async function mount(
+    path: string,
+    method = "workos",
+    peers = false,
+    props: Record<string, unknown> = {},
+  ) {
     httpGet.mockImplementation((url: string) =>
       Promise.resolve({
         data:
@@ -169,7 +174,7 @@ describe("LoginFlow WorkOS login", () => {
 
     host = document.createElement("div");
     document.body.appendChild(host);
-    app = createApp(LoginFlow, { doLogin: vi.fn() });
+    app = createApp(LoginFlow, { doLogin: vi.fn(), ...props });
     app.use(pinia);
     app.use(router);
     app.mount(host);
@@ -254,6 +259,33 @@ describe("LoginFlow WorkOS login", () => {
       "https://peer.example",
     );
     expect(fakeLocation.href).toBe("https://peer.example/peer-login?state=p");
+  });
+
+  it("hands an app login the home of the account named on the form", async () => {
+    const atPeer = vi.fn().mockResolvedValue(undefined);
+    await mount("/login", "oidc", true, { atPeer });
+    httpPost.mockResolvedValue({
+      data: {
+        url: "https://peer.example/peer-login?state=p",
+        nonce: "pn",
+        server: "https://peer.example",
+      },
+    });
+    const input = host.querySelector<HTMLInputElement>("#peer-server")!;
+    input.value = "ada@example.com";
+    input.dispatchEvent(new Event("input"));
+    input.form!.dispatchEvent(new Event("submit"));
+    await flush();
+
+    expect(httpPost).toHaveBeenCalledWith("/auth/peer", {
+      account: "ada@example.com",
+    });
+    expect(atPeer).toHaveBeenCalledWith("https://peer.example");
+    // No login here
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBeNull();
+    expect(fakeLocation.href).not.toBe(
+      "https://peer.example/peer-login?state=p",
+    );
   });
 
   it("forgets an unfinished peer login when leaving for the provider", async () => {

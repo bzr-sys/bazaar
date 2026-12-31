@@ -148,14 +148,6 @@ async function startPeerLogin(): Promise<void> {
   const typed = peerServer.value.trim();
   try {
     store.removeAllAlerts();
-    if (props.atPeer != null) {
-      await props.atPeer(server);
-      return;
-    }
-    sessionStorage.setItem(
-      "authReturnTo",
-      authReturnToStore(window.location.href),
-    );
     // An account in the body, so no log has it
     const response = typed.includes("@")
       ? await http.post("/auth/peer", { account: typed })
@@ -167,6 +159,15 @@ async function startPeerLogin(): Promise<void> {
             ).origin,
           },
         });
+    // The user's server, found
+    if (props.atPeer != null) {
+      await props.atPeer(response.data.server);
+      return;
+    }
+    sessionStorage.setItem(
+      "authReturnTo",
+      authReturnToStore(window.location.href),
+    );
     sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
     sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, response.data.server);
     window.location.href = response.data.url;
