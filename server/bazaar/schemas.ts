@@ -13,6 +13,7 @@ import type {
   HandleRecord,
   SlugRecord,
   PeerRecord,
+  PeerAppRecord,
   VouchRecord,
   EmailRecord,
   DomainRecord,
@@ -91,6 +92,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     createdAt: opt("datetime"),
     dbStorageUsedBytes: opt("number"),
     blobStorageUsedBytes: opt("number"),
+    home: opt("string"),
   }),
   [n.organizations]: columns<Organization>({
     ...usage,
@@ -113,6 +115,13 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   }),
   [n.peers]: columns<PeerRecord>({
     registeredAt: req("datetime"),
+  }),
+  [n.peerApps]: columns<PeerAppRecord>({
+    server: req("string"),
+    name: req("string"),
+    url: req("string"),
+    redirectUris: def("json", []),
+    fetchedAt: req("datetime"),
   }),
   [n.emails]: columns<EmailRecord>({
     userId: req("string"),

@@ -21,6 +21,7 @@ import type { ServerConfig } from "../types/config.ts";
 type JsonWebKey = webcrypto.JsonWebKey;
 import type { ApiCallback, BazaarSocket } from "../types/api.ts";
 import { ErrorTypes } from "../errors/api.ts";
+import { localStores } from "../bazaar/stores.ts";
 
 /** How long a server token holds */
 export const SERVER_TOKEN_TTL_S = 10 * 60;
@@ -299,6 +300,9 @@ export function issuerKeys(
 export const noServerTokensMessage =
   "This server takes no server tokens: it has no public URL";
 
+export const notIssuersUserMessage =
+  "Token for a user whose account isn't on its issuer";
+
 /** A server token's login at this server */
 export interface ServerLogin {
   userId: string;
@@ -314,7 +318,10 @@ export interface ServerLogin {
  * an issuer it trusts (`trustsIssuer`), or why not.
  */
 export async function serverTokenLogin(
-  config: Pick<ServerConfig, "publicUrl" | "trustsIssuer" | "issuerKeys">,
+  config: Pick<
+    ServerConfig,
+    "publicUrl" | "trustsIssuer" | "issuerKeys" | "acceptsPeer" | "stores"
+  >,
   token: string,
 ): Promise<Result<ServerLogin, { message: string; unavailable?: boolean }>> {
   const self = config.publicUrl?.();
@@ -335,6 +342,20 @@ export async function serverTokenLogin(
   if (!scopes.includes("data:read") || !scopes.includes("data:write")) {
     return err({ message: "Token lacks the data:read and data:write scopes" });
   }
+  // A peer's: one of its own users (peer/)
+  if (
+    claims.iss !== own &&
+    config.acceptsPeer != null &&
+    (await config.acceptsPeer(claims.iss)) === true
+  ) {
+    const user = await localStores(config.stores).users.getById(claims.sub);
+    if (!user.success) {
+      return err({ message: user.error.message, unavailable: true });
+    }
+    if (user.value?.home !== claims.iss) {
+      return err({ message: notIssuersUserMessage });
+    }
+  }
   return ok({
     userId: claims.sub,
     appId: claims.app,
@@ -354,7 +375,12 @@ export const refreshTokenSchemaMessage = "Send { token }: a server token";
 export const refreshToken = function (
   config: Pick<
     ServerConfig,
-    "publicUrl" | "trustsIssuer" | "issuerKeys" | "node"
+    | "publicUrl"
+    | "trustsIssuer"
+    | "issuerKeys"
+    | "node"
+    | "acceptsPeer"
+    | "stores"
   >,
 ) {
   return async function (

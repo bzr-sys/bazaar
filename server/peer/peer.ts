@@ -14,6 +14,7 @@ import express from "express";
 import Joi from "joi";
 import type { ServerConfig } from "../types/config.ts";
 import { err, ok, type Result } from "../types/result.ts";
+import type { DbError } from "../types/db-error.ts";
 import { serverId } from "../oauth2/signed.ts";
 import { rateLimitNames } from "../limits/constants.ts";
 import {
@@ -21,6 +22,7 @@ import {
   takeCalls,
   type Answer,
   type CallApi,
+  type CallArgs,
   type CallRefusal,
 } from "../node/calls.ts";
 import type { UserRecord } from "../types/db-records.ts";
@@ -99,11 +101,98 @@ export async function endFormerPeersLogins(config: ServerConfig) {
   }
 }
 
+/** Takes one kind of call from peers (`takeCalls`) */
+export type TakeCall = ReturnType<typeof takeCalls>;
+
+/** Make `call` at `peer`, signed by this server */
+export async function callPeer<T>(
+  config: Pick<ServerConfig, "publicUrl" | "serverKey">,
+  peer: string,
+  call: string,
+  args: CallArgs,
+): Promise<Result<T, CallRefusal>> {
+  const self = config.publicUrl?.();
+  if (self == null || config.serverKey == null) {
+    return err({ status: 0, message: "This server has no public URL" });
+  }
+  return sendCall<T>(config.serverKey, self, peer, call, args, peerApi);
+}
+
+/** What has an ID here */
+export interface IdHolder {
+  kind: "user" | "peerApp" | "team" | "org" | "app";
+  /** A peer's user, app or team: that peer */
+  home?: string;
+}
+
+/**
+ * What has this ID here, if anything: a user (`home` when a peer's), a
+ * peer's app, a team (`home` when a peer's copy), an org or an app. IDs
+ * name DBs, so one ID is one owner's.
+ */
+export async function idHolder(
+  config: Pick<ServerConfig, "stores">,
+  id: string,
+): Promise<Result<IdHolder | null, DbError>> {
+  const local = localStores(config.stores);
+  const user = await local.users.getById(id);
+  if (!user.success) return user;
+  if (user.value != null) {
+    return ok({
+      kind: "user",
+      ...(user.value.home != null && { home: user.value.home }),
+    });
+  }
+  const app = await local.peerApps.getById(id);
+  if (!app.success) return app;
+  if (app.value != null) return ok({ kind: "peerApp", home: app.value.server });
+  const team = await local.teams.getById(id);
+  if (!team.success) return team;
+  if (team.value != null) {
+    return ok({
+      kind: "team",
+      ...(team.value.home != null && { home: team.value.home }),
+    });
+  }
+  const org = await local.orgs.getById(id);
+  if (!org.success) return org;
+  if (org.value != null) return ok({ kind: "org" });
+  const own = await local.apps.getById(id);
+  if (!own.success) return own;
+  return ok(own.value != null ? { kind: "app" } : null);
+}
+
+/**
+ * The peer that keeps `ownerId`'s data: a peer's user's home, a peer's app's
+ * or team's server. Undefined for this server's owners (and unknown IDs)
+ */
+export async function peerDataAt(
+  config: Pick<ServerConfig, "stores">,
+  ownerId: string,
+): Promise<string | undefined> {
+  const local = localStores(config.stores);
+  // Most owners are teams (a user's primary team has their ID)
+  const team = await local.teams.getById(ownerId);
+  if (team.success && team.value != null) {
+    if (team.value.home != null) return team.value.home;
+    if (team.value.ownerType !== "user" || !team.value.primary)
+      return undefined;
+    const user = await local.users.getById(ownerId);
+    return user.success ? (user.value?.home ?? undefined) : undefined;
+  }
+  const app = await local.peerApps.getById(ownerId);
+  return app.success ? (app.value?.server ?? undefined) : undefined;
+}
+
 /** The calls a peer takes */
-export function peerCallsRouter(config: ServerConfig): express.Router {
+export function peerCallsRouter(
+  config: ServerConfig,
+  ...more: ((take: TakeCall) => void)[]
+): express.Router {
   const router = express.Router();
   router.use(express.json({ limit: "100kb" }));
   const take = takeCalls(router, config, peerApi);
+  for (const calls of more) calls(take);
 
   // A peer makes itself known, with a call signed by its key
   take<Record<string, never>>(

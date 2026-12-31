@@ -115,7 +115,7 @@ export const initiatePeerLogin = function (config: ServerConfig) {
   };
 };
 
-interface PeerUser {
+export interface PeerUser {
   id: string;
   handle: string;
   name: string;
@@ -193,6 +193,20 @@ export async function peerUser(
   if (failed != null) {
     return err({ status: 401, message: peerLoginFailedMessage });
   }
+  const user = peerUserOf(peer, claims);
+  return user == null
+    ? err({ status: 401, message: peerLoginFailedMessage })
+    : ok(user);
+}
+
+/**
+ * `peer`'s user as it names them (ID token claims, or a call's `from`): ID,
+ * handle there and name. Null when they aren't a user by this server's rules
+ */
+export function peerUserOf(
+  peer: string,
+  claims: { sub?: unknown; preferred_username?: unknown; name?: unknown },
+): PeerUser | null {
   const { sub, preferred_username, name } = claims;
   const handle = handleValidation.required().validate(preferred_username);
   if (
@@ -202,14 +216,14 @@ export async function peerUser(
     typeof name !== "string" ||
     name === ""
   ) {
-    return err({ status: 401, message: peerLoginFailedMessage });
+    return null;
   }
-  return ok({
+  return {
     id: sub,
     handle: peerHandle(handle.value as string, peer),
     name: peerName(name),
     home: peer,
-  });
+  };
 }
 
 /** The account here of the peer's user: made on their first login, kept up to date */
@@ -222,14 +236,15 @@ export async function peerAccount(
   if (!found.success) return err({ status: 500, message: found.error.message });
   if (found.value == null) {
     // Nor a team's, org's or app's ID: they name DBs too
-    const [team, org] = await Promise.all([
+    const [team, org, app] = await Promise.all([
       local.teams.getById(user.id),
       local.orgs.getById(user.id),
+      local.peerApps.getById(user.id),
     ]);
-    if (!team.success || !org.success) {
+    if (!team.success || !org.success || !app.success) {
       return err({ status: 500, message: "Account not checked" });
     }
-    if (team.value != null || org.value != null) {
+    if (team.value != null || org.value != null || app.value != null) {
       return err({ status: 409, message: takenAccountMessage });
     }
     const created = await createRemoteUser(config.stores, user);

@@ -6,10 +6,12 @@
  * takes it (`closeWanted`, every 5 minutes).
  */
 import type { ServerConfig } from "../types/config.ts";
-import type { VouchRecord } from "../types/db-records.ts";
+import type { UserRecord, VouchRecord } from "../types/db-records.ts";
+import { err, ok, type Result } from "../types/result.ts";
+import { localStores } from "../bazaar/stores.ts";
 import type { CallArgs } from "../node/calls.ts";
 import { sendCall } from "../node/calls.ts";
-import { peerApi } from "./peer.ts";
+import { callPeer, peerApi } from "./peer.ts";
 import { logger } from "../logger.ts";
 import { safeTry } from "../utils/safe-try.ts";
 
@@ -35,6 +37,45 @@ export async function vouched(
   if (!inserted.success && inserted.error.type !== "DUPLICATE_ID") {
     log.warn({ userId, peer }, "Vouch not kept");
   }
+}
+
+/** When this server last told a peer of a user (`vouchAt`) */
+const told = new Map<string, number>();
+const TELL_AGAIN_MS = 60 * 60 * 1000;
+
+/** How a call names this server's user to a peer: as an ID token would */
+export const asPeerUser = (
+  user: Pick<UserRecord, "id" | "handle" | "name">,
+) => ({
+  sub: user.id,
+  preferred_username: user.handle,
+  name: user.name,
+});
+
+/**
+ * Tell `peer` of this server's user `userId` (`users.upsert`), so it takes
+ * server tokens for them, and keep the vouch. Again after an hour
+ */
+export async function vouchAt(
+  config: HomeConfig,
+  userId: string,
+  peer: string,
+): Promise<Result<void, { message: string }>> {
+  const key = `${userId} ${peer}`;
+  const at = told.get(key);
+  if (at != null && Date.now() - at < TELL_AGAIN_MS) return ok(undefined);
+  const user = await localStores(config.stores).users.getById(userId);
+  if (!user.success) return err({ message: user.error.message });
+  if (user.value == null) return err({ message: "User does not exist" });
+  const answer = await callPeer(config, peer, "users.upsert", {
+    user: asPeerUser(user.value),
+  });
+  if (!answer.success) {
+    return err({ message: `${peer}: ${answer.error.message}` });
+  }
+  await vouched(config, userId, peer);
+  told.set(key, Date.now());
+  return ok(undefined);
 }
 
 /** Make `call` at a peer for its vouch; whether it took it */

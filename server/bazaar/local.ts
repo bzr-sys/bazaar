@@ -11,6 +11,7 @@ import type {
   HandleRecord,
   SlugRecord,
   PeerRecord,
+  PeerAppRecord,
   VouchRecord,
   EmailRecord,
   DomainRecord,
@@ -42,6 +43,7 @@ export interface LocalStores {
   handles: FullStore<HandleRecord>;
   slugs: FullStore<SlugRecord>;
   peers: FullStore<PeerRecord>;
+  peerApps: FullStore<PeerAppRecord>;
   vouches: FullStore<VouchRecord>;
   emails: FullStore<EmailRecord>;
   contacts: FullStore<Contact>;
@@ -100,6 +102,7 @@ export function createLocalStores(
     handles: t(n.handles),
     slugs: t(n.slugs),
     peers: t(n.peers),
+    peerApps: t(n.peerApps),
     vouches: t(n.vouches),
     emails: t(n.emails),
     contacts: t(n.contacts),

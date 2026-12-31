@@ -274,6 +274,8 @@ export function nodeLink(opts: {
 export const tokensOnlyMessage =
   "This server takes server tokens only: update @bzr/bazaar";
 export const notPlacedMessage = "This server doesn't keep this owner's data";
+export const ownerElsewhereMessage =
+  "Another server keeps this owner's data: open a context for it";
 export const dataElsewhereMessage =
   "Your data is on another server: update @bzr/bazaar to reach it";
 export const nodeEventMessage = (event: string) =>
@@ -313,7 +315,10 @@ export const elsewhere = (
  * server not a user whose own data is elsewhere (`ownAt`: where, if known).
  */
 export async function dataRefusal(
-  config: Pick<ServerConfig, "node" | "publicUrl" | "getDataLocation">,
+  config: Pick<
+    ServerConfig,
+    "node" | "publicUrl" | "getDataLocation" | "acceptsPeer"
+  >,
   userId: string,
   ownerId: string | undefined,
   ownAt?: string | null,
@@ -328,7 +333,14 @@ export async function dataRefusal(
       ? { type: ErrorTypes.DatabaseDoesNotExist, message: notPlacedMessage }
       : null;
   }
-  if (owner !== userId) return null;
+  if (owner !== userId) {
+    // Another owner's data a peer keeps: that peer serves it (peer/)
+    if (config.acceptsPeer == null) return null;
+    const there = await config.getDataLocation({ ownerId: owner });
+    return elsewhere(config, there)
+      ? { type: ErrorTypes.NoPermission, message: ownerElsewhereMessage }
+      : null;
+  }
   const at =
     ownAt !== undefined
       ? (ownAt ?? undefined)

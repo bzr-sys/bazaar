@@ -1,9 +1,13 @@
 import {
+  isPeer,
+  peerDataAt,
   endFormerPeersLogins,
   peerApiPath,
   peerCallsRouter,
 } from "./peer/peer.ts";
 import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
+import { userCalls } from "./peer/users.ts";
+import { appCalls } from "./peer/apps.ts";
 import { retryCloses, RETRY_CLOSE_MS } from "./peer/home.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -141,6 +145,16 @@ export const server = function (config: ServerConfig): http.Server {
   if (node != null) {
     config.trustsIssuer ??= (iss) => iss === serverId(node.main);
   }
+  // Peers: their server tokens for their own users (oauth2/signed.ts), and
+  // the data of owners they keep
+  if (config.acceptsPeer != null) {
+    const trusts = config.trustsIssuer;
+    config.trustsIssuer = async (iss) =>
+      (await trusts?.(iss)) === true || (await isPeer(config, iss));
+    const dataAt = config.getDataLocation;
+    config.getDataLocation = async (opts) =>
+      (await dataAt(opts)) ?? (await peerDataAt(config, opts.ownerId));
+  }
   config.issuerKeys ??= issuerKeys(() => ({
     iss: config.publicUrl?.(),
     key: ownKey,
@@ -242,7 +256,10 @@ export const server = function (config: ServerConfig): http.Server {
     if (config.acceptsPeer != null) {
       setInterval(() => void retryCloses(config), RETRY_CLOSE_MS).unref();
     }
-    app.use(peerApiPath, peerCallsRouter(config));
+    app.use(
+      peerApiPath,
+      peerCallsRouter(config, userCalls(config), appCalls(config)),
+    );
     app.get("/.well-known/openid-configuration", providerMetadata(config));
   }
 

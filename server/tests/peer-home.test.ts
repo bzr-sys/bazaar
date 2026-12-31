@@ -1,0 +1,469 @@
+/**
+ * Peers, each its users' home: a user's data stays at their home, whichever
+ * peer's app they use (peer/). Two real servers that are each other's peers
+ * (`home` on the backend under test, `peer` on its own in-memory DBs), and
+ * a third for refusals.
+ */
+import request from "supertest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { randomUUID } from "node:crypto";
+import { io, type Socket } from "socket.io-client";
+import { GranteeType } from "@bzr/bazaar-types";
+
+import { server } from "../server.ts";
+import type { ServerConfig } from "../types/config.ts";
+import { AppData } from "../appdata/index.ts";
+import {
+  createBazaarStores,
+  localStores,
+  type BazaarStores,
+} from "../bazaar/stores.ts";
+import { createLocalStores } from "../bazaar/local.ts";
+import { migrateBazaar } from "../db/lifecycle/migrate.ts";
+import { getMockDbFactory } from "../db/factory/mock.ts";
+import { unwrap } from "../types/result.ts";
+import { hashSecret } from "../utils/secret-hash.ts";
+import {
+  accessTokenType,
+  issueServerToken,
+  appTokenScope,
+  notIssuersUserMessage,
+  serverKey,
+  tokenExchangeGrant,
+  type ServerKey,
+} from "../oauth2/signed.ts";
+import { sendCall } from "../node/calls.ts";
+import { ownerElsewhereMessage } from "../node/node.ts";
+import { peerApi } from "../peer/peer.ts";
+import { asPeerUser } from "../peer/home.ts";
+import { notAUserMessage } from "../peer/users.ts";
+import { takenAccountMessage } from "../peer/login.ts";
+import { notAPeerAppMessage, takenAppIdMessage } from "../peer/apps.ts";
+import { appsAtHomeMessage } from "../controllers/oauth2.ts";
+import { ErrorTypes } from "../errors/api.ts";
+import { getDbCases } from "./helpers/db-cases.ts";
+import { useTestContextOnce } from "./helpers/context.ts";
+import { challenge, codeVerifier } from "./helpers/pkce.ts";
+
+const listen = (s: http.Server) =>
+  new Promise<string>((resolve) =>
+    s.listen(0, () =>
+      resolve(`http://localhost:${(s.address() as AddressInfo).port}`),
+    ),
+  );
+
+const redirectUri = "http://localhost:3000/callback";
+
+for (const { factory, name } of getDbCases()) {
+  describe(`Peers: data at home - ${name}`, () => {
+    const ctx = useTestContextOnce({ factory });
+    /** home: Alice's server; peer: Bob's, with Bob's app; other: a third peer */
+    const urls = { home: "", peer: "", other: "" };
+    const keys = {} as Record<keyof typeof urls, ServerKey>;
+    const stores = {} as Record<keyof typeof urls, BazaarStores>;
+    const servers: http.Server[] = [];
+    const sockets: Socket[] = [];
+    /** The peer's app, and its owner */
+    const appId = randomUUID();
+    let bob: { id: string; token: string };
+    let sessions = 0;
+
+    async function start(which: keyof typeof urls, accepts: string[]) {
+      let s: BazaarStores = ctx().stores;
+      let appData = ctx().appData;
+      if (which !== "home") {
+        const f = getMockDbFactory();
+        const bazaar = await f.openTable("bazaar");
+        unwrap(await migrateBazaar(bazaar));
+        const own = createBazaarStores(createLocalStores(bazaar), () => data);
+        const data: AppData = new AppData(f, own);
+        s = own;
+        appData = data;
+      }
+      keys[which] = unwrap(serverKey());
+      stores[which] = s;
+      const srv = server({
+        ...ctx().serverConfig,
+        stores: s,
+        appData,
+        frontendDir: "./",
+        publicUrl: () => urls[which],
+        serverKey: keys[which],
+        issuerKeys: undefined,
+        trustsIssuer: undefined,
+        getDataLocation: async () => undefined,
+        acceptsPeer: (url: string) =>
+          accepts.map((a) => urls[a as keyof typeof urls]).includes(url),
+      } as ServerConfig);
+      servers.push(srv);
+      urls[which] = await listen(srv);
+    }
+
+    /** A dashboard login at `at`: its token and the user's ID */
+    const dashboard = async (at: string, handle: string) => {
+      const res = await request(at)
+        .post("/api/v1/auth/dev-login")
+        .send({ email: `${handle}@example.com`, handle, name: handle });
+      expect(res.status).toBe(200);
+      const token = res.body.token as string;
+      const me = await request(at)
+        .get("/api/v1/users")
+        .set("Authorization", `Bearer ${token}`);
+      return { token, id: me.body.id as string };
+    };
+
+    /** A login of the app at `which` for `userId`: its token */
+    const appToken = async (which: keyof typeof urls, userId: string) => {
+      const token = `ph-login-${++sessions}`;
+      unwrap(
+        await stores[which].sessions.insert({
+          userId,
+          appId,
+          accessTokenHash: hashSecret(token),
+          accessTokenExpiresAt: new Date(Date.now() + 86_400_000),
+          created: new Date(),
+        }),
+      );
+      return token;
+    };
+
+    beforeAll(async () => {
+      await start("home", ["peer", "other"]);
+      await start("peer", ["home", "other"]);
+      await start("other", ["home", "peer"]);
+      bob = await dashboard(urls.peer, "bobby");
+      unwrap(
+        await stores.peer.apps.insert({
+          id: appId,
+          ownerId: bob.id,
+          name: "Bob's app",
+          url: "http://localhost:3000",
+          redirectUris: [redirectUri],
+        }),
+      );
+    });
+
+    afterAll(() => {
+      for (const s of sockets) s.close();
+      for (const s of servers) s.close();
+    });
+
+    /** Connects; the refusal's message, or the socket */
+    const connect = (at: string, token: string) =>
+      new Promise<Socket | string>((resolve) => {
+        const socket = io(at, {
+          auth: { token },
+          reconnection: false,
+          transports: ["websocket"],
+        });
+        sockets.push(socket);
+        socket.on("connect", () => resolve(socket));
+        socket.on("connect_error", (e) => resolve(e.message));
+      });
+    const connected = async (at: string, token: string) => {
+      const socket = await connect(at, token);
+      if (typeof socket === "string") throw new Error(socket);
+      return socket;
+    };
+    const call = (socket: Socket, event: string, payload: unknown) =>
+      new Promise<Record<string, unknown>>((resolve) =>
+        socket.emit(event, payload, resolve),
+      );
+
+    /** The app's login at the home, through its consent page: the token answer */
+    async function appLogin(token: string) {
+      const app = await request(urls.home)
+        .get(`/api/v1/oauth2/app/${appId}`)
+        .query({ server: urls.peer });
+      expect(app.body).toEqual({
+        data: { id: appId, name: "Bob's app", server: urls.peer },
+      });
+      const authorized = await request(urls.home)
+        .post("/api/v1/oauth2/authorize")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          client_id: appId,
+          server: urls.peer,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          state: "s",
+          ...challenge,
+        });
+      expect(authorized.body.error).toBeUndefined();
+      const back = new URL(authorized.body.redirectURL as string);
+      expect(back.origin + back.pathname).toBe(redirectUri);
+      // Swapped at the home, which says so
+      expect(back.searchParams.get("iss")).toBe(urls.home);
+      return request(urls.home)
+        .post("/api/v1/oauth2/token")
+        .type("form")
+        .send({
+          grant_type: "authorization_code",
+          code: back.searchParams.get("code"),
+          client_id: appId,
+          redirect_uri: redirectUri,
+          code_verifier: codeVerifier,
+        });
+    }
+
+    /** A server token from the home for the peer */
+    const exchange = (subject: string, audience = urls.peer) =>
+      request(urls.home).post("/api/v1/oauth2/token").send({
+        grant_type: tokenExchangeGrant,
+        subject_token_type: accessTokenType,
+        subject_token: subject,
+        audience,
+      });
+
+    it("logs a user in to a peer's app at their home", async () => {
+      const alice = await dashboard(urls.home, "alice");
+      const res = await appLogin(alice.token);
+      expect(res.status).toBe(200);
+      // The API is the home's; the app's market is at its server
+      expect(res.body).toMatchObject({
+        api_uri: urls.home,
+        app_uri: urls.peer,
+      });
+      expect(
+        unwrap(await localStores(stores.home).peerApps.getById(appId)),
+      ).toMatchObject({
+        server: urls.peer,
+        name: "Bob's app",
+        redirectUris: [redirectUri],
+      });
+      // An unknown redirect URI: refused, as for the home's own apps
+      const wrong = await request(urls.home)
+        .post("/api/v1/oauth2/authorize")
+        .set("Authorization", `Bearer ${alice.token}`)
+        .send({
+          client_id: appId,
+          server: urls.peer,
+          redirect_uri: "http://localhost:3000/elsewhere",
+          response_type: "code",
+          state: "s",
+          ...challenge,
+        });
+      expect(wrong.body.error.message).toMatch(/`redirect_uri` does not match/);
+    });
+
+    it("asks only peers for their apps, and keeps no app with another owner's ID", async () => {
+      const stranger = await request(urls.home)
+        .get(`/api/v1/oauth2/app/${appId}`)
+        .query({ server: "http://localhost:1" });
+      expect(stranger.body).toEqual({
+        error: { message: notAPeerAppMessage },
+      });
+      // The other peer naming its app by a user's ID here
+      const alice = await dashboard(urls.home, "alicia");
+      const other = await request(urls.home)
+        .get(`/api/v1/oauth2/app/${alice.id}`)
+        .query({ server: urls.other });
+      expect(other.body).toEqual({ error: { message: takenAppIdMessage } });
+      // Or by the peer's app's
+      const taken = await request(urls.home)
+        .get(`/api/v1/oauth2/app/${appId}`)
+        .query({ server: urls.other });
+      expect(taken.body).toEqual({ error: { message: takenAppIdMessage } });
+    });
+
+    it("sends a peer's user to their home for app logins", async () => {
+      const alice = await dashboard(urls.home, "alissa");
+      // Known at the peer, logged in to its dashboard
+      unwrap(
+        await sendCall(
+          keys.home,
+          urls.home,
+          urls.peer,
+          "users.upsert",
+          { user: asPeerUser({ ...alice, handle: "alissa", name: "Alissa" }) },
+          peerApi,
+        ),
+      );
+      const { dashboardToken } = await import("../controllers/login.ts");
+      const token = unwrap(
+        await dashboardToken(
+          { stores: stores.peer } as ServerConfig,
+          alice.id,
+          "127.0.0.1",
+        ),
+      );
+      const res = await request(urls.peer)
+        .post("/api/v1/oauth2/authorize")
+        .set("Authorization", `Bearer ${token}`)
+        .send({
+          client_id: appId,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          state: "s",
+          ...challenge,
+        });
+      expect(res.body).toEqual({
+        error: { message: appsAtHomeMessage, home: urls.home },
+      });
+    });
+
+    it("takes a peer's server tokens for its own users only", async () => {
+      const alice = await dashboard(urls.home, "alina");
+      const login = (await appLogin(alice.token)).body.access_token as string;
+      const swapped = await exchange(login);
+      expect(swapped.status).toBe(200);
+      // Known at the peer as the home's, and the home knows it vouched
+      expect(
+        unwrap(await localStores(stores.peer).users.getById(alice.id)),
+      ).toMatchObject({
+        home: urls.home,
+        handle: `alina@${new URL(urls.home).host}`,
+      });
+      expect(
+        unwrap(
+          await stores.home.vouches.getAll({ filter: { userId: alice.id } }),
+        ),
+      ).toMatchObject([{ peer: urls.peer }]);
+      const socket = await connect(urls.peer, swapped.body.access_token);
+      expect(typeof socket).not.toBe("string");
+
+      // The home's token for the peer's own user, or one it never named
+      for (const sub of [bob.id, randomUUID()]) {
+        const forged = issueServerToken(keys.home, {
+          iss: urls.home,
+          sub,
+          aud: urls.peer,
+          app: appId,
+          scope: appTokenScope,
+          sid: "s",
+        });
+        expect(await connect(urls.peer, forged.token)).toBe(
+          notIssuersUserMessage,
+        );
+        const rest = await request(urls.peer)
+          .get("/sdk-api/v1/files/some-file")
+          .set("Authorization", `Bearer ${forged.token}`);
+        expect([rest.status, rest.body.message]).toEqual([
+          401,
+          notIssuersUserMessage,
+        ]);
+      }
+      // Another peer's token for the home's user
+      const other = issueServerToken(keys.other, {
+        iss: urls.other,
+        sub: alice.id,
+        aud: urls.peer,
+        app: appId,
+        scope: appTokenScope,
+        sid: "s",
+      });
+      expect(await connect(urls.peer, other.token)).toBe(notIssuersUserMessage);
+    });
+
+    it("sends contexts of a peer's owners to that peer, and serves none of their data", async () => {
+      const alice = await dashboard(urls.home, "alivia");
+      const login = (await appLogin(alice.token)).body.access_token as string;
+      // The home knows Bob from his server
+      unwrap(
+        await sendCall(
+          keys.peer,
+          urls.peer,
+          urls.home,
+          "users.upsert",
+          { user: asPeerUser({ ...bob, handle: "bobby", name: "Bob" }) },
+          peerApi,
+        ),
+      );
+      const socket = await connected(urls.home, login);
+      expect(
+        await call(socket, "v1:createContext", { ownerId: bob.id }),
+      ).toMatchObject({ uri: urls.peer });
+      // The app's own DB is at its server
+      expect(
+        await call(socket, "v1:createContext", { ownerId: appId }),
+      ).toMatchObject({ uri: urls.peer });
+      // Her own here
+      expect(
+        (await call(socket, "v1:createContext", { ownerId: alice.id })).uri,
+      ).toBeUndefined();
+      expect(
+        (
+          await call(socket, "v1:collection:getAll", {
+            collectionName: "notes",
+            ownerId: bob.id,
+          })
+        ).error,
+      ).toEqual({
+        type: ErrorTypes.NoPermission,
+        message: ownerElsewhereMessage,
+      });
+    });
+
+    it("lets a user of the home open a peer's owner's data there", async () => {
+      const alice = await dashboard(urls.home, "aliyah");
+      const login = (await appLogin(alice.token)).body.access_token as string;
+      const token = (await exchange(login)).body.access_token as string;
+      // Bob shares his notes, at his server
+      const bobs = await connected(urls.peer, await appToken("peer", bob.id));
+      expect(
+        (await call(bobs, "v1:collections:create", { collectionName: "notes" }))
+          .error,
+      ).toBeUndefined();
+      await call(bobs, "v1:collection:insertOne", {
+        collectionName: "notes",
+        doc: { id: "n1", text: "for Aliyah" },
+      });
+      expect(
+        (
+          await call(bobs, "v1:permissions:create", {
+            permission: {
+              collectionName: "notes",
+              granteeType: GranteeType.USER,
+              granteeId: alice.id,
+              types: ["read"],
+            },
+          })
+        ).error,
+      ).toBeUndefined();
+      const hers = await connected(urls.peer, token);
+      expect(
+        await call(hers, "v1:collection:getAll", {
+          collectionName: "notes",
+          ownerId: bob.id,
+        }),
+      ).toMatchObject({ data: [{ id: "n1", text: "for Aliyah" }] });
+    });
+
+    it("takes a peer's user from that peer only", async () => {
+      const alice = await dashboard(urls.home, "alix");
+      const upsert = (key: ServerKey, from: string, user: unknown) =>
+        sendCall(key, from, urls.peer, "users.upsert", { user }, peerApi);
+      unwrap(
+        await upsert(
+          keys.home,
+          urls.home,
+          asPeerUser({ ...alice, handle: "alix", name: "Alix" }),
+        ),
+      );
+      // Another peer naming her, or the peer's own user
+      for (const id of [alice.id, bob.id]) {
+        expect(
+          await upsert(
+            keys.other,
+            urls.other,
+            asPeerUser({ id, handle: "taker", name: "Taker" }),
+          ),
+        ).toEqual({
+          success: false,
+          error: { status: 409, message: takenAccountMessage },
+        });
+      }
+      expect(
+        await upsert(keys.home, urls.home, {
+          sub: "../x",
+          preferred_username: "x",
+          name: "X",
+        }),
+      ).toEqual({
+        success: false,
+        error: { status: 400, message: notAUserMessage },
+      });
+    });
+  });
+}

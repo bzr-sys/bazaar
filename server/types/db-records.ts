@@ -59,6 +59,11 @@ export interface TeamRecord {
   createdAt: string | Date;
   dbStorageUsedBytes?: number;
   blobStorageUsedBytes?: number;
+  /**
+   * A copy of a peer's team that one of this server's users is in: the
+   * peer's URL (peer/teams.ts). Managed there; never written here otherwise
+   */
+  home?: string;
 }
 
 /** domains: verified sending domains for organizations */
@@ -93,6 +98,21 @@ export interface VouchRecord {
   peer: string;
   /** The peer hasn't taken the user's logins ending yet */
   closeWanted?: boolean;
+}
+
+/**
+ * peer_apps: an app of a peer that this server's users log in to: what the
+ * peer said of it at the last login (`apps.get`, peer/apps.ts)
+ */
+export interface PeerAppRecord {
+  /** The app's ID */
+  id: string;
+  /** The peer that keeps it (its URL) */
+  server: string;
+  name: string;
+  url: string;
+  redirectUris: string[];
+  fetchedAt: string | Date;
 }
 
 /** handles: one row per user or org handle, so a handle can't be taken twice */

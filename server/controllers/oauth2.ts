@@ -23,6 +23,17 @@ import {
   getProfileStatus,
   profileIncompleteBody,
 } from "../middleware/profile-gate.ts";
+import {
+  fetchPeerApp,
+  loginApp,
+  noSuchAppMessage,
+  type LoginApp,
+} from "../peer/apps.ts";
+import { isPeer } from "../peer/peer.ts";
+import { vouchAt } from "../peer/home.ts";
+
+export const appsAtHomeMessage =
+  "Your account is on another server: log in to apps there";
 
 export const getApp = function (config: ServerConfig) {
   const stores = config.stores;
@@ -44,7 +55,18 @@ export const getApp = function (config: ServerConfig) {
         },
       }); // TODO add redirect URIs?
     }
-    return res.send({ error: { message: "Client does not exist." } });
+    // A peer's app, its server named (peer/apps.ts)
+    const server = str(req.query.server);
+    if (server != null) {
+      const peers = await fetchPeerApp(config, server, appId);
+      if (!peers.success) {
+        return res.send({ error: { message: peers.error.message } });
+      }
+      return res.send({
+        data: { id: appId, name: peers.value.name, server: peers.value.server },
+      });
+    }
+    return res.send({ error: { message: noSuchAppMessage } });
   };
 };
 
@@ -128,11 +150,28 @@ export const authorize = (config: ServerConfig) => {
 
     const clientId = str(body.client_id);
     if (clientId == null) return refuse("Missing parameter: `client_id`");
+    // A peer's user logs in to apps at their own server (peer/apps.ts)
+    const me = await stores.users.account(userId);
+    if (!me.success) {
+      return res.status(500).send({ error: { message: me.error.message } });
+    }
+    if (me.value?.home != null) {
+      return res.send({
+        error: { message: appsAtHomeMessage, home: me.value.home },
+      });
+    }
     const found = await stores.apps.getById(clientId);
     if (!found.success) {
       return res.status(500).send({ error: { message: found.error.message } });
     }
-    const app = found.value;
+    let app: LoginApp | null = found.value;
+    // A peer's: as it says now
+    const server = str(body.server);
+    if (app == null && server != null) {
+      const peers = await fetchPeerApp(config, server, clientId);
+      if (!peers.success) return refuse(peers.error.message);
+      app = peers.value;
+    }
     if (app == null) {
       return refuse("Invalid client: client credentials are invalid");
     }
@@ -194,6 +233,11 @@ export const authorize = (config: ServerConfig) => {
     back.searchParams.set("code", code);
     const state = str(body.state);
     if (state != null) back.searchParams.set("state", state);
+    // A peer's app swaps the code here, not at its own server (RFC 9207)
+    const self = config.publicUrl?.();
+    if (app.server != null && self != null) {
+      back.searchParams.set("iss", serverId(self));
+    }
     return res.send({
       data: { authorizationCode: code },
       redirectURL: back.href,
@@ -256,6 +300,11 @@ async function exchange(
   if (status === "missing") return refuse("User does not exist", 401);
   if (status === "incomplete") {
     return res.status(403).send({ error: profileIncompleteBody });
+  }
+  // A peer takes it only for a user it knows to be this server's
+  if (await isPeer(config, audience!)) {
+    const told = await vouchAt(config, login.userId, serverId(audience!));
+    if (!told.success) return refuse(told.error.message, 502);
   }
   const issued = issueServerToken(config.serverKey, {
     iss: serverId(self),
@@ -331,7 +380,7 @@ export const token = (config: ServerConfig) => {
     if (verifier == null || s256(verifier) !== auth.codeChallenge) {
       return refuse("Invalid grant: code verifier is invalid");
     }
-    const app = await stores.apps.getById(clientId);
+    const app = await loginApp(config, clientId);
     if (!app.success) return refuse(app.error.message, 500);
     if (app.value == null) {
       return refuse("Invalid client: client credentials are invalid");
@@ -367,6 +416,8 @@ export const token = (config: ServerConfig) => {
       // The API the app talks to with the token, when it isn't the one it asked
       ...(config.publicUrl?.() != null && { api_uri: config.publicUrl() }),
       ...(elsewhere(config, dataAt) && { data_uri: serverId(dataAt!) }),
+      // A peer's app: its own server, for its market (peer/apps.ts)
+      ...(app.value.server != null && { app_uri: app.value.server }),
     });
   };
 };

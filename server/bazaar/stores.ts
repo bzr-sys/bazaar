@@ -22,6 +22,7 @@ import type {
   HandleRecord,
   SlugRecord,
   PeerRecord,
+  PeerAppRecord,
   VouchRecord,
   EmailRecord,
   App,
@@ -550,6 +551,7 @@ interface Plain {
   handles: Pick<FullStore<HandleRecord>, "getById" | "insert" | "delete">;
   slugs: Pick<FullStore<SlugRecord>, "getById" | "insert" | "delete">;
   peers: Pick<FullStore<PeerRecord>, "getById" | "getAll" | "insert">;
+  peerApps: Pick<FullStore<PeerAppRecord>, "getById" | "insert" | "update">;
   vouches: Pick<FullStore<VouchRecord>, "getAll" | "insert" | "update">;
   emails: Pick<FullStore<EmailRecord>, "getById" | "insert" | "delete">;
   apps: Pick<FullStore<App>, "getById" | "getAll" | "insert" | "update">;
@@ -587,6 +589,7 @@ export function createBazaarStores(
     handles: local.handles,
     slugs: local.slugs,
     peers: local.peers,
+    peerApps: local.peerApps,
     vouches: local.vouches,
     emails: local.emails,
     apps: local.apps,
