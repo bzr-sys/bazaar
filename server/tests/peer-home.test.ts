@@ -43,6 +43,10 @@ import { takenAccountMessage } from "../peer/login.ts";
 import { notAPeerAppMessage, takenAppIdMessage } from "../peer/apps.ts";
 import { appsAtHomeMessage } from "../controllers/oauth2.ts";
 import { atHomeMessage } from "../middleware/auth.ts";
+import {
+  noSuchPermissionMessage,
+  notYourOwnerMessage,
+} from "../peer/grants.ts";
 import { noSuchRequestMessage, noSuchUserMessage } from "../peer/contacts.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -461,6 +465,97 @@ for (const { factory, name } of getDbCases()) {
           ownerId: bob.id,
         }),
       ).toMatchObject({ data: [{ id: "n1", text: "for Aliyah" }] });
+
+      // Her list of what she was granted is at her home, which asks Bob's
+      // server for the permission
+      expect(
+        unwrap(await stores.home.grantedPermissions.of(alice.id)),
+      ).toMatchObject([{ ownerId: bob.id, appId, server: urls.peer }]);
+      expect(unwrap(await stores.peer.grantedPermissions.of(alice.id))).toEqual(
+        [],
+      );
+      const atHome = await connected(urls.home, login);
+      const listed = await call(atHome, "v1:granted_permissions:list", {});
+      expect(listed).toMatchObject({
+        data: [
+          {
+            ownerId: bob.id,
+            permission: { collectionName: "notes", granteeId: alice.id },
+          },
+        ],
+      });
+      expect((listed.data as object[])[0]).not.toHaveProperty("server");
+
+      // Taken back: gone from her home
+      const permission = (
+        (await call(bobs, "v1:permissions:list", {})).data as {
+          id: string;
+          granteeId?: string;
+        }[]
+      ).find((p) => p.granteeId === alice.id);
+      expect(
+        (
+          await call(bobs, "v1:permissions:delete", {
+            permissionId: permission!.id,
+          })
+        ).error,
+      ).toBeUndefined();
+      expect(unwrap(await stores.home.grantedPermissions.of(alice.id))).toEqual(
+        [],
+      );
+    });
+
+    it("indexes grants only of the caller's owners, for its own users", async () => {
+      const ines = await dashboard(urls.home, "inesita");
+      const grant = {
+        granteeId: ines.id,
+        ownerId: bob.id,
+        appId,
+        permissionId: randomUUID(),
+      };
+      await tell("peer", "home", bob);
+      // Bob's data is at his server: another peer indexes nothing of his
+      expect(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.home,
+          "grants.index",
+          { grant },
+          peerApi,
+        ),
+      ).toEqual({
+        success: false,
+        error: { status: 403, message: notYourOwnerMessage },
+      });
+      // Nor for someone who isn't the home's
+      expect(
+        await sendCall(
+          keys.peer,
+          urls.peer,
+          urls.home,
+          "grants.index",
+          { grant: { ...grant, granteeId: bob.id } },
+          peerApi,
+        ),
+      ).toMatchObject({ success: false, error: { status: 404 } });
+      // Nor a permission of the home's owners for another server's user
+      expect(
+        await sendCall(
+          keys.other,
+          urls.other,
+          urls.home,
+          "grants.permission",
+          { grant: { ...grant, ownerId: ines.id } },
+          peerApi,
+        ),
+      ).toEqual({
+        success: false,
+        error: { status: 404, message: noSuchPermissionMessage },
+      });
+      expect(unwrap(await stores.home.grantedPermissions.of(ines.id))).toEqual(
+        [],
+      );
     });
 
     it("takes a peer's user from that peer only", async () => {

@@ -143,6 +143,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     ownerId: req("string"),
     appId: req("string"),
     permissionId: req("string"),
+    server: opt("string"),
   }),
   [n.links]: columns<LinkRecord>({
     ownerId: req("string"),

@@ -10,6 +10,7 @@ import { userCalls } from "./peer/users.ts";
 import { appCalls } from "./peer/apps.ts";
 import { contactCalls } from "./peer/contacts.ts";
 import { notificationCalls } from "./peer/notifications.ts";
+import { grantCalls } from "./peer/grants.ts";
 import { retryCloses, RETRY_CLOSE_MS } from "./peer/home.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
@@ -266,6 +267,7 @@ export const server = function (config: ServerConfig): http.Server {
         appCalls(config),
         contactCalls(config),
         notificationCalls(config),
+        grantCalls(config),
       ),
     );
     app.get("/.well-known/openid-configuration", providerMetadata(config));

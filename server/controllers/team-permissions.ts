@@ -18,8 +18,10 @@ import { ok } from "../types/result.ts";
 import {
   createRestHandler,
   sendResult,
+  sendNullable,
   sendResultOr404,
 } from "./handler-factory.ts";
+import { indexGrantWith, unindexGrantWith } from "../peer/grants.ts";
 
 /** An app team's DB only exists in its own app, as on the socket API */
 function appTeamDbError(team: TeamRecord, appId: string): string | undefined {
@@ -149,7 +151,7 @@ export const listTeamPermissionApps = createRestHandler(
  */
 export const createTeamPermission = createRestHandler(
   { schema: createPermissionSchema },
-  async ({ value, userId, stores, appData, req, res }) => {
+  async ({ value, userId, stores, config, appData, req, res }) => {
     const teamId = req.params.teamId!;
 
     const team = sendResultOr404(
@@ -204,7 +206,8 @@ export const createTeamPermission = createRestHandler(
       permission.granteeType === GranteeType.ORG ||
       permission.granteeType === GranteeType.TEAM;
     if (realGrantee && p.granteeId != null && p.granteeId !== "") {
-      await stores.grantedPermissions.insert({
+      // Stored with the grantee: at their home, for a peer's
+      await indexGrantWith(config, {
         granteeId: p.granteeId as string,
         ownerId: teamId,
         appId: value.appId,
@@ -222,7 +225,7 @@ export const createTeamPermission = createRestHandler(
  */
 export const deleteTeamPermission = createRestHandler(
   { schema: appIdQuerySchema, validateFrom: "query" },
-  async ({ value, userId, stores, appData, req, res }) => {
+  async ({ value, userId, stores, config, appData, req, res }) => {
     const teamId = req.params.teamId!;
     const permissionId = req.params.permissionId!;
 
@@ -252,18 +255,22 @@ export const deleteTeamPermission = createRestHandler(
     if (appDb === null) return;
     const appStores = appDb.stores;
 
-    // Delete associated granted_permissions
-    if (
-      sendResult(
-        res,
-        await stores.grantedPermissions.deleteEverywhere({
-          ownerId: teamId,
-          appId: value.appId,
-          permissionId: permissionId,
-        }),
-      ) === null
-    )
+    // Delete associated granted_permissions: a peer's grantee's at its home
+    const grant = { ownerId: teamId, appId: value.appId, permissionId };
+    const had = sendNullable(
+      res,
+      await appStores.permissions.getById(permissionId),
+    );
+    if (had === undefined) return;
+    const granteeId = had?.granteeId;
+    const ungranted =
+      granteeId != null && granteeId !== ""
+        ? await unindexGrantWith(config, { granteeId, ...grant })
+        : await stores.grantedPermissions.deleteEverywhere(grant);
+    if (!ungranted.success) {
+      res.status(500).json({ message: ungranted.error.message });
       return;
+    }
 
     // Delete the permission
     if (

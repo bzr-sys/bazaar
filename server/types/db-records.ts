@@ -224,6 +224,8 @@ export interface GrantedPermissionRecord {
   appId: string;
   permissionId: string;
   permission?: PermissionRecord;
+  /** Indexed by this peer, which keeps the owner's data (peer/grants.ts) */
+  server?: string;
 }
 
 /** Base fields shared by all permission records */

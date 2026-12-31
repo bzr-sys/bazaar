@@ -27,6 +27,7 @@ import type { BazaarStores } from "../bazaar/stores.ts";
 import type { ServerConfig } from "../types/config.ts";
 import type { SharingNotification } from "@bzr/bazaar-types";
 import { err, ok, type Result } from "../types/result.ts";
+import { indexGrantWith, unindexGrantWith } from "../peer/grants.ts";
 
 // ---------------------------------------------------------------------------
 // Joi schemas
@@ -157,8 +158,8 @@ export async function indexGrant(
   },
 ): Promise<Result<void>> {
   const { granteeId, ownerId, appId, permissionId, notification } = grant;
-  // Stored with the grantee
-  const inserted = await stores.grantedPermissions.insert({
+  // Stored with the grantee: at their home, for a peer's
+  const inserted = await indexGrantWith(config, {
     granteeId,
     ownerId,
     appId,
@@ -337,7 +338,7 @@ export const permissionsDelete = createHandler<PermissionsDeletePayload>(
       }
     } else {
       const deleteGrantedResult = hasGrantee
-        ? await stores.grantedPermissions.deleteOf(granteeId, grant)
+        ? await unindexGrantWith(config, { granteeId, ...grant })
         : await stores.grantedPermissions.deleteEverywhere(grant);
       if (!deleteGrantedResult.success) {
         callback({

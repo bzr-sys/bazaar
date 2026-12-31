@@ -7,6 +7,7 @@ import { pushNotifications } from "../push/deliver.ts";
 import { unrelated } from "./related.ts";
 import { blocked } from "./blocked.ts";
 import { loginApp } from "../peer/apps.ts";
+import { notifyAtHome } from "../peer/notifications.ts";
 
 export interface NotifyPermissionGrantedParams {
   stores: BazaarStores;
@@ -56,7 +57,24 @@ export async function notifyPermissionGranted(
     message = `${name} shared something with you in app ${appName}.`;
   }
 
-  const members = [...grantee.admins, ...grantee.members];
+  let members = [...grantee.admins, ...grantee.members];
+  // A peer's users: their home stores it, if it reaches them
+  const caller = await stores.users.getById(callerId);
+  const atPeers: string[] = [];
+  for (const id of members) {
+    const member = await stores.users.getById(id);
+    if (!member.success || member.value?.home == null) continue;
+    atPeers.push(id);
+    if (caller.success && caller.value != null && caller.value.home == null) {
+      await notifyAtHome(config, caller.value, member.value, {
+        appId,
+        message,
+        ...(path != null && { path }),
+        ...(push != null && { push }),
+      });
+    }
+  }
+  members = members.filter((id) => !atPeers.includes(id));
   const strangers = await unrelated(stores, callerId, appId, members);
   if (!strangers.success) return;
   const users: string[] = [];

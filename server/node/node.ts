@@ -20,7 +20,11 @@ import { getOwnerIdFromDb } from "../db/names.ts";
 import type { AppData, PermissionRef } from "../appdata/index.ts";
 import type { Route } from "../bazaar/partition.ts";
 import type { DbError } from "../types/db-error.ts";
-import type { PurchaseRecord, TeamRecord } from "../types/db-records.ts";
+import type {
+  PermissionRecord,
+  PurchaseRecord,
+  TeamRecord,
+} from "../types/db-records.ts";
 import { err, ok, type Result } from "../types/result.ts";
 import { serverId, type ServerKey } from "../oauth2/signed.ts";
 import type { ServerConfig } from "../types/config.ts";
@@ -396,3 +400,26 @@ const permissionRefSchema = Joi.object({
   appId: Joi.string().required(),
   permissionId: Joi.string().required(),
 });
+
+/**
+ * The permission of a grant whose owner a data node keeps, asked of the node;
+ * null if gone or the node can't say. For grants the owner's server doesn't
+ * hold (`grantedPermissions.permission` found none).
+ */
+export async function permissionOnNode(
+  config: ServerConfig,
+  ref: PermissionRef,
+): Promise<PermissionRecord | null> {
+  const self = config.publicUrl?.();
+  if (self == null || config.serverKey == null) return null;
+  const at = await config.getDataLocation({ ownerId: ref.ownerId });
+  if (!elsewhere(config, at)) return null;
+  const answer = await sendCall<{ permission: PermissionRecord | null }>(
+    config.serverKey,
+    self,
+    at!,
+    "permission",
+    { ownerId: ref.ownerId, appId: ref.appId, permissionId: ref.permissionId },
+  );
+  return answer.success ? answer.value.permission : null;
+}

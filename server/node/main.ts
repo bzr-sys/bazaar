@@ -8,7 +8,7 @@
 import express from "express";
 import Joi from "joi";
 import type { ServerConfig } from "../types/config.ts";
-import type { PermissionRecord, PurchaseRecord } from "../types/db-records.ts";
+import type { PurchaseRecord } from "../types/db-records.ts";
 import {
   serverId,
   verifyServerToken,
@@ -20,9 +20,9 @@ import {
   notificationSchema,
 } from "../api/permissions.ts";
 import { ErrorTypes } from "../errors/api.ts";
-import { sendCall, takeCalls, type Answer } from "./calls.ts";
-import { elsewhere, type MemberTeam, type OwnerSizes } from "./node.ts";
-import type { PermissionRef } from "../appdata/index.ts";
+import { takeCalls, type Answer } from "./calls.ts";
+import type { MemberTeam, OwnerSizes } from "./node.ts";
+import { unindexGrantWith } from "../peer/grants.ts";
 
 /** Whether `ownerId`'s data is on `node` */
 async function placedOn(
@@ -189,7 +189,7 @@ export function nodeCallsRouter(config: ServerConfig): express.Router {
       const { grantedPermissions } = config.stores;
       const deleted =
         granteeId != null
-          ? await grantedPermissions.deleteOf(granteeId, grant)
+          ? await unindexGrantWith(config, { granteeId, ...grant })
           : await grantedPermissions.deleteEverywhere(grant);
       if (!deleted.success) return failed(deleted.error.message);
       return { status: 200, body: {} };
@@ -213,27 +213,4 @@ export function nodeCallsRouter(config: ServerConfig): express.Router {
   );
 
   return router;
-}
-
-/**
- * The permission of a grant whose owner a data node keeps, asked of the node;
- * null if gone or the node can't say. For grants the owner's server doesn't
- * hold (`grantedPermissions.permission` found none).
- */
-export async function permissionOnNode(
-  config: ServerConfig,
-  ref: PermissionRef,
-): Promise<PermissionRecord | null> {
-  const self = config.publicUrl?.();
-  if (self == null || config.serverKey == null) return null;
-  const at = await config.getDataLocation({ ownerId: ref.ownerId });
-  if (!elsewhere(config, at)) return null;
-  const answer = await sendCall<{ permission: PermissionRecord | null }>(
-    config.serverKey,
-    self,
-    at!,
-    "permission",
-    { ownerId: ref.ownerId, appId: ref.appId, permissionId: ref.permissionId },
-  );
-  return answer.success ? answer.value.permission : null;
 }
