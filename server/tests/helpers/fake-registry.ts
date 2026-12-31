@@ -1,7 +1,8 @@
 /**
  * A registry for tests (peer/registry.ts): takes `register` with one of
- * `codes`, answers `servers.get` from `servers` (or `view`, per caller), and
- * tells a server that another was removed.
+ * `codes`, answers `servers.get` from `servers` (or `view`, per caller),
+ * keeps the users servers list (`users`), and tells a server that another
+ * was removed.
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -24,6 +25,13 @@ export interface Listed {
   tier: "backend" | "node";
 }
 
+export interface User {
+  id: string;
+  handle: string;
+  emailHash?: string;
+  home: string;
+}
+
 export interface FakeRegistry {
   url: string;
   key: ServerKey;
@@ -33,6 +41,8 @@ export interface FakeRegistry {
   codes: Set<string>;
   /** What `caller` is told about `url` (default: `servers`) */
   view?: (caller: string, url: string) => Listed | undefined;
+  /** The users servers listed, by ID */
+  users: Map<string, User>;
   /** How many `servers.get` it answered */
   asked: number;
   /** Tell `at` that `url` left */
@@ -79,6 +89,52 @@ export async function fakeRegistry(): Promise<FakeRegistry> {
       return { status: 200, body: { url, ...listed } };
     },
   );
+  const active = async (caller: string) =>
+    registry.servers.get(caller)?.active === true;
+  take<{ users: Omit<User, "home">[] }>(
+    "users.put",
+    Joi.object({
+      users: Joi.array()
+        .items(
+          Joi.object({
+            id: Joi.string().required(),
+            handle: Joi.string().required(),
+            emailHash: Joi.string(),
+          }),
+        )
+        .max(500)
+        .required(),
+    }),
+    active,
+    async (caller, { users }) => {
+      const refused: string[] = [];
+      for (const user of users) {
+        const known = registry.users.get(user.id);
+        if (known != null && known.home !== caller) refused.push(user.id);
+        else registry.users.set(user.id, { ...user, home: caller });
+      }
+      return { status: 200, body: refused.length > 0 ? { refused } : {} };
+    },
+  );
+  take<{ handle?: string; emailHash?: string }>(
+    "users.find",
+    Joi.object({ handle: Joi.string(), emailHash: Joi.string() }).xor(
+      "handle",
+      "emailHash",
+    ),
+    active,
+    async (_caller, by) => {
+      const found = [...registry.users.values()].filter((u) =>
+        by.handle != null
+          ? u.handle === by.handle
+          : u.emailHash === by.emailHash,
+      );
+      if (found.length > 1) return { status: 409, body: { error: "Several" } };
+      if (found[0] == null) return { status: 404, body: { error: "None" } };
+      const { id, handle, home } = found[0];
+      return { status: 200, body: { id, handle, home } };
+    },
+  );
   app.get(jwksPath, (_req, res) => {
     res.json(jwks(key));
   });
@@ -89,6 +145,7 @@ export async function fakeRegistry(): Promise<FakeRegistry> {
     url: `http://localhost:${(srv.address() as AddressInfo).port}`,
     key,
     servers: new Map(),
+    users: new Map(),
     codes: new Set(),
     asked: 0,
     remove: (at, url) =>

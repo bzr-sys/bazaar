@@ -101,6 +101,26 @@ export interface Extensions {
   onRevoked?(revoked: RevokedSockets): void | Promise<void>;
 }
 
+/** A user of some server, as a registry lists them */
+export interface ListedUser {
+  id: unknown;
+  /** `name@<their home's host>` */
+  handle: unknown;
+  home: unknown;
+}
+
+/** A directory of servers' users (peer/registry.ts) */
+export interface Registry {
+  /** A user by `name@host`, or by the `emailKey` of their email; null when none */
+  findUser(
+    by: { handle: string } | { emailHash: string },
+  ): Promise<ListedUser | null>;
+  /** List this server's users, so others find them */
+  putUsers(
+    users: { id: string; handle?: string; email?: string }[],
+  ): Promise<void>;
+}
+
 export interface ServerConfig {
   env: EnvType;
   /** The bazaar system DB's tables */
@@ -124,8 +144,12 @@ export interface ServerConfig {
    * (peer/registry.ts). None on a data node
    */
   acceptsPeer?: (url: string) => boolean | Promise<boolean>;
-  /** This server's admins' emails, lowercase (`SERVER_ADMINS`): they join it to a registry (peer/registry.ts) */
-  serverAdmins?: string[];
+  /**
+   * The directory of servers and their users (peer/registry.ts): finds a
+   * user of another server, and lists this server's. Set by `server()` when
+   * absent: the registry this server joined. None on a data node
+   */
+  registry?: Registry;
   /** Dashboard login through an OpenID Connect provider (not with `workos`) */
   oidc?: OidcConfig;
   /** Enables /auth/dev-login in prod, gated by the X-Dev-Login-Secret header. */

@@ -10,9 +10,12 @@ import {
   federates,
   joinRegistry,
   notARegistryMessage,
+  register,
   registryLink,
-  notServerAdminMessage,
 } from "../peer/registry.ts";
+import { noSuchAccountMessage } from "../peer/login.ts";
+import { emailKey } from "../utils/email-key.ts";
+import { createRemoteUser } from "../utils/users.ts";
 import request from "supertest";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContext } from "./helpers/context.ts";
@@ -159,60 +162,138 @@ for (const { factory, name } of getDbCases()) {
       ).toBe(false);
     });
 
-    it("is joined in the dashboard by this server's admins only", async () => {
-      const c = await config({ serverAdmins: ["ada@example.com"] });
-      const at = c.publicUrl!()!;
-      const token = async (handle: string, email: string) => {
-        const res = await request(at)
-          .post("/api/v1/auth/dev-login")
-          .send({ email, handle, name: handle });
-        expect(res.body).toMatchObject({ token: expect.any(String) });
-        return res.body.token as string;
-      };
-      const ada = await token("adaa", "Ada@example.com");
-      const bob = await token("bobb", "bob@example.com");
-      for (const t of [bob, ada.slice(1)]) {
-        const res = await request(at)
-          .get("/api/v1/registry")
-          .set("Authorization", `Bearer ${t}`);
-        expect(res.status).toBe(t === bob ? 403 : 401);
-        if (t === bob) expect(res.body.message).toBe(notServerAdminMessage);
-      }
-      const refused = await request(at)
-        .post("/api/v1/registry")
-        .set("Authorization", `Bearer ${bob}`)
-        .send({ registry: registry.url, code: "one" });
-      expect([refused.status, refused.body.message]).toEqual([
-        403,
-        notServerAdminMessage,
-      ]);
+    /** A user signed up at `at` by dev login: their token */
+    const signUp = async (at: string, email: string, handle?: string) => {
+      const res = await request(at)
+        .post("/api/v1/auth/dev-login")
+        .send({ email, ...(handle != null && { handle, name: handle }) });
+      expect(res.body).toMatchObject({ token: expect.any(String) });
+      return res.body.token as string;
+    };
 
-      const none = await request(at)
-        .get("/api/v1/registry")
-        .set("Authorization", `Bearer ${ada}`);
-      expect(none.body).toEqual({ registry: null });
+    it("lists all its users once it joins, then each who signs up", async () => {
+      const c = await config();
+      const at = c.publicUrl!()!;
+      const host = new URL(at).host;
+      await signUp(at, "Ada@example.com", "adaa");
+      // No handle yet: not signed up
+      const bea = await signUp(at, "bea@example.com");
+      // A peer's user: listed by their home
+      unwrap(
+        await createRemoteUser(c.stores, {
+          id: "0b0e7a52-8a3b-4b7e-9d43-5d6c7a1e2f30",
+          handle: "zedd@peer.example",
+          name: "Zed",
+          home: "https://peer.example",
+        }),
+      );
+      await signUp(at, "cid@example.com", "cidd");
+      // Not in a registry: no one listed, no peers
+      expect(registry.users.size).toBe(0);
       expect((await request(at).get("/api/v1/auth/config")).body.peers).toBe(
         undefined,
       );
+
       registry.codes.add("one");
-      const joined = await request(at)
-        .post("/api/v1/registry")
-        .set("Authorization", `Bearer ${ada}`)
-        .send({ registry: registry.url, code: " one " });
-      expect(joined.body).toEqual({ registry: registry.url });
-      const linked = await request(at)
-        .get("/api/v1/registry")
-        .set("Authorization", `Bearer ${ada}`);
-      expect(linked.body).toEqual({ registry: registry.url });
-      // Its users may log in at peers now, and theirs here
+      expect(unwrap(await register(c, registry.url, "one"))).toBe(registry.url);
+      expect(
+        [...registry.users.values()].sort((a, b) =>
+          a.handle.localeCompare(b.handle),
+        ),
+      ).toEqual([
+        {
+          id: expect.any(String),
+          handle: `adaa@${host}`,
+          emailHash: emailKey("ada@example.com"),
+          home: at,
+        },
+        {
+          id: expect.any(String),
+          handle: `cidd@${host}`,
+          emailHash: emailKey("cid@example.com"),
+          home: at,
+        },
+      ]);
       expect((await request(at).get("/api/v1/auth/config")).body.peers).toBe(
         true,
       );
-      const again = await request(at)
-        .post("/api/v1/registry")
-        .set("Authorization", `Bearer ${ada}`)
-        .send({ registry: registry.url, code: "one" });
-      expect([again.status, again.body.message]).toEqual([403, "No such code"]);
+
+      // Signing up now: listed at once
+      await signUp(at, "dan@example.com", "danny");
+      const done = await request(at)
+        .post("/api/v1/auth/complete-profile")
+        .set("Authorization", `Bearer ${bea}`)
+        .send({ handle: "beatrice", name: "Bea" });
+      expect(done.status).toBe(200);
+      expect([...registry.users.values()].map((u) => u.handle).sort()).toEqual([
+        `adaa@${host}`,
+        `beatrice@${host}`,
+        `cidd@${host}`,
+        `danny@${host}`,
+      ]);
+      // A user someone else's server listed isn't taken over
+      const ada = [...registry.users.values()].find((u) =>
+        u.handle.startsWith("adaa@"),
+      )!;
+      registry.users.set(ada.id, { ...ada, home: "https://peer.example" });
+      unwrap(
+        await register(c, registry.url, (registry.codes.add("two"), "two")),
+      );
+      expect(registry.users.get(ada.id)?.home).toBe("https://peer.example");
+    });
+
+    it("finds the home of a user of another server by handle or email", async () => {
+      const home = await config();
+      const here = await config();
+      const homeUrl = home.publicUrl!()!;
+      const at = here.publicUrl!()!;
+      await signUp(homeUrl, "ada@example.com", "adaa");
+      for (const [c, code] of [
+        [home, "one"],
+        [here, "two"],
+      ] as const) {
+        registry.codes.add(code);
+        unwrap(await register(c, registry.url, code));
+      }
+      const login = (account: string) =>
+        request(at).get("/api/v1/auth/peer").query({ account });
+      // Case and spaces don't count
+      for (const account of [
+        ` ADAA@${new URL(homeUrl).host}`,
+        "ada@example.com",
+        " ADA@example.com",
+      ]) {
+        const res = await login(account);
+        expect(res.status).toBe(200);
+        expect(res.body.server).toBe(homeUrl);
+        expect(res.body.url).toMatch(new RegExp(`^${homeUrl}/`));
+      }
+      for (const account of ["eve@example.com", "adaa@elsewhere.example"]) {
+        const res = await login(account);
+        expect([res.status, res.body.message]).toEqual([
+          404,
+          noSuchAccountMessage,
+        ]);
+      }
+      // Two homes with this email: neither
+      registry.users.set("9f8e7d6c-5b4a-4321-8fed-cba987654321", {
+        id: "9f8e7d6c-5b4a-4321-8fed-cba987654321",
+        handle: "ada@peer.example",
+        emailHash: emailKey("ada@example.com"),
+        home: "https://peer.example",
+      });
+      expect((await login("ada@example.com")).status).toBe(404);
+      // A home the registry no longer takes as a peer
+      registry.servers.set(homeUrl, { active: false, tier: "backend" });
+      const later = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.now() + CACHE_MS + 1);
+      try {
+        const res = await login(`adaa@${new URL(homeUrl).host}`);
+        expect(res.status).toBe(403);
+      } finally {
+        later.mockRestore();
+      }
     });
   });
 }

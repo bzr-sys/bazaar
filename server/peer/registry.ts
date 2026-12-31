@@ -1,25 +1,32 @@
 /**
- * The registry: the directory of the servers that federate. A server joins
- * one with a one-time code the registry gave its operator: one of its admins
- * (`SERVER_ADMINS`) enters it in the dashboard (`POST /registry`). It keeps
- * that one link (`registry` table). Each server
- * then asks the registry whether another is an active backend before taking
- * its calls, logins and server tokens (`registryPeers`, the default
- * `acceptsPeer`). Without a link a server federates with no one.
+ * The registry: the directory of the servers that federate, and of their
+ * users. Whoever runs a server joins it to one with a one-time code the
+ * registry gave them (`node register.ts <registry URL> <code>`); it keeps
+ * that one link (`registry` table). Each server then asks the registry
+ * whether another is an active backend before taking its calls, logins and
+ * server tokens (`registryPeers`, the default `acceptsPeer`), and lists its
+ * users there, so other servers find their home (`registryClient`, the
+ * default `registry`). Without a link a server federates with no one.
  *
  * The registry is never in the data path: servers then call each other
  * directly (peer/peer.ts). Calls to it are signed like peers' calls, at
  * `<registry>/registry/v1/<name>`, `typ` `registry-call+jwt`:
  * - `register { code }`: this server joins; `{}`.
- * - `servers.get { url }`: `{ active, tier }` of a server, 404 when it isn't
- *   in the registry. A peer is an active `"backend"`.
+ * - `servers.get { url }`: `{ url, active, tier }` of a server, 404 when it
+ *   isn't in the registry. A peer is an active `"backend"`.
+ * - `users.put { users: [{ id, handle, emailHash? }] }`: this server's
+ *   users (`handle` as `name@<this server's host>`, `emailHash` the
+ *   `emailKey` of their email), at most `PAGE` a call: all once it joined,
+ *   then each who signs up. `{ refused?: [id] }`.
+ * - `users.find { handle } | { emailHash }`: a user of any server:
+ *   `{ id, handle, home }`, 404 when none (409 when several have the email).
  *
  * The registry tells a server when another one is removed
  * (`servers.removed`, peer/peer.ts); else it shows within `CACHE_MS`.
  */
-import express from "express";
-import type { ServerConfig } from "../types/config.ts";
-import { authenticate } from "../middleware/auth.ts";
+import type { ListedUser, Registry, ServerConfig } from "../types/config.ts";
+import type { UserRecord } from "../types/db-records.ts";
+import { emailKey } from "../utils/email-key.ts";
 import { err, ok, type Result } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import { serverId } from "../oauth2/signed.ts";
@@ -27,6 +34,7 @@ import { sendCall, type CallApi, type CallRefusal } from "../node/calls.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { closeRevoked } from "../utils/revoked.ts";
 import { logger } from "../logger.ts";
+import { safeTry } from "../utils/safe-try.ts";
 
 export const registryApi: CallApi = {
   path: "/registry/v1",
@@ -233,57 +241,96 @@ export async function endFormerPeersLogins(
   }
 }
 
-export const notServerAdminMessage =
-  "Only this server's admins (SERVER_ADMINS) manage its registry";
+/** Users a `users.put` call takes at most */
+export const PAGE = 500;
 
-/** Whether the user is one of this server's admins (`serverAdmins`) */
-async function isServerAdmin(
-  config: Pick<ServerConfig, "stores" | "serverAdmins">,
-  user: string,
-): Promise<boolean> {
-  if (config.serverAdmins == null || config.serverAdmins.length === 0) {
-    return false;
-  }
-  const found = await localStores(config.stores).users.getById(user);
-  const email = found.success ? found.value?.email : undefined;
-  return email != null && config.serverAdmins.includes(email.toLowerCase());
+/** This server's user as the registry lists them */
+export function listing(
+  self: string,
+  user: Pick<UserRecord, "id" | "handle" | "email">,
+): { id: string; handle: string; emailHash?: string } {
+  return {
+    id: user.id,
+    handle: `${user.handle}@${new URL(self).host}`,
+    ...(user.email != null && { emailHash: emailKey(user.email) }),
+  };
 }
 
 /**
- * `/registry`, for this server's admins: GET the registry it joined, POST
- * `{ registry, code }` to join one
+ * The registry this server joined, by signed calls (the default
+ * `registry`): nothing without a link
  */
-export function registryRouter(config: ServerConfig): express.Router {
-  const router = express.Router();
-  // Dashboard logins only
-  router.use(authenticate(config));
-  router.use(async (req, res, next) => {
-    if (!(await isServerAdmin(config, req.user!))) {
-      res.status(403).json({ message: notServerAdminMessage });
-      return;
-    }
-    next();
-  });
-  router.get("/", async (_req, res) => {
+export function registryClient(
+  config: Pick<ServerConfig, "stores" | "publicUrl" | "serverKey">,
+): Registry {
+  /** Make `call` at the registry: its answer, null when there's none */
+  const ask = async <T>(call: string, args: Record<string, unknown>) => {
+    const self = config.publicUrl?.();
+    if (self == null || config.serverKey == null) return null;
     const link = await registryLink(config);
-    if (!link.success) {
-      res.status(500).json({ message: link.error.message });
-      return;
-    }
-    res.json({ registry: link.value });
-  });
-  router.post("/", async (req, res) => {
-    const { registry, code } = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof registry !== "string" || typeof code !== "string") {
-      res.status(400).json({ message: "Send { registry, code }" });
-      return;
-    }
-    const joined = await joinRegistry(config, registry, code.trim());
-    if (!joined.success) {
-      res.status(joined.error.status).json({ message: joined.error.message });
-      return;
-    }
-    res.json({ registry: joined.value });
-  });
-  return router;
+    if (!link.success || link.value == null) return null;
+    return sendCall<T>(
+      config.serverKey,
+      self,
+      link.value,
+      call,
+      args,
+      registryApi,
+    );
+  };
+  return {
+    async findUser(by) {
+      const found = await ask<ListedUser>("users.find", by);
+      if (found == null || found.success) return found?.value ?? null;
+      if (found.error.status !== 404) {
+        logger.warn({ error: found.error }, "Registry not asked");
+      }
+      return null;
+    },
+    async putUsers(users) {
+      const self = config.publicUrl?.();
+      if (self == null) return;
+      for (let i = 0; i < users.length; i += PAGE) {
+        const page = users.slice(i, i + PAGE).map((u) => listing(self, u));
+        const put = await ask<{ refused?: unknown }>("users.put", {
+          users: page,
+        });
+        if (put != null && !put.success) {
+          logger.warn({ error: put.error }, "Users not listed");
+        } else if (put != null && Array.isArray(put.value.refused)) {
+          logger.warn({ refused: put.value.refused }, "Users not listed");
+        }
+      }
+    },
+  };
+}
+
+/** List users who signed up here (handle set) at the registry; never throws */
+export async function listUsers(
+  config: Pick<ServerConfig, "registry">,
+  users: Pick<UserRecord, "id" | "handle" | "email" | "home">[],
+): Promise<void> {
+  const own = users.filter((u) => u.home == null && u.handle != null);
+  if (config.registry == null || own.length === 0) return;
+  const [failed] = await safeTry(config.registry.putUsers(own));
+  if (failed != null) logger.warn({ failed }, "Users not listed");
+}
+
+/**
+ * Join `registry` with its one-time `code`, then list all this server's
+ * users there (`node register.ts`)
+ */
+export async function register(
+  config: Pick<ServerConfig, "stores" | "publicUrl" | "serverKey">,
+  registry: string,
+  code: string,
+): Promise<Result<string, CallRefusal>> {
+  const joined = await joinRegistry(config, registry, code);
+  if (!joined.success) return joined;
+  const users = await localStores(config.stores).users.getAll();
+  if (!users.success) {
+    return err({ status: 500, message: "Joined; users not listed" });
+  }
+  await listUsers({ registry: registryClient(config) }, users.value);
+  return joined;
 }

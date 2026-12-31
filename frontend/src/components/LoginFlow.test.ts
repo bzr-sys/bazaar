@@ -145,7 +145,11 @@ describe("LoginFlow WorkOS login", () => {
           url === "/auth/config"
             ? { method, peers }
             : url === "/auth/peer"
-              ? { url: "https://peer.example/peer-login?state=p", nonce: "pn" }
+              ? {
+                  url: "https://peer.example/peer-login?state=p",
+                  nonce: "pn",
+                  server: "https://peer.example",
+                }
               : url === `/auth/${method}`
                 ? {
                     url: "https://authkit.example/authorize?state=s",
@@ -223,6 +227,24 @@ describe("LoginFlow WorkOS login", () => {
     expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBe(
       "https://peer.example",
     );
+  });
+
+  it("leaves for the home of an account named on the form", async () => {
+    await mount("/login", "oidc", true);
+    const input = host.querySelector<HTMLInputElement>("#peer-server")!;
+    input.value = " ada@example.com ";
+    input.dispatchEvent(new Event("input"));
+    input.form!.dispatchEvent(new Event("submit"));
+    await flush();
+
+    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
+      params: { account: "ada@example.com" },
+    });
+    // The home the server found
+    expect(sessionStorage.getItem(AUTH_PEER_STORAGE_KEY)).toBe(
+      "https://peer.example",
+    );
+    expect(fakeLocation.href).toBe("https://peer.example/peer-login?state=p");
   });
 
   it("forgets an unfinished peer login when leaving for the provider", async () => {

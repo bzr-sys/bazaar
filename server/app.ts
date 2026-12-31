@@ -5,8 +5,7 @@ import parseArgs from "minimist";
 
 import { server } from "./server.ts";
 import { metricsApp } from "./metrics.ts";
-import { getSqliteDbFactory } from "./db/factory/sqlite.ts";
-import { getPostgresDbFactory } from "./db/factory/postgres.ts";
+import { dbFactoryFromEnv } from "./db/factory/env.ts";
 import { AppData } from "./appdata/index.ts";
 import { createBazaarStores } from "./bazaar/stores.ts";
 import { createLocalStores } from "./bazaar/local.ts";
@@ -127,26 +126,12 @@ if (!pushResult.success) {
 }
 
 function getDbFactory(dbType: string, usage: "bazaar" | "app"): DBFactory {
-  switch (dbType) {
-    case "sqlite":
-      return getSqliteDbFactory({
-        path: process.env.SQLITE_PATH ?? ".db/sqlite/",
-      });
-    case "postgres":
-      return getPostgresDbFactory({
-        host: process.env.POSTGRES_HOST ?? "localhost",
-        port: Number(process.env.POSTGRES_PORT) || 5432,
-        database: process.env.POSTGRES_DB ?? "bazaar",
-        user: process.env.POSTGRES_USER ?? "bazaar",
-        password: process.env.POSTGRES_PASSWORD ?? "bazaar",
-        namespaceMode: usage === "bazaar" ? "schema" : "prefix",
-      });
-    default:
-      startupLogger.fatal(
-        `Unknown CollectionDB type "${dbType}". Supported: sqlite, postgres`,
-      );
-      process.exit(1);
+  const factory = dbFactoryFromEnv(process.env, dbType, usage);
+  if (!factory.success) {
+    startupLogger.fatal(factory.error);
+    process.exit(1);
   }
+  return factory.value;
 }
 
 const bazaarDbType = process.env.BAZAAR_DB_TYPE ?? "sqlite";
@@ -361,10 +346,6 @@ void (async () => {
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
     oidc: oidcConfig,
-    serverAdmins: (process.env.SERVER_ADMINS ?? "")
-      .split(",")
-      .map((email) => email.trim().toLowerCase())
-      .filter((email) => email !== ""),
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,

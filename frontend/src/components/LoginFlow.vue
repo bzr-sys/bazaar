@@ -140,14 +140,21 @@ async function continueWorkOSRedirect(): Promise<void> {
   }
 }
 
-/** A user of another server logs in there: it sends them back here */
+/**
+ * A user of another server logs in there: it sends them back here. They
+ * name their account (email or `name@server`), or their server
+ */
 async function startPeerLogin(): Promise<void> {
   const typed = peerServer.value.trim();
   try {
-    // The server as its origin: what its answer names it by
-    const server = new URL(
-      /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
-    ).origin;
+    const params = typed.includes("@")
+      ? { account: typed }
+      : {
+          // The server as its origin: what its answer names it by
+          server: new URL(
+            /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
+          ).origin,
+        };
     store.removeAllAlerts();
     if (props.atPeer != null) {
       await props.atPeer(server);
@@ -157,9 +164,9 @@ async function startPeerLogin(): Promise<void> {
       "authReturnTo",
       authReturnToStore(window.location.href),
     );
-    const response = await http.get("/auth/peer", { params: { server } });
+    const response = await http.get("/auth/peer", { params });
     sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
-    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, server);
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, response.data.server);
     window.location.href = response.data.url;
   } catch (e) {
     store.addAlert(getHttpErrorMessage(e));
@@ -238,9 +245,9 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
         v-model="peerServer"
         class="input min-w-0 flex-1"
         type="text"
-        inputmode="url"
+        inputmode="email"
         autocapitalize="off"
-        placeholder="bazaar.example.com"
+        placeholder="Email, name@server or server"
         required
       />
       <button class="btn" type="submit">Sign in there</button>
