@@ -8,6 +8,13 @@ import { Server } from "socket.io";
 
 import { sessionIdleMs, touchSession, touchStepMs } from "./oauth2/model.ts";
 import type { SessionStore } from "./bazaar/types.ts";
+import {
+  issuerKeys,
+  jwks,
+  jwksPath,
+  serverKey,
+  serverTokenLogin,
+} from "./oauth2/signed.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
 import { userRouter } from "./routes/users.ts";
@@ -71,7 +78,9 @@ export function closeAtExpiry(
   sessions: SessionStore,
   idleMs: number,
 ): void {
-  const slides = socket.sessionId != null;
+  // A server token's login is at its issuer: the app sends a new token
+  // (`v1:refreshToken`), which moves the expiry
+  const slides = socket.sessionId != null && socket.serverToken !== true;
   let timer: NodeJS.Timeout | undefined;
   let ended = false;
   // A socket told to disconnect wouldn't try again, and find out its token ended
@@ -110,6 +119,16 @@ export function closeAtExpiry(
 
 export const server = function (config: ServerConfig): http.Server {
   const idleMs = sessionIdleMs(config.env === envType.prod);
+  if (config.serverKey == null) {
+    const key = serverKey();
+    if (!key.success) throw key.error;
+    config.serverKey = key.value;
+  }
+  const ownKey = config.serverKey;
+  config.issuerKeys ??= issuerKeys(() => ({
+    iss: config.publicUrl?.(),
+    key: ownKey,
+  }));
   /*
    * Bazaar App
    */
@@ -188,6 +207,12 @@ export const server = function (config: ServerConfig): http.Server {
 
   // A deployment's own routes
   config.extensions?.root?.(app);
+
+  // Server tokens' public keys (oauth2/signed.ts)
+  app.get(jwksPath, (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(jwks(ownKey));
+  });
 
   // RFC 8414: where tools get a grant (controllers/tools.ts)
   app.get(
@@ -277,6 +302,7 @@ export const server = function (config: ServerConfig): http.Server {
       config.appData,
       getDbName,
       idleMs,
+      (token) => serverTokenLogin(config, token),
     )(socket, next);
   });
   config.extensions?.socket?.(io);

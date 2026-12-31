@@ -7,6 +7,7 @@ import { TablesAPI } from "./api/tables.js";
 import { PermissionsAPI } from "./api/permissions.js";
 import { SocialAPI } from "./api/social.js";
 import { Auth } from "./auth/index.js";
+import { ServerTokens } from "./auth/server-tokens.js";
 import { apiUriKeyName, bazaarUri } from "./constants/index.js";
 import type {
   AnyDoc,
@@ -143,6 +144,7 @@ export class BazaarApp {
    */
   private connection: Connection;
   private otherConnections = new Map<string, Connection>();
+  private serverTokens = new ServerTokens();
 
   /**
    * A wrapper of the low level Data API
@@ -479,6 +481,8 @@ export class BazaarApp {
           console.error(`Connection to ${uri} refused:`, message);
         },
         () => this.otherConnections.delete(uri),
+        // The login token stays with the user's own server
+        () => this.serverTokens.get(uri),
       );
       connection.onLimitReached = this.limitReached;
       connection.onAnswered = this.answered;

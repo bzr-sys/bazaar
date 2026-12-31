@@ -49,7 +49,6 @@ import {
   ErrorTypes,
   isNoAppUserError,
 } from "../utils/index.js";
-import { tokenKeyName } from "../constants/index.js";
 import { Connection, Subscription } from "./connection.js";
 
 /**
@@ -1483,7 +1482,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.connection.token();
 
     if (options?.onProgress) {
       return xhrUpload<{ data: BazaarFile }>(
@@ -1526,7 +1525,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.connection.token();
     const url = `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}`;
 
     if (options?.onProgress) {
@@ -1585,7 +1584,7 @@ export class API {
     fileId: string,
     options?: { onProgress?: OnProgress },
   ): Promise<Blob> {
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.connection.token();
     const params =
       this.context.ownerId != null && this.context.ownerId !== ""
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`

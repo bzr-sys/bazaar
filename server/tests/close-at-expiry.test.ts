@@ -93,4 +93,22 @@ describe("a socket at its login's end", () => {
     expect(closed).not.toHaveBeenCalled();
     expect(updates).toEqual([]);
   });
+
+  it("a server token's socket ends at the token's expiry, unless a newer one moved it", async () => {
+    const minutes = (n: number) => n * 60_000;
+    const { socket, closed, updates } = fake({
+      sessionId: "s",
+      serverToken: true,
+      accessTokenExpiresAt: new Date(Date.now() + minutes(10)),
+    });
+    await vi.advanceTimersByTimeAsync(minutes(8));
+    // v1:refreshToken took a newer one
+    socket.accessTokenExpiresAt = new Date(Date.now() + minutes(10));
+    await vi.advanceTimersByTimeAsync(minutes(9));
+    expect(closed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(minutes(2));
+    expect(closed).toHaveBeenCalled();
+    // Its login is at the issuer: nothing here is extended
+    expect(updates).toEqual([]);
+  });
 });

@@ -33,6 +33,7 @@ import {
 } from "../api/market.ts";
 import { contactsList, contactsSubscribe } from "../api/contacts.ts";
 import { createContext, releaseContext, unsubscribe } from "../api/common.ts";
+import { refreshToken } from "../oauth2/signed.ts";
 import {
   permissionsCreate,
   permissionsDelete,
@@ -310,6 +311,7 @@ export const ioEvents = function (config: ServerConfig) {
     };
 
     on("v1:createContext", createContext(config));
+    on("v1:refreshToken", refreshToken(config));
     on("v1:releaseContext", releaseContext(config));
 
     //
