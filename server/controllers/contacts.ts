@@ -4,7 +4,8 @@ import debug from "debug";
 
 import { debugPrefix } from "../utils/names.ts";
 import { safeTry } from "../utils/safe-try.ts";
-import type { BazaarStores } from "../bazaar/stores.ts";
+import type { Response, ServerConfig } from "../types/index.ts";
+import { tellContactHome } from "../peer/contacts.ts";
 import {
   createRestHandler,
   sendResult,
@@ -115,7 +116,7 @@ export const addContact = createRestHandler(
  */
 export const disconnectContact = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const contactUserId = req.params.contactUserId!;
 
     // Make sure contact exists
@@ -131,11 +132,12 @@ export const disconnectContact = createRestHandler(
       return;
     }
 
+    // The other's contact first, stored with them: a peer's at their home
+    if (!(await disconnectOther(config, contact.contactUserId, userId, res))) {
+      return;
+    }
     contact.connected = false;
     if (sendResult(res, await stores.contacts.update(contact)) === null) return;
-
-    // disconnect other contact, stored with them
-    await disconnectOther(stores, contact.contactUserId, userId);
 
     res.status(200).send({ message: "Contact disconnected" });
   },
@@ -147,7 +149,7 @@ export const disconnectContact = createRestHandler(
  */
 export const deleteContact = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const contactUserId = req.params.contactUserId!;
 
     // Make sure contact exists
@@ -158,8 +160,11 @@ export const deleteContact = createRestHandler(
     );
     if (contact === null) return;
 
-    if (contact.connected) {
-      await disconnectOther(stores, contact.contactUserId, userId);
+    if (
+      contact.connected &&
+      !(await disconnectOther(config, contact.contactUserId, userId, res))
+    ) {
+      return;
     }
     if (sendResult(res, await stores.contacts.delete(contact)) === null) return;
 
@@ -176,7 +181,7 @@ export const deleteContact = createRestHandler(
  */
 export const connectContact = createRestHandler(
   { schema: userIdSchema },
-  async ({ value, userId: myUserId, stores, email, res }) => {
+  async ({ value, userId: myUserId, stores, config, email, res }) => {
     // Make sure contact is not yourself
     if (myUserId === value.userId) {
       res.status(400).send({ message: `Cannot connect to yourself.` });
@@ -235,34 +240,59 @@ export const connectContact = createRestHandler(
       }),
     );
     if (receivedReqs === null) return;
+    // A peer's user: their side is at their home, which is asked first
+    const me = userResult.success ? userResult.value : null;
+    if (otherUser.home != null) {
+      if (me == null) {
+        res.status(500).send({ message: "User does not exist" });
+        return;
+      }
+      const told = await tellContactHome(
+        config,
+        receivedReqs.length > 0 ? "contacts.accept" : "contacts.request",
+        me,
+        otherUser,
+      );
+      if (!told.success) {
+        res.status(502).send({ message: told.error.message });
+        return;
+      }
+    }
+
     if (receivedReqs.length > 0) {
       // Approve incoming request
 
-      // Mark other contact as connected (create if necessary)
-      const otherResult = await stores.contacts.between(value.userId, myUserId);
-      if (!otherResult.success) {
-        res.status(500).json({ message: otherResult.error.message });
-        return;
-      }
-      const otherContact = otherResult.value;
-      if (otherContact) {
-        otherContact.connected = true;
-        if (
-          sendResult(res, await stores.contacts.update(otherContact)) === null
-        )
+      // Mark other contact as connected (create if necessary): a peer's
+      // user's home did
+      if (otherUser.home == null) {
+        const otherResult = await stores.contacts.between(
+          value.userId,
+          myUserId,
+        );
+        if (!otherResult.success) {
+          res.status(500).json({ message: otherResult.error.message });
           return;
-      } else {
-        if (
-          sendResult(
-            res,
-            await stores.contacts.insert({
-              userId: value.userId,
-              contactUserId: myUserId,
-              connected: true,
-            }),
-          ) === null
-        )
-          return;
+        }
+        const otherContact = otherResult.value;
+        if (otherContact) {
+          otherContact.connected = true;
+          if (
+            sendResult(res, await stores.contacts.update(otherContact)) === null
+          )
+            return;
+        } else {
+          if (
+            sendResult(
+              res,
+              await stores.contacts.insert({
+                userId: value.userId,
+                contactUserId: myUserId,
+                connected: true,
+              }),
+            ) === null
+          )
+            return;
+        }
       }
 
       // Mark my contact as connected (create if necessary)
@@ -314,7 +344,8 @@ export const connectContact = createRestHandler(
       return;
     }
 
-    // Create request, stored with its recipient
+    // Create request, stored with its recipient; a peer's user's home has
+    // it, and this copy is the sender's `sentBy`
     if (
       sendResult(
         res,
@@ -344,16 +375,41 @@ export const connectContact = createRestHandler(
   },
 );
 
-/** Mark `otherUserId`'s entry for `userId` disconnected */
+/**
+ * Mark `otherUserId`'s entry for `userId` disconnected: a peer's user's
+ * home does. False when it couldn't, answered
+ */
 async function disconnectOther(
-  stores: BazaarStores,
+  config: ServerConfig,
   otherUserId: string,
   userId: string,
-): Promise<void> {
+  res: Response,
+): Promise<boolean> {
+  const { stores } = config;
+  const other = await stores.users.getById(otherUserId);
+  if (other.success && other.value?.home != null) {
+    const me = await stores.users.getById(userId);
+    if (!me.success || me.value == null) {
+      res.status(500).json({ message: "User does not exist" });
+      return false;
+    }
+    const told = await tellContactHome(
+      config,
+      "contacts.disconnect",
+      me.value,
+      other.value,
+    );
+    if (!told.success) {
+      res.status(502).json({ message: told.error.message });
+      return false;
+    }
+    return true;
+  }
   const otherResult = await stores.contacts.between(otherUserId, userId);
   const otherContact = otherResult.success ? otherResult.value : null;
   if (otherContact && otherContact.connected) {
     otherContact.connected = false;
     await stores.contacts.update(otherContact);
   }
+  return true;
 }

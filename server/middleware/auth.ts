@@ -51,7 +51,15 @@ export type AuthenticateOptions = {
   tool?: ToolScope | ToolScope[] | typeof identity;
   /** Without a login, take a download link for this path (`?link=`) */
   link?: true;
+  /**
+   * Only for users whose account is on this server: a peer's user keeps
+   * this (their contacts, requests, notifications) at their home (peer/)
+   */
+  atHome?: true;
 };
+
+export const atHomeMessage =
+  "Your account is on another server: this is kept there";
 
 export const toolRefusedMessage = "This route does not take tool tokens";
 export const toolTokenInvalidMessage = "Tool token invalid or expired";
@@ -158,6 +166,12 @@ async function accountMayPass(
     !isProfileComplete(userResult.value)
   ) {
     res.status(403).json(profileIncompleteBody);
+    return false;
+  }
+  if (options.atHome === true && userResult.value.home != null) {
+    res
+      .status(403)
+      .json({ message: atHomeMessage, home: userResult.value.home });
     return false;
   }
   return true;

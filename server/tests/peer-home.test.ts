@@ -41,6 +41,8 @@ import { notAUserMessage } from "../peer/users.ts";
 import { takenAccountMessage } from "../peer/login.ts";
 import { notAPeerAppMessage, takenAppIdMessage } from "../peer/apps.ts";
 import { appsAtHomeMessage } from "../controllers/oauth2.ts";
+import { atHomeMessage } from "../middleware/auth.ts";
+import { noSuchRequestMessage, noSuchUserMessage } from "../peer/contacts.ts";
 import { ErrorTypes } from "../errors/api.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
 import { useTestContextOnce } from "./helpers/context.ts";
@@ -66,7 +68,7 @@ for (const { factory, name } of getDbCases()) {
     const sockets: Socket[] = [];
     /** The peer's app, and its owner */
     const appId = randomUUID();
-    let bob: { id: string; token: string };
+    let bob: { id: string; token: string; handle: string };
     let sessions = 0;
 
     async function start(which: keyof typeof urls, accepts: string[]) {
@@ -128,11 +130,41 @@ for (const { factory, name } of getDbCases()) {
       return token;
     };
 
+    /** `user` of `from` made known at `to`, as before a token or call */
+    const tell = async (
+      from: "home" | "peer",
+      to: "home" | "peer",
+      user: { id: string; handle: string },
+    ) =>
+      unwrap(
+        await sendCall(
+          keys[from],
+          urls[from],
+          urls[to],
+          "users.upsert",
+          { user: asPeerUser({ ...user, name: user.handle }) },
+          peerApi,
+        ),
+      );
+
+    /** A dashboard call at `at` */
+    const rest = (
+      at: string,
+      token: string,
+      method: "get" | "post" | "put" | "delete",
+      path: string,
+      body?: object,
+    ) =>
+      request(at)
+        [method](`/api/v1${path}`)
+        .set("Authorization", `Bearer ${token}`)
+        .send(body);
+
     beforeAll(async () => {
       await start("home", ["peer", "other"]);
       await start("peer", ["home", "other"]);
       await start("other", ["home", "peer"]);
-      bob = await dashboard(urls.peer, "bobby");
+      bob = { ...(await dashboard(urls.peer, "bobby")), handle: "bobby" };
       unwrap(
         await stores.peer.apps.insert({
           id: appId,
@@ -464,6 +496,192 @@ for (const { factory, name } of getDbCases()) {
         success: false,
         error: { status: 400, message: notAUserMessage },
       });
+    });
+
+    it("connects users of two peers, each side's rows at its home", async () => {
+      const alice = {
+        ...(await dashboard(urls.home, "amara")),
+        handle: "amara",
+      };
+      await tell("home", "peer", alice);
+      await tell("peer", "home", bob);
+      const request_ = await rest(
+        urls.peer,
+        bob.token,
+        "post",
+        "/contacts/connect",
+        {
+          userId: alice.id,
+        },
+      );
+      expect([request_.status, request_.body.message]).toEqual([
+        200,
+        "Contact connection requested.",
+      ]);
+      // Hers at her home, a copy at his
+      const requests = await rest(
+        urls.home,
+        alice.token,
+        "get",
+        "/connection_requests",
+      );
+      expect(requests.body).toMatchObject([
+        { contactUserId: bob.id, handle: `bobby@${new URL(urls.peer).host}` },
+      ]);
+      expect(
+        unwrap(
+          await stores.peer.connectionRequests.of(alice.id, {
+            filter: { contactUserId: bob.id },
+          }),
+        ),
+      ).toHaveLength(1);
+      // Asked again: once
+      await rest(urls.peer, bob.token, "post", "/contacts/connect", {
+        userId: alice.id,
+      });
+      expect(
+        unwrap(await stores.home.connectionRequests.of(alice.id)),
+      ).toHaveLength(1);
+
+      const accepted = await rest(
+        urls.home,
+        alice.token,
+        "post",
+        "/contacts/connect",
+        {
+          userId: bob.id,
+        },
+      );
+      expect(accepted.body.message).toBe(
+        "Contact connection request accepted.",
+      );
+      expect(
+        unwrap(await stores.home.contacts.between(alice.id, bob.id)),
+      ).toMatchObject({ connected: true });
+      expect(
+        unwrap(await stores.peer.contacts.between(bob.id, alice.id)),
+      ).toMatchObject({ connected: true });
+      expect(unwrap(await stores.home.connectionRequests.of(alice.id))).toEqual(
+        [],
+      );
+      expect(unwrap(await stores.peer.connectionRequests.of(alice.id))).toEqual(
+        [],
+      );
+
+      const out = await rest(
+        urls.home,
+        alice.token,
+        "put",
+        `/contacts/${bob.id}`,
+      );
+      expect(out.status).toBe(200);
+      expect(
+        unwrap(await stores.peer.contacts.between(bob.id, alice.id)),
+      ).toMatchObject({ connected: false });
+    });
+
+    it("drops a declined request at its sender's home", async () => {
+      const dora = {
+        ...(await dashboard(urls.home, "dorabella")),
+        handle: "dorabella",
+      };
+      await tell("home", "peer", dora);
+      await tell("peer", "home", bob);
+      await rest(urls.peer, bob.token, "post", "/contacts/connect", {
+        userId: dora.id,
+      });
+      const [received] = unwrap(
+        await stores.home.connectionRequests.of(dora.id),
+      );
+      const declined = await rest(
+        urls.home,
+        dora.token,
+        "delete",
+        `/connection_requests/${received!.id}`,
+      );
+      expect(declined.status).toBe(200);
+      expect(unwrap(await stores.peer.connectionRequests.of(dora.id))).toEqual(
+        [],
+      );
+    });
+
+    it("writes contacts only of its users, for the caller's", async () => {
+      const ella = {
+        ...(await dashboard(urls.home, "ellabelle")),
+        handle: "ellabelle",
+      };
+      const contactCall = (
+        key: ServerKey,
+        from: string,
+        to: string,
+        call: string,
+        args: object,
+      ) =>
+        sendCall(key, from, to, call, args as Record<string, unknown>, peerApi);
+      await tell("peer", "home", bob);
+      // Another peer, as Bob
+      expect(
+        await contactCall(
+          keys.other,
+          urls.other,
+          urls.home,
+          "contacts.request",
+          {
+            from: asPeerUser({ ...bob, name: "Bob" }),
+            to: ella.id,
+          },
+        ),
+      ).toMatchObject({ success: false, error: { status: 409 } });
+      // Accepting a request no one sent
+      expect(
+        await contactCall(keys.peer, urls.peer, urls.home, "contacts.accept", {
+          from: asPeerUser({ ...bob, name: "Bob" }),
+          to: ella.id,
+        }),
+      ).toEqual({
+        success: false,
+        error: { status: 409, message: noSuchRequestMessage },
+      });
+      // For a user of another server
+      expect(
+        await contactCall(keys.peer, urls.peer, urls.home, "contacts.request", {
+          from: asPeerUser({ ...bob, name: "Bob" }),
+          to: bob.id,
+        }),
+      ).toEqual({
+        success: false,
+        error: { status: 404, message: noSuchUserMessage },
+      });
+      expect(unwrap(await stores.home.connectionRequests.of(ella.id))).toEqual(
+        [],
+      );
+    });
+
+    it("keeps a peer's user's contacts and notifications at their home", async () => {
+      const fay = {
+        ...(await dashboard(urls.home, "fayette")),
+        handle: "fayette",
+      };
+      await tell("home", "peer", fay);
+      const { dashboardToken } = await import("../controllers/login.ts");
+      const token = unwrap(
+        await dashboardToken(
+          { stores: stores.peer } as ServerConfig,
+          fay.id,
+          "127.0.0.1",
+        ),
+      );
+      for (const path of [
+        "/contacts",
+        "/connection_requests",
+        "/notifications",
+      ]) {
+        const res = await rest(urls.peer, token, "get", path);
+        expect([res.status, res.body]).toEqual([
+          403,
+          { message: atHomeMessage, home: urls.home },
+        ]);
+      }
     });
   });
 }

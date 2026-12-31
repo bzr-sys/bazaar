@@ -12,7 +12,7 @@ import {
 
 export const contactRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
-  router.use(authenticate(config));
+  router.use(authenticate(config, { atHome: true }));
   router.get("/", listContacts(config));
   router.post("/", addContact(config));
   router.put("/:contactUserId", disconnectContact(config));

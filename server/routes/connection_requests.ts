@@ -11,7 +11,7 @@ export const connectionRequestRouter = (
   config: ServerConfig,
 ): express.Router => {
   const router = express.Router();
-  router.use(authenticate(config));
+  router.use(authenticate(config, { atHome: true }));
   router.get("/", listConnectionRequests(config));
   router.delete("/:requestId", deleteConnectionRequest(config));
   return router;
