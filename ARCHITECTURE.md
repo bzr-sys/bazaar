@@ -265,6 +265,7 @@ Nothing in core names a host or address of its own; the env does:
 
 - `EMAIL_FROM`: sender of the instance's emails (invites, join requests, notifications). `USER_EMAIL_FROM`: sender of emails users send through `v1:email:*` without a verified org domain, Reply-To the user. Both required unless `EMAIL_PROVIDER=mock` (`email/env.ts`).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` (base64url P-256 pair), `VAPID_SUBJECT` (`mailto:` or `https:` URL push services may contact): Web Push (`push/env.ts`). None set: no push. Only some, not a pair or not a contact: the server doesn't start. Every server of a deployment needs the same pair: a push goes out from the sender's server to devices subscribed with the key they got. The mock makes a pair per start unless set.
+- Dashboard login: `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_REDIRECT_URI` (WorkOS AuthKit), or `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (none: a public client), `OIDC_REDIRECT_URI` (any OpenID Connect provider, `controllers/oidc-auth.ts`); not both. Neither: dev login outside production.
 - `PUBLIC_URL`: this server's own URL, the issuer and audience of server tokens (`publicUrl`). Unset: none taken or issued.
 - `MAIN_SERVER_URL`: makes this server a data node of that main server (needs `PUBLIC_URL`, and a `TOKEN_SIGNING_KEY` to keep its calls' key across restarts).
 - `TOKEN_SIGNING_KEY`: PKCS#8 PEM of an EC P-256 key, signs server tokens (`openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`). Unset: a new key per start.

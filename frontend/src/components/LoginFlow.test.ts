@@ -135,13 +135,15 @@ describe("LoginFlow WorkOS login", () => {
     vi.clearAllMocks();
   });
 
-  async function mount(path: string) {
+  async function mount(path: string, method = "workos") {
     httpGet.mockImplementation((url: string) =>
       Promise.resolve({
         data:
           url === "/auth/config"
-            ? { method: "workos" }
-            : { url: "https://authkit.example/authorize?state=s", nonce: "n" },
+            ? { method }
+            : url === `/auth/${method}`
+              ? { url: "https://authkit.example/authorize?state=s", nonce: "n" }
+              : {},
       }),
     );
     const pinia = createPinia();
@@ -167,6 +169,16 @@ describe("LoginFlow WorkOS login", () => {
     host.querySelector("button")!.click();
     await flush();
 
+    expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("n");
+    expect(fakeLocation.href).toBe("https://authkit.example/authorize?state=s");
+  });
+
+  it("leaves for an OpenID provider the same way", async () => {
+    await mount("/login", "oidc");
+    host.querySelector("button")!.click();
+    await flush();
+
+    expect(httpGet).toHaveBeenCalledWith("/auth/oidc");
     expect(sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY)).toBe("n");
     expect(fakeLocation.href).toBe("https://authkit.example/authorize?state=s");
   });

@@ -1,3 +1,4 @@
+import type { OidcConfig } from "../controllers/oidc-auth.ts";
 import type express from "express";
 import type { AppData } from "../appdata/index.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
@@ -116,6 +117,8 @@ export interface ServerConfig {
   frontendDir: string;
   version: string;
   workos?: WorkOSConfig;
+  /** Dashboard login through an OpenID Connect provider (not with `workos`) */
+  oidc?: OidcConfig;
   /** Enables /auth/dev-login in prod, gated by the X-Dev-Login-Secret header. */
   devLoginSecret?: string;
   /** The API URL that serves `ownerId`'s data when it isn't this server */

@@ -172,6 +172,32 @@ const workosConfig =
       }
     : undefined;
 
+// Or any OpenID Connect provider (optional)
+const oidcIssuer = process.env.OIDC_ISSUER;
+const oidcClientId = process.env.OIDC_CLIENT_ID;
+const oidcRedirectUri = process.env.OIDC_REDIRECT_URI;
+const oidcConfig =
+  oidcIssuer != null &&
+  oidcIssuer !== "" &&
+  oidcClientId != null &&
+  oidcClientId !== "" &&
+  oidcRedirectUri != null &&
+  oidcRedirectUri !== ""
+    ? {
+        issuer: oidcIssuer,
+        clientId: oidcClientId,
+        clientSecret:
+          process.env.OIDC_CLIENT_SECRET === ""
+            ? undefined
+            : process.env.OIDC_CLIENT_SECRET,
+        redirectUri: oidcRedirectUri,
+      }
+    : undefined;
+if (oidcConfig != null && workosConfig != null) {
+  startupLogger.fatal("Set either WORKOS_* or OIDC_*, not both");
+  process.exit(1);
+}
+
 const devLoginSecret =
   process.env.DEV_LOGIN_SECRET !== undefined &&
   process.env.DEV_LOGIN_SECRET !== ""
@@ -325,6 +351,7 @@ void (async () => {
         ? process.env.APP_VERSION
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
+    oidc: oidcConfig,
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,

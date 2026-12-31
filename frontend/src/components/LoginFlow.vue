@@ -17,7 +17,10 @@ defineProps<{ doLogin: () => void }>();
 const store = useStateStore();
 const route = useRoute();
 
-const authMethod = ref<"workos" | "dev" | "none" | null>(null);
+const authMethod = ref<"workos" | "oidc" | "dev" | "none" | null>(null);
+/** Login on the provider's page: WorkOS AuthKit or an OpenID provider */
+const redirects = () =>
+  authMethod.value === "workos" || authMethod.value === "oidc";
 const loading = ref(true);
 
 // Dev login state
@@ -55,7 +58,7 @@ onMounted(async () => {
     // Fallback to dev if config endpoint fails
     authMethod.value = "dev";
   }
-  if (authMethod.value === "workos" && route.query.authPopup === "1") {
+  if (redirects() && route.query.authPopup === "1") {
     await redirectAuthPopup();
     return;
   }
@@ -113,7 +116,7 @@ function startWorkOSLogin(): void {
 
 /** The callback in this tab proves with the nonce that it started here */
 async function goToAuthKit(): Promise<void> {
-  const response = await http.get("/auth/workos");
+  const response = await http.get(`/auth/${authMethod.value}`);
   sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
   window.location.href = response.data.url;
 }
@@ -162,8 +165,8 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
 <template>
   <div v-if="loading" class="text-center py-4">Loading...</div>
 
-  <!-- WorkOS AuthKit (production) -->
-  <div v-else-if="authMethod === 'workos'">
+  <!-- The provider's page: WorkOS AuthKit or an OpenID provider -->
+  <div v-else-if="authMethod === 'workos' || authMethod === 'oidc'">
     <button class="btn btn-primary w-full" @click="startWorkOSLogin">
       Sign In
     </button>
