@@ -70,6 +70,7 @@ export const socketRoutes: Record<string, [string, Target]> = {
   "permissions:create": ["insert", "_permissions"],
   "permissions:list": ["read", "_permissions"],
   "permissions:delete": ["delete", "_permissions"],
+  "permissions:apply": ["read", "_permissions"],
   "links:create": ["insert", "_permissions"],
   "links:list": ["read", "_permissions"],
   "links:delete": ["delete", "_permissions"],

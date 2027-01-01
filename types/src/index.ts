@@ -154,6 +154,12 @@ export type CollectionGetAllOptions = Prettify<
 >;
 
 export type CollectionOptions = {
+  /**
+   * Runs after the SDK created the collection on its first use.
+   * @deprecated Pass the app's rules to `BazaarApp` (`rules`): they create
+   * the collection and its grants in every DB, and update them when they
+   * change.
+   */
   onCreate?: () => Promise<void>;
 };
 
@@ -212,13 +218,17 @@ export type AdminsPermission = Prettify<
   }
 >;
 
-export type Permission =
+export type Permission = (
   | AnyPermission
   | UserPermission
   | GroupPermission
   | OrgPermission
   | TeamPermission
-  | AdminsPermission;
+  | AdminsPermission
+) & {
+  /** `"rules"`: made by `permissions.apply` from an app's rules */
+  source?: "rules";
+};
 
 export type NewPermission =
   | Omit<AnyPermission, "id">
@@ -229,6 +239,46 @@ export type NewPermission =
   | Omit<AdminsPermission, "id">;
 
 export type PermissionTemplate = Omit<BasePermission, "id">;
+
+// ── Rules ────────────────────────────────────────────────────────────
+
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown
+  ? Omit<T, K>
+  : never;
+
+/**
+ * A grant in an app's rules: a permission on the collection it's listed
+ * under. `granteeId` may be `"$owner"`, the DB's owner (a user, team or org).
+ * Filters take the tokens grants take (`$user`, `$teams`, `$groups`,
+ * `$purchases`), resolved when a request is checked.
+ */
+export type RuleGrant = DistributiveOmit<NewPermission, "collectionName">;
+
+/** What an app grants in each DB it's used in (`permissions.apply`) */
+export type Rules = {
+  /**
+   * Each collection's grants. A collection named here is created if missing
+   * (`_files`, `_groups` and other reserved ones exist already), and holds
+   * exactly these rule grants: `[]` removes its rule grants. Grants users
+   * made stay; an exact copy of a rule grant is replaced by the rule grant.
+   * Collections not named here are left alone.
+   */
+  collections: Record<string, RuleGrant[]>;
+  /** Grants made before rules, deleted wherever found (exact match) */
+  retire?: NewPermission[];
+};
+
+/** What `permissions.apply` changed, or in a dry run or refused, would */
+export type RulesReport = {
+  /** The DB holds the rules: now, or already */
+  upToDate: boolean;
+  created: Permission[];
+  deleted: Permission[];
+  /** Collections created */
+  collections: string[];
+  /** Why the caller couldn't apply them: it may not grant here */
+  refused?: string;
+};
 
 export type PermissionGroup = {
   id: string;

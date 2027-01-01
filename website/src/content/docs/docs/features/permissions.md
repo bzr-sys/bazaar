@@ -140,6 +140,70 @@ Delete a permission by its ID. This also deletes its granted permission:
 bzr.permissions.delete("example-permission-id");
 ```
 
+## App Rules
+
+Most apps grant the same things in every database: anyone reads posts, authors change their own comments. Declare those grants once, as rules, and pass them to `BazaarApp`:
+
+```js
+import { BazaarApp, GranteeType, PermissionType } from "@bzr/bazaar";
+
+const rules = {
+  collections: {
+    posts: [{ granteeType: GranteeType.ANY, types: [PermissionType.READ] }],
+    comments: [
+      { granteeType: GranteeType.ANY, types: [PermissionType.READ] },
+      {
+        granteeType: GranteeType.ANY,
+        types: [PermissionType.INSERT, PermissionType.DELETE],
+        filter: { authorId: "$user" },
+      },
+    ],
+    drafts: [], // created, no grants
+  },
+};
+
+const bzr = new BazaarApp({ appId, loginRedirectUri, rules });
+```
+
+A grant in rules is a permission without `collectionName`: it's for the collection it's listed under. Filters take the [reserved values](#reserved-filter-values). `granteeId` also takes `"$owner"`, the database's owner, e.g. `{ granteeType: GranteeType.ORG, granteeId: "$owner", ... }` for everyone in an org whose database it is.
+
+Once per database and session, before its first call, the SDK applies the rules: to the user's own database after login, and to another owner's on its [context](/docs/advanced/contexts)'s first call. A database that holds other collections gets its own rules, in place of the app's: `bzr.createContext({ ownerId: orgId, rules: orgRules })`. So the collections exist before you read them, and a changed rule reaches every database the next time someone who may grant there opens your app. Where the user may not grant (a member of an org, a reader of someone else's database), nothing changes and the calls go on.
+
+What applying does, for each collection the rules name:
+
+- Creates it if missing.
+- Creates the rule grants missing, then deletes its rule grants that are no longer in the rules. `[]` removes them all.
+- Leaves grants users made (sharing) alone. A grant made earlier that is an exact copy of a rule grant, e.g. by an old `onCreate`, is replaced by the rule grant.
+
+Collections the rules don't name are left alone. Grants from rules have `source: "rules"` when listed.
+
+To remove grants made before you had rules, list them in `retire`: they're deleted wherever found, if they match exactly.
+
+```js
+const rules = {
+  collections: { messages: [/* ... */] },
+  retire: [
+    {
+      collectionName: "messages",
+      granteeType: GranteeType.ORG,
+      granteeId: "$owner",
+      types: [PermissionType.READ, PermissionType.INSERT, PermissionType.UPDATE, PermissionType.DELETE],
+    },
+  ],
+};
+```
+
+### Apply Rules Yourself
+
+`permissions.apply` is what `BazaarApp` runs. Call it for rules only some databases get, e.g. a collection per contact, or to check a database:
+
+```js
+const report = await ctx.permissions.apply(rules, { dryRun: true });
+// { upToDate, created, deleted, collections, refused? }
+```
+
+It's safe to run again, and from many tabs at once. It throws if the user may not read the database's permissions. If they may read but not change them, it changes nothing: `upToDate` says whether the database already holds the rules, `refused` why the user can't apply them. In an org's database, `upToDate: false` for a member means an admin hasn't opened your app since the rules changed.
+
 ## Sharing Links
 
 A sharing link allows a user to share a URL to give a specified permission. For example, you can create a link that gives the user that clicks on the link access to your private blog. A user who opens the link while logged in to Bazaar gets the permission as a `GranteeType.USER` permission and is sent to your app. Each user can redeem a link once.

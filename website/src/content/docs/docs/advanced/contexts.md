@@ -30,33 +30,34 @@ await ctx.close();
 - **User databases**: the user always has full access. Others need a permission.
 - **Org, team, and app databases**: nobody has implicit access, not even admins. All access goes through permissions.
 
-When an org, team, or app database is created, it gets default permissions. The owning team can list collections, read permissions, create [groups](/docs/features/permissions/#permission-groups), and use [files](/docs/features/files). Its admins (`GranteeType.ADMINS`) can also create and drop collections and manage permissions. There are no default permissions on your collections. An admin creates them, e.g. when a collection is created:
+When an org, team, or app database is created, it gets default permissions. The owning team can list collections, read permissions, create [groups](/docs/features/permissions/#permission-groups), and use [files](/docs/features/files). Its admins (`GranteeType.ADMINS`) can also create and drop collections and manage permissions. There are no default permissions on your collections. Declare them as [rules](/docs/features/permissions/#app-rules), with `"$owner"` for the org or team, and give them to the org's context (or to `BazaarApp`, for every database):
 
 ```js
 import { GranteeType, PermissionType } from "@bzr/bazaar";
 
-const orgId = "example-org-id";
-const org = await bzr.createContext({ ownerId: orgId });
-
-const tasks = org.collection("tasks", {
-  onCreate: async () => {
-    await org.permissions.create({
-      collectionName: "tasks",
-      granteeType: GranteeType.ORG,
-      granteeId: orgId,
-      types: [
-        PermissionType.READ,
-        PermissionType.INSERT,
-        PermissionType.UPDATE,
-        PermissionType.DELETE,
-      ],
-    });
+const orgRules = {
+  collections: {
+    tasks: [
+      {
+        granteeType: GranteeType.ORG,
+        granteeId: "$owner",
+        types: [
+          PermissionType.READ,
+          PermissionType.INSERT,
+          PermissionType.UPDATE,
+          PermissionType.DELETE,
+        ],
+      },
+    ],
   },
-});
+};
+
+const org = await bzr.createContext({ ownerId: "example-org-id", rules: orgRules });
+const tasks = org.collection("tasks"); // the rules are applied before its first call
 ```
 
 :::caution
-Members who aren't admins can't create collections or permissions: a collection that doesn't exist yet is refused with `NoPermission`, and `onCreate` doesn't run for them. An admin has to use your app first. Tell a member to ask one.
+Members who aren't admins can't create collections or permissions: the rules are applied to an org's database when an admin opens your app. Until then, a member's call to a collection that doesn't exist yet is refused with `NoPermission`. `await org.permissions.apply(rules, { dryRun: true })` tells whether the database holds the rules (`upToDate`): if not, tell a member to ask an admin to open the app.
 :::
 
 If members lose access because default permissions were deleted, an org admin can restore them on the org's page in the [dashboard](https://cloud.bzr.dev/). For the app database, the app's owner can do so on the app's page.

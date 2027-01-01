@@ -1,6 +1,10 @@
 import Joi from "joi";
 
 import { collectionNames } from "../db/names.ts";
+import { checkStorageQuota } from "../db/lifecycle/quota.ts";
+import type { ScopedAppDb } from "../appdata/index.ts";
+import type { DbError } from "../types/db-error.ts";
+import { diffRules } from "../utils/rule-grants.ts";
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import {
   permissionTypeValidation,
@@ -13,6 +17,7 @@ import type {
   PermissionsListPayload,
   PermissionsCreatePayload,
   PermissionsDeletePayload,
+  PermissionsApplyPayload,
 } from "../types/payloads.ts";
 import type { FilterObject } from "@bzr/bazaar-types";
 import { GranteeType } from "@bzr/bazaar-types";
@@ -289,5 +294,231 @@ export const permissionsDelete = createHandler<PermissionsDeletePayload>(
       return;
     }
     callback({ message: `Permission deleted` });
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Apply: an app's rules
+// ---------------------------------------------------------------------------
+
+const ruleGrantSchema = Joi.object({
+  granteeType: granteeTypeValidation.required(),
+  granteeId: Joi.string(),
+  types: Joi.array().items(permissionTypeValidation).min(1).required(),
+  filter: filterSchema,
+});
+
+const permissionsApplySchema = Joi.object<PermissionsApplyPayload>({
+  rules: Joi.object({
+    collections: Joi.object()
+      .pattern(Joi.string(), Joi.array().items(ruleGrantSchema))
+      .required(),
+    retire: Joi.array().items(
+      ruleGrantSchema.keys({ collectionName: Joi.string().required() }),
+    ),
+  }).required(),
+  dryRun: Joi.boolean(),
+  ownerId: Joi.string(),
+});
+
+/** Grantees stored with a granted permission: a user, team or org */
+const isRealGrantee = (t: GranteeType) =>
+  t === GranteeType.USER || t === GranteeType.ORG || t === GranteeType.TEAM;
+
+/**
+ * Make the named collections' grants match the rules: create the collections
+ * and rule grants missing, then delete rule grants no longer in them, copies
+ * of rule grants, and retired grants. Grants users made stay. Needs
+ * `_permissions` read to compare; writes need `_permissions` insert and
+ * delete, and `_meta_db` insert to create a collection. Answers what changed,
+ * or with `refused` what would.
+ */
+export const permissionsApply = createHandler<PermissionsApplyPayload>(
+  {
+    schema: permissionsApplySchema,
+    event: "permissions:apply",
+    permissionType: "read",
+    permissionTarget: permissionsTarget,
+  },
+  async ({ value, socket, appStores, db, stores, config, callback }) => {
+    const ownerId =
+      value.ownerId != null && value.ownerId !== ""
+        ? value.ownerId
+        : socket.userId;
+    const owner = <G extends { granteeId?: string }>(g: G): G =>
+      g.granteeId === "$owner" ? { ...g, granteeId: ownerId } : g;
+    const rules = {
+      collections: Object.fromEntries(
+        Object.entries(value.rules.collections).map(([name, grants]) => [
+          name,
+          grants.map(owner),
+        ]),
+      ),
+      retire: (value.rules.retire ?? []).map(owner),
+    };
+
+    // Each user, team or org a rule names exists
+    const granteeIds = [
+      ...new Set(
+        Object.values(rules.collections)
+          .flat()
+          .filter((g) => isRealGrantee(g.granteeType))
+          .map((g) => g.granteeId ?? ""),
+      ),
+    ];
+    if (granteeIds.length > 0) {
+      const found = await stores.teams.getMany(granteeIds);
+      if (!found.success) {
+        callback({
+          error: dbErrorToApiError(found.error, "Error looking up grantee"),
+        });
+        return;
+      }
+      const missing = granteeIds.find((id) => !found.value.has(id));
+      if (missing != null) {
+        callback({
+          error: {
+            type: ErrorTypes.TeamDoesNotExist,
+            message: `Grantee ${missing} does not exist.`,
+          },
+        });
+        return;
+      }
+    }
+
+    const names = [
+      ...new Set([
+        ...Object.keys(rules.collections),
+        ...rules.retire.map((g) => g.collectionName),
+      ]),
+    ];
+    const [existing, collections] = await Promise.all([
+      appStores.permissions.getAll({
+        filter: { collectionName: { $in: names } },
+      }),
+      db.schema.listCollections(),
+    ]);
+    if (!existing.success || !collections.success) {
+      const e = !existing.success ? existing.error : collections.error;
+      callback({
+        error: dbErrorToApiError(e as DbError, "Error reading grants"),
+      });
+      return;
+    }
+    const diff = diffRules(rules, existing.value, collections.value);
+    const changes =
+      diff.create.length + diff.delete.length + diff.collections.length;
+    const report = (refused?: string) => ({
+      data: {
+        upToDate: changes === 0 || (refused == null && value.dryRun !== true),
+        created: diff.create,
+        deleted: diff.delete,
+        collections: diff.collections,
+        ...(refused != null ? { refused } : {}),
+      },
+    });
+    if (value.dryRun === true || changes === 0) {
+      callback(report());
+      return;
+    }
+
+    // Opened once for each access it needs: refused, nothing changes
+    const needs = [
+      diff.collections.length > 0 && { on: collectionNames.db, type: "insert" },
+      diff.create.length > 0 && {
+        on: collectionNames.permissions,
+        type: "insert",
+      },
+      diff.delete.length > 0 && {
+        on: collectionNames.permissions,
+        type: "delete",
+      },
+    ].filter((n) => n !== false);
+    const opened: Record<string, ScopedAppDb> = {};
+    for (const { on, type } of needs) {
+      const result = await config.appData.openFor({
+        userId: socket.userId,
+        appId: socket.appId,
+        ownerId: value.ownerId,
+        target: { collectionName: on },
+        type,
+        caller: { type: "socket", socketId: socket.id },
+      });
+      if (!result.success) {
+        callback(report(result.error.message));
+        return;
+      }
+      opened[`${on}:${type}`] = result.value;
+    }
+    if (diff.collections.length > 0) {
+      const space = await checkStorageQuota(
+        stores,
+        socket.userId,
+        value.ownerId,
+        {
+          bytes: Buffer.byteLength(JSON.stringify(diff.collections)),
+          appData: config.appData,
+        },
+      );
+      if (!space.success) {
+        callback({ error: space.error });
+        return;
+      }
+    }
+
+    // A write a filter on `_permissions` refuses ends it; what's done stays
+    const stop = (e: DbError, message: string) => {
+      const apiError = dbErrorToApiError(e, message);
+      callback(
+        apiError.type === ErrorTypes.NoPermission
+          ? report(apiError.message)
+          : { error: apiError },
+      );
+    };
+    const metaDb = opened[`${collectionNames.db}:insert`];
+    for (const name of diff.collections) {
+      const created = await metaDb!.db.schema.createCollection(name);
+      if (!created.success)
+        return stop(created.error, "Error creating collection");
+    }
+    // New grants first: nobody loses access meanwhile
+    const inserter = opened[`${collectionNames.permissions}:insert`];
+    for (const p of diff.create) {
+      const inserted = await inserter!.stores.permissions.insert({ ...p });
+      // Another tab applied it first
+      if (!inserted.success && inserted.error.type === "DUPLICATE_ID") continue;
+      if (!inserted.success)
+        return stop(inserted.error, "Error creating permission");
+      if (isRealGrantee(p.granteeType)) {
+        const tracked = await stores.grantedPermissions.insert({
+          granteeId: p.granteeId!,
+          ownerId,
+          appId: socket.appId,
+          permissionId: p.id,
+        });
+        if (!tracked.success) {
+          return stop(tracked.error, "Error creating granted permission");
+        }
+      }
+    }
+    const deleter = opened[`${collectionNames.permissions}:delete`];
+    for (const p of diff.delete) {
+      const deleted = await deleter!.stores.permissions.delete(p.id);
+      if (!deleted.success) {
+        // Another tab deleted it first
+        const gone = await appStores.permissions.getById(p.id);
+        if (gone.success && gone.value == null) continue;
+        return stop(deleted.error, "Error deleting permission");
+      }
+      const grant = { ownerId, appId: socket.appId, permissionId: p.id };
+      const untracked =
+        p.granteeId != null && p.granteeId !== ""
+          ? await stores.grantedPermissions.deleteOf(p.granteeId, grant)
+          : await stores.grantedPermissions.deleteEverywhere(grant);
+      if (!untracked.success) {
+        return stop(untracked.error, "Error deleting granted permissions");
+      }
+    }
+    callback(report());
   },
 );
