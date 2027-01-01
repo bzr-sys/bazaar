@@ -102,7 +102,7 @@ describe("a socket at its login's end", () => {
       accessTokenExpiresAt: new Date(Date.now() + minutes(10)),
     });
     await vi.advanceTimersByTimeAsync(minutes(8));
-    // v1:refreshToken took a newer one
+    // v1:serverToken:renew took a newer one
     socket.accessTokenExpiresAt = new Date(Date.now() + minutes(10));
     await vi.advanceTimersByTimeAsync(minutes(9));
     expect(closed).not.toHaveBeenCalled();

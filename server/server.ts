@@ -81,7 +81,7 @@ export function closeAtExpiry(
   idleMs: number,
 ): void {
   // A server token's login is at its issuer: the app sends a new token
-  // (`v1:refreshToken`), which moves the expiry
+  // (`v1:serverToken:renew`), which moves the expiry
   const slides = socket.sessionId != null && socket.serverToken !== true;
   let timer: NodeJS.Timeout | undefined;
   let ended = false;

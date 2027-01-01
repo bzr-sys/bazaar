@@ -221,7 +221,7 @@ export const endedLoginMessage = "Token of a login that has ended";
  * Logins that ended, as this server heard (`disconnectRevoked`: here, or from
  * another server through the deployment), kept while tokens issued before may
  * hold: a closed socket can't come back with its token, nor REST or
- * `v1:refreshToken` take it. Told only of a user or an app, a token counts as
+ * `v1:serverToken:renew` take it. Told only of a user or an app, a token counts as
  * of an ended login when issued (`iat`, in seconds) before this server heard.
  * In memory: a restart forgets.
  */
@@ -388,14 +388,14 @@ export async function serverTokenLogin(
   });
 }
 
-export const refreshTokenSchemaMessage = "Send { token }: a server token";
+export const renewSchemaMessage = "Send { token }: a server token";
 
 /**
- * `v1:refreshToken`: a new server token for a socket that connected with one,
+ * `v1:serverToken:renew`: a new server token for a socket that connected with one,
  * before the old one runs out. Same user, app and login; the socket then
  * ends at the new token's expiry (server.ts `closeAtExpiry`).
  */
-export const refreshToken = function (
+export const renewServerToken = function (
   config: Pick<
     ServerConfig,
     "publicUrl" | "trustsIssuer" | "issuerKeys" | "endedLogins"
@@ -411,7 +411,7 @@ export const refreshToken = function (
       callback({ error: { type, message } });
     const token = (payload as { token?: unknown } | null)?.token;
     if (typeof token !== "string" || !isServerToken(token)) {
-      return refuse(refreshTokenSchemaMessage, ErrorTypes.BadRequest);
+      return refuse(renewSchemaMessage, ErrorTypes.BadRequest);
     }
     if (socket.serverToken !== true) {
       return refuse(
