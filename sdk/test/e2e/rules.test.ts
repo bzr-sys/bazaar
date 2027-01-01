@@ -134,6 +134,20 @@ describe("Rules", () => {
     await ctx.close();
   });
 
+  it("an explicit apply waits for the context's own, so a dry run first sees them applied", async () => {
+    const name = uniqueCollectionName("first");
+    const ctxRules = { collections: { [name]: [anyRead] } };
+    const fresh = await createTestClient({ name: "First", rules: ctxRules });
+    const ctx = await fresh.bzr.createContext({ ownerId: fresh.userId });
+    expect(await ctx.permissions.apply(ctxRules, { dryRun: true })).toEqual({
+      upToDate: true,
+      created: [],
+      deleted: [],
+      collections: [],
+    });
+    await ctx.close();
+  });
+
   it("a context can have its own rules", async () => {
     const mine = uniqueCollectionName("mine");
     const theirs = uniqueCollectionName("theirs");

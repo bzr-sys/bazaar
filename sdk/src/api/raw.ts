@@ -54,9 +54,6 @@ import {
 import { tokenKeyName } from "../constants/index.js";
 import { Connection, Subscription } from "./connection.js";
 
-/** Events that don't wait for the rules: applying them, and setting up a context */
-const ungated = new Set([":permissions:apply", ":createContext"]);
-
 /**
  * The class that encapsulates the low level data API
  * @internal
@@ -144,9 +141,12 @@ export class API {
     event: string,
     payload: unknown,
   ): Promise<T> => {
-    if (!ungated.has(event.slice(this.version.length))) {
-      await this.rulesReady();
-    }
+    if (event !== this.version + ":createContext") await this.rulesReady();
+    return this.emitNow<T>(event, payload);
+  };
+
+  /** Emits without waiting for the rules: applying them, setting up a context */
+  private emitNow = async <T>(event: string, payload: unknown): Promise<T> => {
     try {
       return await this.connection.emit<T>(event, payload);
     } catch (e) {
@@ -166,7 +166,11 @@ export class API {
     if (this.rules === undefined || this.connection.uri() === null) {
       return Promise.resolve();
     }
-    this.applying ??= this.permissionsApply(this.rules).then(
+    const payload = { rules: this.rules, dryRun: false, ...this.context };
+    this.applying ??= this.emitNow(
+      this.version + ":permissions:apply",
+      payload,
+    ).then(
       () => {},
       (e: unknown) => {
         const refused =
