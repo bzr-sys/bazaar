@@ -1,7 +1,9 @@
 import type {
   NewProduct,
   ProductUpdate,
+  Purchase,
   PurchaseType,
+  SubscribeListener,
 } from "../types/index.js";
 import { API } from "./raw.js";
 
@@ -124,6 +126,20 @@ export class MarketAPI {
     ) => {
       const res = await this.api.purchasesList(query);
       return res.data;
+    },
+
+    /**
+     * Subscribes to the user's purchases in this app, as {@link list} gives
+     * them: `onAdd` for a new one, `onChange` when one changes (e.g. it's
+     * canceled or ends), `onInitial` for each one now. Docs gated by
+     * `$purchases` follow by themselves in open subscriptions.
+     * @returns an unsubscribe function
+     */
+    subscribe: async (
+      listener: SubscribeListener<Purchase>,
+      query: { type?: PurchaseType } = {},
+    ) => {
+      return this.api.purchasesSubscribe(query, listener);
     },
   };
 

@@ -11,6 +11,7 @@ import type {
   BazaarSocket,
   ApiCallback,
   SubscriptionCursor,
+  SubscriptionChange,
 } from "../types/index.ts";
 import type { CollectionDB } from "../db/collection/types.ts";
 import type { TableDB } from "../db/table/types.ts";
@@ -31,6 +32,11 @@ import {
   maxSubscriptionsPerUser,
 } from "../limits/constants.ts";
 import type { ScopedAppDb, PermissionTarget } from "../appdata/index.ts";
+import {
+  onUsersChanged,
+  watchAccess,
+  type UsersChangeKind,
+} from "../live/changes.ts";
 import {
   checkStorageQuota,
   checkBlobStorageQuota,
@@ -57,8 +63,10 @@ export interface HandlerContext<T> {
 interface OpenedAppDb<T> {
   ctx: HandlerContext<T>;
   appDb: ScopedAppDb;
-  /** Whether the caller still has the permission it was opened with */
-  stillAllowed: () => Promise<boolean>;
+  /** What the caller sees, as a string: see `ScopedAppDb.scopeOf` */
+  scope: string;
+  /** Opens it again with the caller's permissions now; null once they have none */
+  reopen: () => Promise<OpenedAppDb<T> | null>;
 }
 
 /** Extended context for table handlers that also resolves a TableDB. */
@@ -190,24 +198,38 @@ async function checkAndOpenAppDb<
     }
   }
 
-  appDb.resolveTokens(value.filter);
-
-  return {
-    appDb,
-    stillAllowed: async () =>
-      (await config.appData.openFor({ ...request, caller: { type: "rest" } }))
-        .success,
-    ctx: {
-      value,
-      socket,
-      stores,
-      config,
-      db: appDb.db,
-      appStores: appDb.stores,
-      allowsNew: appDb.allowsNew,
-      callback,
-    },
+  // As the caller sent it: tokens resolve again when their access changes
+  const filter =
+    value.filter == null ? undefined : structuredClone(value.filter);
+  const opened = (appDb: ScopedAppDb): OpenedAppDb<T> => {
+    const resolved = { ...value };
+    if (filter != null) {
+      resolved.filter = structuredClone(filter);
+      appDb.resolveTokens(resolved.filter);
+    }
+    return {
+      appDb,
+      scope: appDb.scopeOf(filter),
+      reopen: async () => {
+        const again = await config.appData.openFor({
+          ...request,
+          caller: { type: "rest" },
+        });
+        return again.success ? opened(again.value) : null;
+      },
+      ctx: {
+        value: resolved,
+        socket,
+        stores,
+        config,
+        db: appDb.db,
+        appStores: appDb.stores,
+        allowsNew: appDb.allowsNew,
+        callback,
+      },
+    };
   };
+  return opened(appDb);
 }
 
 // ── createHandler ────────────────────────────────────────────────────
@@ -315,34 +337,83 @@ function overSubscriptionCap(socket: BazaarSocket): string | null {
 }
 
 /**
- * Send the cursor's changes to the socket, in order. Each change re-checks
- * the permission first: once it's gone, the subscription ends.
+ * Send the cursor's changes to the socket, in order, as the caller may see
+ * them now. Each change, and each change to what the caller may access
+ * (`watchAccess`), opens the DB again with the caller's permissions:
+ *
+ * - same scope: the change is sent
+ * - another scope (their grants, teams, groups or purchases changed): the
+ *   cursor is built again under the same handle, and `{ resync: true }`
+ *   tells the client to load again
+ * - no permission left: the subscription ends with `{ ended: true }`
  */
 function wireSubscription<T>(
+  first: OpenedAppDb<T>,
   cursor: SubscriptionCursor,
-  ctx: HandlerContext<T>,
-  stillAllowed: () => Promise<boolean>,
+  build: (
+    opened: OpenedAppDb<T>,
+  ) => Promise<Result<SubscriptionCursor, DbError>>,
 ): void {
-  const { socket } = ctx;
-  if (refuseOverSubscriptionCap(socket, cursor, ctx.callback)) return;
+  const { socket, config } = first.ctx;
+  if (refuseOverSubscriptionCap(socket, cursor, first.ctx.callback)) return;
   const subscriptionHandle = uuidv4();
+  let current = { opened: first, cursor };
+  let closed = false;
   let sending = Promise.resolve();
 
-  cursor.each((err, changes) => {
-    if (changes == null) return;
+  const stopWatching = watchAccess(
+    config,
+    { userId: socket.userId, dbName: first.appDb.name },
+    () => check(null, current.cursor),
+  );
+  const handle: SubscriptionCursor = {
+    close: () => {
+      closed = true;
+      stopWatching();
+      current.cursor.close();
+    },
+    each: () => undefined,
+  };
+  const end = () => {
+    if (socket.changefeeds[subscriptionHandle] === handle) {
+      delete socket.changefeeds[subscriptionHandle];
+    }
+    handle.close();
+    socket.emit(subscriptionHandle, { ended: true });
+  };
+
+  const check = (
+    change: SubscriptionChange | null,
+    from: SubscriptionCursor,
+  ) => {
     sending = sending.then(async () => {
-      if (socket.changefeeds[subscriptionHandle] !== cursor) return;
-      if (!(await stillAllowed().catch(() => false))) {
-        delete socket.changefeeds[subscriptionHandle];
-        await cursor.close();
+      // A change of a cursor built before the scope changed: the client loads again
+      if (closed || from !== current.cursor) return;
+      const fresh = await current.opened.reopen().catch(() => null);
+      if (closed) return;
+      if (fresh == null) return end();
+      if (fresh.scope === current.opened.scope) {
+        if (change != null) socket.emit(subscriptionHandle, change);
         return;
       }
-      socket.emit(subscriptionHandle, changes);
+      const built = await build(fresh).catch(() => null);
+      if (built?.success !== true) return end();
+      if (closed) return built.value.close();
+      const old = current.cursor;
+      current = { opened: fresh, cursor: built.value };
+      listen(built.value);
+      old.close();
+      socket.emit(subscriptionHandle, { resync: true });
     });
-  });
+  };
+  const listen = (c: SubscriptionCursor) =>
+    c.each((err, change) => {
+      if (change != null) check(change, c);
+    });
 
-  ctx.socket.changefeeds[subscriptionHandle] = cursor;
-  ctx.callback({ data: subscriptionHandle });
+  listen(cursor);
+  socket.changefeeds[subscriptionHandle] = handle;
+  first.ctx.callback({ data: subscriptionHandle });
 }
 
 // ── createTableHandler ───────────────────────────────────────────────
@@ -396,13 +467,14 @@ export function createSubscriptionHandler<T extends { ownerId?: string }>(
       );
       if (!opened) return;
 
-      const subResult = await buildSubscription(opened.ctx);
+      const build = (o: OpenedAppDb<T>) => buildSubscription(o.ctx);
+      const subResult = await build(opened);
       if (!subResult.success) {
         callback({ error: dbErrorToApiError(subResult.error) });
         return;
       }
 
-      wireSubscription(subResult.value, opened.ctx, opened.stillAllowed);
+      wireSubscription(opened, subResult.value, build);
     };
   };
 }
@@ -430,15 +502,43 @@ export function createTableSubscriptionHandler<T extends { ownerId?: string }>(
       );
       if (!opened) return;
 
-      const tableCtx = await withTableDb(opened);
-
-      const subResult = await buildSubscription(tableCtx);
+      const build = async (o: OpenedAppDb<T>) =>
+        buildSubscription(await withTableDb(o));
+      const subResult = await build(opened);
       if (!subResult.success) {
         callback({ error: dbErrorToApiError(subResult.error) });
         return;
       }
 
-      wireSubscription(subResult.value, tableCtx, opened.stillAllowed);
+      wireSubscription(opened, subResult.value, build);
     };
   };
+}
+
+// ── User changes ─────────────────────────────────────────────────────
+
+/**
+ * A subscription to the caller's own changes of `kind` (their orgs, their
+ * purchases): `{ resync: true }` on the handle tells the client to load again.
+ */
+export function subscribeToOwnChanges(
+  config: ServerConfig,
+  socket: BazaarSocket,
+  kind: UsersChangeKind,
+  callback: ApiCallback,
+): void {
+  let stop = () => undefined as unknown;
+  const handle: SubscriptionCursor = {
+    close: () => stop(),
+    each: () => undefined,
+  };
+  if (refuseOverSubscriptionCap(socket, handle, callback)) return;
+  const subscriptionHandle = uuidv4();
+  stop = onUsersChanged(config, (change) => {
+    if (change.what.includes(kind) && change.userIds.includes(socket.userId)) {
+      socket.emit(subscriptionHandle, { resync: true });
+    }
+  });
+  socket.changefeeds[subscriptionHandle] = handle;
+  callback({ data: subscriptionHandle });
 }

@@ -1131,6 +1131,17 @@ export class API {
     );
   }
 
+  /** Subscribes to the user's orgs: joined, left, changed */
+  async organizationsSubscribe(listener: SubscribeListener<Org>) {
+    return this.subscribe(
+      ":organizations:subscribe",
+      ":organizations:unsubscribe",
+      {},
+      async () => (await this.organizationsList()).data,
+      listener,
+    );
+  }
+
   /**
    * Gets the org info for a given ID or handle.
    * @param payload - The ID or handle of the org, requires one of the two.
@@ -1237,6 +1248,20 @@ export class API {
     return this.asyncEmit<{ data: Purchase[] }>(
       this.version + ":purchases:list",
       payload,
+    );
+  }
+
+  /** Subscribes to the user's purchases in this app, of `type` if given */
+  async purchasesSubscribe(
+    payload: { type?: PurchaseType },
+    listener: SubscribeListener<Purchase>,
+  ) {
+    return this.subscribe(
+      ":purchases:subscribe",
+      ":purchases:unsubscribe",
+      {},
+      async () => (await this.purchasesList(payload)).data,
+      listener,
     );
   }
 

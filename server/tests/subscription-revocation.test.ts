@@ -102,7 +102,11 @@ for (const t of getDbCases()) {
       await insert("2");
       await settled();
 
-      expect(readerSocket.emitted).toHaveLength(1);
+      // Told it ended, not sent the change
+      expect(readerSocket.emitted).toEqual([
+        expect.objectContaining({ newDoc: expect.anything() }),
+        { ended: true },
+      ]);
       expect(readerSocket.changefeeds).toEqual({});
     });
   });

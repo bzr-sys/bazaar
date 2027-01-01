@@ -10,6 +10,7 @@ import type { BytesServed } from "../utils/bytes-served.ts";
 import type { EnvType } from "../utils/names.ts";
 import type { BlobStore } from "../blob/types.ts";
 import type { AuditCategory } from "./db-records.ts";
+import type { UsersChange } from "../live/changes.ts";
 import type { AuditLogger } from "../audit/logger.ts";
 import type { ApiUsage } from "../utils/api-usage.ts";
 import type { PushSender } from "../push/types.ts";
@@ -96,6 +97,11 @@ export interface Extensions {
   ): void | Promise<void>;
   /** After core closed this server's sockets of a revoked app or token, e.g. to close them elsewhere too */
   onRevoked?(revoked: RevokedSockets): void | Promise<void>;
+  /**
+   * After this server saw users' orgs, teams or purchases change and told
+   * its own sockets, e.g. to tell other servers (`usersChangedHere`)
+   */
+  onUsersChanged?(change: UsersChange): void | Promise<void>;
 }
 
 export interface ServerConfig {

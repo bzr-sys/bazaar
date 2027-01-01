@@ -29,6 +29,8 @@ import { workosAuthRouter } from "./routes/workos-auth.ts";
 import { errorHandler } from "./middleware/error.ts";
 import { authenticateSocket } from "./middleware/auth.ts";
 import { ioEvents } from "./routes/api.ts";
+import { appAccessChanged } from "./live/changes.ts";
+import { watchAccounts } from "./live/watch.ts";
 import type { BazaarSocket } from "./types/api.ts";
 import { linkRouter } from "./routes/links.ts";
 import { envType } from "./utils/names.ts";
@@ -280,6 +282,10 @@ export const server = function (config: ServerConfig): http.Server {
     )(socket, next);
   });
   config.extensions?.socket?.(io);
+  // Subscriptions follow what users may access; clients hear of their orgs and purchases
+  config.appData.onAccessWritten = (dbName) => appAccessChanged(config, dbName);
+  const watching = watchAccounts(config).catch(() => () => undefined);
+  server.on("close", () => void watching.then((stop) => stop()));
   io.on("connection", (socket) => {
     socketConnectionsActive.inc();
     socket.on("disconnect", () => socketConnectionsActive.dec());

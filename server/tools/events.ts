@@ -71,6 +71,8 @@ export const toolEvents: Record<string, "read" | "write"> = {
   "v1:users:get": "read",
   "v1:organizations:get": "read",
   "v1:organizations:list": "read",
+  "v1:organizations:subscribe": "read",
+  "v1:organizations:unsubscribe": "read",
   "v1:teams:list": "read",
 
   "v1:files:getMetadata": "read",
@@ -104,6 +106,8 @@ export const notForTools = [
   "v1:products:update",
   "v1:products:delete",
   "v1:purchases:list",
+  "v1:purchases:subscribe",
+  "v1:purchases:unsubscribe",
   "v1:sales:list",
   "v1:market:canSell",
   "v1:monetization:status",

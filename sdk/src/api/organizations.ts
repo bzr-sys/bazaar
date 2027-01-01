@@ -1,4 +1,5 @@
 import type { API } from "./raw.js";
+import type { Org, SubscribeListener } from "../types/index.js";
 
 /**
  * The class that encapsulates the organizations API
@@ -64,6 +65,17 @@ export class OrganizationsAPI {
   async list() {
     const res = await this.api.organizationsList();
     return res.data;
+  }
+
+  /**
+   * Subscribes to the user's orgs, as {@link list} gives them: `onAdd` when
+   * they join one, `onDelete` when they leave it (or it's deleted),
+   * `onChange` when it or their place in it changes. `onInitial` for each
+   * org they're in now.
+   * @returns an unsubscribe function
+   */
+  async subscribe(listener: SubscribeListener<Org>) {
+    return this.api.organizationsSubscribe(listener);
   }
 
   /**
