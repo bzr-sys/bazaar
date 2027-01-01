@@ -114,14 +114,20 @@ export const mutants: Mutant[] = [
   [
     "an ended login ends the user's other logins",
     "oauth2/signed.ts",
-    "          (e.sessionId === undefined || e.sessionId === claims.sid) &&\n",
-    "",
+    ": e.sessionId === claims.sid),",
+    ": true),",
   ],
   [
     "logging out everywhere refuses the logins after",
     "oauth2/signed.ts",
-    "          claims.iat * 1000 <= e.at,",
-    "          true,",
+    "? claims.iat * 1000 <= e.at",
+    "? true",
+  ],
+  [
+    "a socket whose login ended while it connected stays open",
+    "server.ts",
+    "if (ended.has({ sub: s.userId, app: s.appId, sid: s.sessionId!, iat })) {",
+    "if (false) {",
   ],
   [
     "a token meant to hold longer than ended logins are kept is taken",

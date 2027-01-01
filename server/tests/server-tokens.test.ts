@@ -8,6 +8,7 @@ import type http from "http";
 import type { AddressInfo } from "net";
 import jwt from "jsonwebtoken";
 import { io, type Socket } from "socket.io-client";
+import type { Server as SocketServer } from "socket.io";
 
 import { server } from "../server.ts";
 import {
@@ -62,6 +63,8 @@ for (const { factory, name } of getDbCases()) {
     const configs: Record<string, ServerConfig> = {};
     const sockets: Socket[] = [];
     let keyA: ServerKey;
+    /** Runs at B as a socket connects, after core's authentication */
+    let whileConnecting = async () => {};
 
     /** An app login's ID */
     const appLogin = async (userId: string, token: string) => {
@@ -97,7 +100,13 @@ for (const { factory, name } of getDbCases()) {
           getDataLocation: async () => undefined,
           ...(n !== "d" && { publicUrl: () => urls[n] }),
           ...(n === "a" && { serverKey: keyA }),
-          ...(n === "b" && { trustsIssuer: (iss: string) => iss === urls.a }),
+          ...(n === "b" && {
+            trustsIssuer: (iss: string) => iss === urls.a,
+            extensions: {
+              socket: (io: SocketServer) =>
+                io.use((_, next) => void whileConnecting().then(() => next())),
+            },
+          }),
         } as ServerConfig;
         configs[n] = config;
         servers[n] = server(config);
@@ -403,6 +412,24 @@ for (const { factory, name } of getDbCases()) {
       ]);
       // The user's other login is another
       expect(typeof (await connect(urls.b, kept))).not.toBe("string");
+    });
+
+    it("closes a socket whose login ended while it connected", async () => {
+      const sid = await appLogin(leaver, "st-login-10");
+      whileConnecting = async () => {
+        await configs.b.disconnectRevoked!({
+          userId: leaver,
+          appId,
+          sessionId: sid,
+        });
+      };
+      const socket = await connect(
+        urls.b,
+        await tokenFor(urls.b, "st-login-10"),
+      );
+      whileConnecting = async () => {};
+      expect(typeof socket).not.toBe("string");
+      await vi.waitFor(() => expect((socket as Socket).connected).toBe(false));
     });
 
     it("after logging out everywhere, tokens from before are refused, new logins' taken", async () => {

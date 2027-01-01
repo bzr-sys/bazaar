@@ -222,7 +222,8 @@ export const endedLoginMessage = "Token of a login that has ended";
  * another server through the deployment), kept while tokens issued before may
  * hold: a closed socket can't come back with its token, nor REST or
  * `v1:refreshToken` take it. Told only of a user or an app, a token counts as
- * of an ended login when issued before this server heard.
+ * of an ended login when issued (`iat`, in seconds) before this server heard.
+ * In memory: a restart forgets.
  */
 export function endedLogins() {
   let ended: (RevokedSockets & { at: number })[] = [];
@@ -232,13 +233,14 @@ export function endedLogins() {
       ended = ended.filter((e) => now - e.at <= SERVER_TOKEN_TTL_S * 1000);
       ended.push({ ...revoked, at: now });
     },
-    has(claims: ServerTokenClaims): boolean {
+    has(claims: Pick<ServerTokenClaims, "sub" | "app" | "sid" | "iat">) {
       return ended.some(
         (e) =>
           e.userId === claims.sub &&
           (e.appId === undefined || e.appId === claims.app) &&
-          (e.sessionId === undefined || e.sessionId === claims.sid) &&
-          claims.iat * 1000 <= e.at,
+          (e.sessionId === undefined
+            ? claims.iat * 1000 <= e.at
+            : e.sessionId === claims.sid),
       );
     },
   };
