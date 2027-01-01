@@ -49,6 +49,7 @@ export const toolEvents: Record<string, "read" | "write"> = {
   "v1:permissions:list": "read",
   "v1:permissions:create": "write",
   "v1:permissions:delete": "write",
+  "v1:permissions:apply": "write",
 
   "v1:links:list": "read",
   "v1:links:subscribe": "read",

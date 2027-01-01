@@ -381,6 +381,19 @@ for (const t of testCases) {
         expect(result.success).toBe(true);
       });
 
+      it("createCollection many times at once: none fails", async () => {
+        for (let round = 0; round < 5; round++) {
+          const name = `racecol${round}`;
+          const results = await Promise.all(
+            Array.from({ length: 8 }, () =>
+              appDb.schema.createCollection(name),
+            ),
+          );
+          expect(results.every((r) => r.success)).toBe(true);
+          expect(results.some((r) => r.success && r.value)).toBe(true);
+        }
+      });
+
       it("dropCollection removes collection", async () => {
         unwrap(await appDb.schema.createCollection("dropcol"));
         unwrap(await appDb.insertOne("dropcol", { id: "1", x: 1 }));

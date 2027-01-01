@@ -42,6 +42,8 @@ import type {
   FileListOptions,
   FileMetadata,
   OnProgress,
+  Rules,
+  RulesReport,
 } from "../types/index.js";
 import {
   answeredError,
@@ -93,6 +95,12 @@ export class API {
   private subscriptions = new Set<Subscription<never>>();
 
   /**
+   * The app's rules, and their apply to this DB going on or done
+   */
+  private rules?: Rules;
+  private applying?: Promise<void>;
+
+  /**
    * Top-level window for org, social, and purchase management.
    * A cross-site iframe cannot see the dashboard session, and AuthKit
    * refuses to be framed, so these flows stay a first-party popup.
@@ -110,6 +118,7 @@ export class API {
     if (options.context) {
       this.context = options.context;
     }
+    this.rules = options.rules;
     this.connection = connection;
     this.findOwner = findOwner;
   }
@@ -132,6 +141,12 @@ export class API {
     event: string,
     payload: unknown,
   ): Promise<T> => {
+    if (event !== this.version + ":createContext") await this.rulesReady();
+    return this.emitNow<T>(event, payload);
+  };
+
+  /** Emits without waiting for the rules: applying them, setting up a context */
+  private emitNow = async <T>(event: string, payload: unknown): Promise<T> => {
     try {
       return await this.connection.emit<T>(event, payload);
     } catch (e) {
@@ -139,6 +154,45 @@ export class API {
       return this.connection.emit<T>(event, payload);
     }
   };
+
+  /**
+   * Resolves once this DB holds the app's rules, or they were refused here
+   * (the user may not grant). Never rejects. Applies them once: again after
+   * `resetRules`, or after a failure other than a refusal.
+   * @internal
+   */
+  rulesReady(): Promise<void> {
+    // Logged out: nothing to apply to yet
+    if (this.rules === undefined || this.connection.uri() === null) {
+      return Promise.resolve();
+    }
+    const payload = { rules: this.rules, dryRun: false, ...this.context };
+    this.applying ??= this.emitNow(
+      this.version + ":permissions:apply",
+      payload,
+    ).then(
+      () => {},
+      (e: unknown) => {
+        const refused =
+          e instanceof BazaarError &&
+          (e.type === ErrorTypes.NoPermission ||
+            e.type === ErrorTypes.DatabaseDoesNotExist);
+        if (refused) return;
+        // Not connected yet, or rules the server refuses: tried again next call
+        this.applying = undefined;
+        console.warn("Could not apply the app's rules:", e);
+      },
+    );
+    return this.applying;
+  }
+
+  /**
+   * Applies the rules again before the next call: another user logged in.
+   * @internal
+   */
+  resetRules(): void {
+    this.applying = undefined;
+  }
 
   /**
    * After a DB wasn't there: its owner's data may have moved to another server. This
@@ -196,6 +250,7 @@ export class API {
     load: () => Promise<T[]>,
     listener: SubscribeListener<T>,
   ) {
+    await this.rulesReady();
     const subscription = new Subscription<T>(
       this.connection,
       this.version + subscribeEvent,
@@ -753,6 +808,18 @@ export class API {
     Object.assign(payload, this.context);
     return this.asyncEmit<{ id: string }>(
       this.version + ":permissions:create",
+      payload,
+    );
+  }
+
+  /**
+   * Makes the DB's grants match the rules.
+   */
+  async permissionsApply(rules: Rules, dryRun = false) {
+    const payload = { rules, dryRun };
+    Object.assign(payload, this.context);
+    return this.asyncEmit<{ data: RulesReport }>(
+      this.version + ":permissions:apply",
       payload,
     );
   }

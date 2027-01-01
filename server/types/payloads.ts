@@ -125,6 +125,21 @@ export type PermissionsDeletePayload = Prettify<
   WithOwner & { permissionId: string }
 >;
 
+type RuleGrant = Omit<
+  PermissionsCreatePayload["permission"],
+  "collectionName" | "tableName"
+>;
+
+export type PermissionsApplyPayload = Prettify<
+  WithOwner & {
+    rules: {
+      collections: Record<string, RuleGrant[]>;
+      retire?: (RuleGrant & { collectionName: string })[];
+    };
+    dryRun?: boolean;
+  }
+>;
+
 // ---------------------------------------------------------------------------
 // Granted Permissions
 // ---------------------------------------------------------------------------

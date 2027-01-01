@@ -14,6 +14,7 @@ import type {
   CollectionOptions,
   ContextOptions,
   Doc,
+  Rules,
   LoginType,
 } from "./types/index.js";
 import { NotificationsAPI } from "./api/notifications.js";
@@ -79,6 +80,9 @@ export type {
   Permission,
   NewPermission,
   PermissionTemplate,
+  Rules,
+  RuleGrant,
+  RulesReport,
   GrantedPermission,
   PermissionGroup,
   NewPermissionGroup,
@@ -205,6 +209,7 @@ export class BazaarApp {
   // URI of this Bazaar instance (used to complete links URLs)
   private bazaarUri: string = bazaarUri;
   private appId: string;
+  private rules?: Rules;
 
   constructor(options: BazaarOptions) {
     this.appId = options.appId;
@@ -235,7 +240,11 @@ export class BazaarApp {
     this.limitCallback = options.onLimitReached;
     this.connection.onLimitReached = this.limitReached;
     this.connection.onAnswered = this.answered;
-    this.api = new API({ bazaarUri: this.bazaarUri }, this.connection);
+    this.rules = options.rules;
+    this.api = new API(
+      { bazaarUri: this.bazaarUri, rules: this.rules },
+      this.connection,
+    );
     this.connection.connect();
 
     // Initialize authentication (auto-login or auto-complete-login if possible)
@@ -246,6 +255,7 @@ export class BazaarApp {
         loginRedirectUri: options.loginRedirectUri,
       },
       async () => {
+        this.api.resetRules();
         this.connection.connect();
         await options.onLogin?.(this);
       },
@@ -263,10 +273,13 @@ export class BazaarApp {
     this.notifications = new NotificationsAPI(this.api);
     // The next user of this browser doesn't get this one's pushes
     const { push } = this.notifications;
-    this.auth.onLogOut = () =>
-      push.supported() && globalThis.Notification.permission === "granted"
+    this.auth.onLogOut = () => {
+      this.api.resetRules();
+      return push.supported() &&
+        globalThis.Notification.permission === "granted"
         ? push.disable()
         : undefined;
+    };
     this.social = new SocialAPI(this.api);
     this.orgs = new OrganizationsAPI(this.api);
     this.email = new EmailAPI(this.api);
@@ -386,6 +399,7 @@ export class BazaarApp {
    */
   onLogin(f: (bzr: BazaarApp) => Promise<void>) {
     this.auth.onLogin = async () => {
+      this.api.resetRules();
       this.connection.connect();
       await f(this);
     };
@@ -422,7 +436,7 @@ export class BazaarApp {
   /**
    * Gets a collection interface (API access to the specified collection)
    * @param collectionName - The name of the collection to create the interface for.
-   * @param collectionOptions - An optional object for specifying an onCreate hook. The onCreate hook sets up a collection when it is created (e.g., to set up permissions)
+   * @param collectionOptions - Deprecated `onCreate` hook: pass `rules` to `BazaarApp` instead
    */
   collection<T extends Doc = AnyDoc>(
     collectionName: string,
@@ -443,12 +457,16 @@ export class BazaarApp {
   /**
    * Gets a context: the same APIs on another owner's database. It shares its
    * server's connection, so contexts are cheap.
+   * @param options.rules - This DB's rules, in place of the app's (`BazaarOptions.rules`),
+   *   e.g. for an org's DB when the user's own holds other collections
    */
-  async createContext(options: ContextOptions) {
+  async createContext(options: ContextOptions & { rules?: Rules }) {
+    const { rules = this.rules, ...contextOptions } = options;
+    options = contextOptions;
     const ctx = await this.api.createContext(options);
     const uri = ctx.uri ?? this.api.dataUri();
     const context = new BazaarContext(
-      { bazaarUri: uri, context: options },
+      { bazaarUri: uri, context: options, rules },
       this.connectionTo(uri),
       async () => {
         const moved = await this.api.createContext(options);

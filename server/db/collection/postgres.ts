@@ -509,8 +509,12 @@ export function createPostgresCollectionDb(
 
         if (await tableExists(s)) return ok(false);
 
-        await createTable(s);
-        return ok(true);
+        // Created at once elsewhere: Postgres may refuse the second
+        // `CREATE TABLE IF NOT EXISTS` with a duplicate key
+        const [e] = await safeTry(createTable(s));
+        if (e == null) return ok(true);
+        if (await tableExists(s)) return ok(false);
+        return err(externalError(e));
       },
 
       dropCollection: async function (collectionName: string) {

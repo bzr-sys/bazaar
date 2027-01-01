@@ -78,7 +78,7 @@ export class BazaarContext {
   /**
    * Gets a collection interface (API access to the specified collection)
    * @param collectionName - The name of the collection to create the interface for.
-   * @param collectionOptions - An optional object for specifying an onCreate hook. The onCreate hook sets up a collection when it is created (e.g., to set up permissions)
+   * @param collectionOptions - Deprecated `onCreate` hook: pass `rules` to `BazaarApp` instead
    */
   collection<T extends Doc = AnyDoc>(
     collectionName: string,

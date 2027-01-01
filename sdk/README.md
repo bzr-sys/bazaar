@@ -23,6 +23,22 @@ const bzr = new BazaarApp({
 });
 ```
 
+### Rules
+
+Declare what your app grants in each database, and the SDK creates the collections and grants before a database's first call, and moves them when the rules change. Grants users made by sharing stay. See [App Rules](https://www.bzr.dev/docs/features/permissions/#app-rules).
+
+```js
+const bzr = new BazaarApp({
+  appId,
+  loginRedirectUri,
+  rules: {
+    collections: {
+      posts: [{ granteeType: GranteeType.ANY, types: [PermissionType.READ] }],
+    },
+  },
+});
+```
+
 ## Load from a CDN
 
 ```html

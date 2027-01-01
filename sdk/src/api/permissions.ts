@@ -5,6 +5,8 @@ import {
   type Link,
   type NewPermission,
   type PermissionTemplate,
+  type Rules,
+  type RulesReport,
   type SharingNotification,
   type SubscribeListener,
   NewPermissionGroup,
@@ -44,6 +46,30 @@ export class PermissionsAPI {
    */
   async list(query: PermissionsQuery = {}) {
     const res = await this.api.permissionsList(query);
+    return res.data;
+  }
+
+  /**
+   * Makes this DB's grants match the rules: creates the collections they
+   * name and the grants missing, then deletes rule grants the named
+   * collections no longer have, exact copies of rule grants made before
+   * (the rule grant takes their place), and `retire`d grants. Grants users
+   * made stay, and collections not named are left alone. Safe to run again
+   * and from many tabs at once.
+   *
+   * Throws where the user may not read this DB's grants. Where they may read
+   * but not change them, nothing changes: the report says what would, and
+   * why not (`refused`).
+   *
+   * Apps usually pass their rules to `BazaarApp` instead, which runs this
+   * once per DB.
+   * @param options.dryRun - Only report what would change
+   */
+  async apply(
+    rules: Rules,
+    options: { dryRun?: boolean } = {},
+  ): Promise<RulesReport> {
+    const res = await this.api.permissionsApply(rules, options.dryRun);
     return res.data;
   }
 

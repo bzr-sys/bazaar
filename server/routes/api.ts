@@ -34,6 +34,7 @@ import {
 import { contactsList, contactsSubscribe } from "../api/contacts.ts";
 import { createContext, releaseContext, unsubscribe } from "../api/common.ts";
 import {
+  permissionsApply,
   permissionsCreate,
   permissionsDelete,
   permissionsList,
@@ -342,6 +343,7 @@ export const ioEvents = function (config: ServerConfig) {
     on("v1:permissions:create", permissionsCreate(config));
     on("v1:permissions:list", permissionsList(config));
     on("v1:permissions:delete", permissionsDelete(config));
+    on("v1:permissions:apply", permissionsApply(config));
 
     on("v1:links:create", linksCreate(config));
     on("v1:links:subscribe", linksSubscribe(config));

@@ -61,6 +61,15 @@ export type BazaarOptions = {
    * The error's `limit` says which limit, and whose it is.
    */
   onLimitReached?: (bzr: BazaarApp, error: BazaarError) => Promise<void>;
+
+  /**
+   * What the app grants in each DB it's used in. Applied with
+   * `permissions.apply` once per DB and session, before the DB's first call:
+   * the user's own after login, another's on its context's first call (a
+   * context may have its own: `createContext({ ownerId, rules })`). Where the
+   * user may not grant, nothing changes and the calls go on.
+   */
+  rules?: import("@bzr/bazaar-types").Rules;
 };
 
 export type AuthOptions = {
@@ -72,4 +81,6 @@ export type AuthOptions = {
 export type APIOptions = {
   bazaarUri: string;
   context?: import("@bzr/bazaar-types").ContextOptions;
+  /** Applied to this API's DB before its first call */
+  rules?: import("@bzr/bazaar-types").Rules;
 };

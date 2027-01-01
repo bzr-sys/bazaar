@@ -219,6 +219,11 @@ describe("API spec: socket and SDK", () => {
       },
       "permissions:list": {},
       "permissions:delete": { permissionId: ids.permission },
+      "permissions:apply": {
+        rules: {
+          collections: { notes: [{ granteeType: "any", types: ["read"] }] },
+        },
+      },
       "links:create": {
         permission: { collectionName: "notes", types: ["read"] },
       },
@@ -270,6 +275,10 @@ describe("API spec: socket and SDK", () => {
       } as never),
     "permissions:list": (c) => c.permissions.list(),
     "permissions:delete": (c) => c.permissions.delete(ids.permission),
+    "permissions:apply": (c) =>
+      c.permissions.apply({
+        collections: { notes: [{ granteeType: "any", types: ["read"] }] },
+      } as never),
     "links:create": (c) =>
       c.permissions.links.create({
         collectionName: "notes",

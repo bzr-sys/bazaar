@@ -50,7 +50,9 @@ Accessing another owner's data requires a [permission](/docs/features/permission
 
 ### Handle Lazy Collection Creation
 
-When a collection is lazily created, you might want to take some action. For example, to set [permissions](/docs/features/permissions) or insert some initial data. In an org's or team's database, only its [admins](/docs/advanced/contexts/#who-can-access-what) can create one. You can do this as follows:
+A collection is created on its first use. To create collections and their permissions up front, in every database your app is used in, pass [app rules](/docs/features/permissions/#app-rules) to `BazaarApp`.
+
+`onCreate` is deprecated, and still runs after the SDK created a collection on its first use. In an org's or team's database, only its [admins](/docs/advanced/contexts/#who-can-access-what) can create one.
 
 ```js
 const options = {

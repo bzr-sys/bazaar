@@ -1,4 +1,4 @@
-import { BazaarApp } from "../../../src/index";
+import { BazaarApp, type Rules } from "../../../src/index";
 import { authenticateUser, type AuthResult } from "./auth";
 import { APP_ID, BAZAAR_URI, LOGIN_REDIRECT_URI } from "./constants";
 
@@ -31,6 +31,7 @@ export async function createTestClient(
     email?: string;
     handle?: string;
     name?: string;
+    rules?: Rules;
   } = {},
 ): Promise<TestClient> {
   const email = options.email || uniqueEmail("user");
@@ -61,6 +62,7 @@ export async function createTestClient(
     appId: APP_ID,
     bazaarUri: BAZAAR_URI,
     loginRedirectUri: LOGIN_REDIRECT_URI,
+    rules: options.rules,
     onApiConnect: async () => {
       clearTimeout(timeout);
       resolveFn();
