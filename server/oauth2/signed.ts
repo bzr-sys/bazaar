@@ -56,7 +56,7 @@ function thumbprint(jwk: JsonWebKey): string {
 }
 
 /**
- * A P-256 key from a PKCS#8 PEM (`TOKEN_SIGNING_KEY`), or a new one. A new
+ * A P-256 key from a PKCS#8 PEM (`SERVER_PRIVATE_KEY`), or a new one. A new
  * key ends the tokens issued before: apps swap for new ones.
  */
 export function serverKey(pem?: string): Result<ServerKey, Error> {

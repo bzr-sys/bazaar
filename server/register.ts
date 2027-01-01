@@ -2,7 +2,7 @@
 /**
  * Join this server to a registry: `node register.ts <registry URL> <code>`,
  * run by whoever runs the server, with its env (PUBLIC_URL,
- * TOKEN_SIGNING_KEY, the DB settings). The code is the one-time code the
+ * SERVER_PRIVATE_KEY, the DB settings). The code is the one-time code the
  * registry gave them. Then lists this server's users there (peer/registry.ts)
  */
 import "dotenv/config";
@@ -15,7 +15,7 @@ import { register } from "./peer/registry.ts";
 
 const [registry, code] = process.argv.slice(2);
 const publicUrl = process.env.PUBLIC_URL;
-const key = serverKey(process.env.TOKEN_SIGNING_KEY);
+const key = serverKey(process.env.SERVER_PRIVATE_KEY);
 
 if (registry == null || code == null) {
   console.error("Usage: node register.ts <registry URL> <code>");
@@ -25,9 +25,9 @@ if (publicUrl == null || publicUrl === "") {
   console.error("Set PUBLIC_URL: the registry knows this server by it");
   process.exit(1);
 }
-if (!key.success || (process.env.TOKEN_SIGNING_KEY ?? "") === "") {
+if (!key.success || (process.env.SERVER_PRIVATE_KEY ?? "") === "") {
   console.error(
-    "Set TOKEN_SIGNING_KEY: peers check this server's calls with it",
+    "Set SERVER_PRIVATE_KEY: peers check this server's calls with it",
   );
   process.exit(1);
 }

@@ -50,7 +50,7 @@ USER_EMAIL_FROM=users@example.com
 
 # Optional: let users of other Bazaar servers log in here, and yours there
 PUBLIC_URL=https://bazaar.example.com
-TOKEN_SIGNING_KEY=...                      # PKCS#8 PEM of an EC P-256 key; peers trust it
+SERVER_PRIVATE_KEY=...                     # PKCS#8 PEM of an EC P-256 key; secret
 
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails
@@ -76,13 +76,13 @@ Make the file URL secret with OpenSSL. Changing it ends the file URLs handed out
 openssl rand -hex 32
 ```
 
-Make the signing key with OpenSSL. Keep it: peers trust this server by it.
+Make the private key with OpenSSL. Keep it secret, and keep it: peers trust this server by its public half.
 
 ```bash
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
 ```
 
-Servers find each other through a registry. Set `PUBLIC_URL` and `TOKEN_SIGNING_KEY`, get a one-time code from the registry, then run in the server's container (it reads the same `.env` and database):
+Servers find each other through a registry. Set `PUBLIC_URL` and `SERVER_PRIVATE_KEY`, get a one-time code from the registry, then run in the server's container (it reads the same `.env` and database):
 
 ```bash
 docker exec bazaar node server/register.ts https://registry.example <code>
