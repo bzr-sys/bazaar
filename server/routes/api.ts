@@ -20,7 +20,7 @@ import {
   linksList,
   linksSubscribe,
 } from "../api/links.ts";
-import { usersGet } from "../api/users.ts";
+import { usersGet, usersGetMany } from "../api/users.ts";
 import {
   monetizationStatus,
   marketCanSell,
@@ -381,6 +381,7 @@ export const ioEvents = function (config: ServerConfig) {
     //
 
     on("v1:users:get", usersGet(config));
+    on("v1:users:getMany", usersGetMany(config));
     on("v1:contacts:list", contactsList(config));
     on("v1:contacts:subscribe", contactsSubscribe(config));
     on("v1:contacts:unsubscribe", unsubscribe);

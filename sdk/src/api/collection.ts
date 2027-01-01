@@ -4,6 +4,7 @@ import type {
   CollectionOptions,
   FilterObject,
   OrderBy,
+  Loose,
   Doc,
   AnyDoc,
   DeepPartial,
@@ -11,7 +12,7 @@ import type {
 import { ErrorTypes, BazaarError } from "../utils/index.js";
 
 /**
- * @internal
+ * The class that encapsulates a collection: reads, writes and subscriptions on its docs
  */
 export class CollectionAPI<T extends Doc = AnyDoc> {
   private api: API;
@@ -44,12 +45,13 @@ export class CollectionAPI<T extends Doc = AnyDoc> {
     options: {
       startOffset?: number;
       endOffset?: number;
-      orderBy?: OrderBy;
+      orderBy?: Loose<OrderBy>;
     } = {},
   ) {
     return this.withCollection(async () => {
       const res = await this.api.collectionGetAll<T>(this.collectionName, {
         ...options,
+        orderBy: options.orderBy as OrderBy | undefined,
         filter,
       });
       return res.data;
@@ -61,7 +63,7 @@ export class CollectionAPI<T extends Doc = AnyDoc> {
     pageSize: number,
     filter: FilterObject = {},
     options: {
-      orderBy?: OrderBy;
+      orderBy?: Loose<OrderBy>;
     } = {},
   ) {
     const startOffset = pageNumber * pageSize;

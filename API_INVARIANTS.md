@@ -213,7 +213,7 @@ A profile is complete when the user has a non-empty handle and name (`isProfileC
 - No endpoint to delete an account
 - No endpoint to change email address
 - A dashboard login isn't refreshed: it slides with use. Each request looks it up, and its user, on the server that issued it (not cached there)
-- Lookups by user ID (`GET /users/:userId`, `v1:users:get` with `userId`, contact lists, team member lists, email recipients) still return users who have not finished onboarding, with an empty handle or name. IDs only come from existing relationships, and hiding them could break apps that resolve stored IDs
+- Lookups by user ID (`GET /users/:userId`, `v1:users:get` with `userId`, `v1:users:getMany`, contact lists, team member lists, email recipients) still return users who have not finished onboarding, with an empty handle or name. IDs only come from existing relationships, and hiding them could break apps that resolve stored IDs
 
 ---
 
@@ -594,6 +594,7 @@ A new DB's grants (`<owner>`: its owner):
 | Event | Description |
 |---|---|
 | `v1:users:get` | Get a user's profile by ID or handle |
+| `v1:users:getMany` | Get users' profiles by ID, at most 100: in the order asked, unknown or unverified IDs left out |
 
 **Contacts (Socket.IO):**
 
@@ -640,7 +641,7 @@ A new DB's grants (`<owner>`: its owner):
 
 ### Constraints
 
-- User CANNOT see email of non-connected users (`v1:users:get`, `v1:contacts:list`, `v1:contacts:subscribe`)
+- User CANNOT see email of non-connected users (`v1:users:get`, `v1:users:getMany`, `v1:contacts:list`, `v1:contacts:subscribe`)
 - User CANNOT update another user's profile
 - User CANNOT add themselves as a contact
 - User CANNOT add duplicate contacts

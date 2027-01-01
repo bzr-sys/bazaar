@@ -32,15 +32,16 @@ const config = [
       }),
     ],
   },
-  // An IIFE export with bundled deps for conveniently using with a script tag
+  // An IIFE export with bundled deps for conveniently using with a script tag:
+  // every export on the `Bazaar` global, the class also as `BazaarApp`
   {
     input: "src/index.ts", // entry point
     output: [
       {
-        name: "BazaarApp",
+        name: "Bazaar",
         file: pkg.unpkg,
         format: "iife",
-        footer: "BazaarApp = BazaarApp.BazaarApp;",
+        footer: "var BazaarApp = Bazaar.BazaarApp;",
       },
     ],
     plugins: [

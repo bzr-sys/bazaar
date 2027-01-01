@@ -69,15 +69,11 @@
   "exports": {
     ".": {
       "types": "./dist/sdk/src/index.d.ts",
-      "import": "./dist/bazaar.esm.js",
-      "require": "./dist/bazaar.iife.js"
+      "default": "./dist/bazaar.esm.js"
     },
     "./types": {
       "types": "./dist/sdk/src/types/index.d.ts",
       "import": "./dist/types/index.js"
     }
-  },
-  "engines": {
-    "node": ">=24.0.0"
   }
 }

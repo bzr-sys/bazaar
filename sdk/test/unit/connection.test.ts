@@ -296,6 +296,7 @@ describe("Connection", () => {
   });
 
   describe("an app the server refuses", () => {
+    const apps: InstanceType<typeof BazaarApp>[] = [];
     const app = (options: { onApiConnectError?: () => Promise<void> } = {}) => {
       localStorage.setItem("bazaar_api_uri", "http://x");
       const bzr = new BazaarApp({
@@ -303,6 +304,7 @@ describe("Connection", () => {
         loginRedirectUri: location.origin,
         ...options,
       });
+      apps.push(bzr);
       const logOut = vi.spyOn(bzr, "logOut").mockImplementation(() => {});
       vi.spyOn(console, "error").mockImplementation(() => {});
       const socket = sockets.at(-1)!;
@@ -340,6 +342,28 @@ describe("Connection", () => {
       );
       await vi.waitFor(() => expect(onApiConnectError).toHaveBeenCalledOnce());
       expect(logOut).not.toHaveBeenCalled();
+    });
+
+    it("tells the app's callback the error's type, however it was set", async () => {
+      const fromOptions = vi.fn(async () => {});
+      const fromMethod = vi.fn(async () => {});
+      const { socket } = app({ onApiConnectError: fromOptions });
+      const bzr = apps.at(-1)!;
+      bzr.onApiConnectError(fromMethod);
+      socket.emit(
+        "connect_error",
+        connectError("Finish your profile", { type: 31 }),
+      );
+      await vi.waitFor(() => expect(fromMethod).toHaveBeenCalledOnce());
+      expect(fromOptions).not.toHaveBeenCalled();
+      const [, message, error] = fromMethod.mock.calls[0]! as unknown as [
+        unknown,
+        string,
+        BazaarError,
+      ];
+      expect(message).toBe("Finish your profile");
+      expect(error).toBeInstanceOf(BazaarError);
+      expect(error.type).toBe(ErrorTypes.ProfileIncomplete);
     });
   });
 

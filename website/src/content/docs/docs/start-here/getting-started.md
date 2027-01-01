@@ -35,7 +35,7 @@ Or, load it from a CDN:
 <script src="https://unpkg.com/@bzr/bazaar"></script>
 ```
 
-The script defines a global `BazaarApp`.
+The script defines a global `BazaarApp`, and `Bazaar` with everything else the package exports, e.g. `Bazaar.GranteeType` or `Bazaar.isLimitError`.
 
 ## Initialize a Client
 
@@ -44,6 +44,7 @@ import { BazaarApp } from "@bzr/bazaar";
 
 const bzr = new BazaarApp({
   appId: "example-app-id",
+  // Defaults to the page's origin; set it when the app lives under a path
   loginRedirectUri: "https://example.com",
 });
 ```
@@ -55,10 +56,12 @@ const bzr = new BazaarApp({
 bzr.login();
 ```
 
-Check if user is logged in:
+Check if user is logged in, and who they are:
 
 ```js
-bzr.isLoggedIn();
+bzr.auth.status; // "loggedOut", "loggingIn" or "loggedIn"
+bzr.auth.user; // { id, name, handle, email }
+bzr.auth.onChange(({ status, user }) => render(user));
 ```
 
 Handle a successful log in:

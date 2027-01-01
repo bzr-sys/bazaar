@@ -34,8 +34,17 @@ export function isUserDoesNotExistError(e: unknown) {
   return e instanceof BazaarError && e.type === ErrorTypes.UserDoesNotExist;
 }
 
-export function isNoAppUserError(e: unknown) {
+/**
+ * The owner has no database in this app (yet): e.g. a user who never opened
+ * it, when a context on them is read
+ */
+export function isDatabaseDoesNotExistError(e: unknown): e is BazaarError {
   return e instanceof BazaarError && e.type === ErrorTypes.DatabaseDoesNotExist;
+}
+
+/** @deprecated Use {@link isDatabaseDoesNotExistError}: the same check. */
+export function isNoAppUserError(e: unknown) {
+  return isDatabaseDoesNotExistError(e);
 }
 
 export function isNoPermissionError(e: unknown) {

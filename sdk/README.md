@@ -18,10 +18,14 @@ Import the package:
 ```js
 import { BazaarApp } from "@bzr/bazaar";
 
-const bzr = new BazaarApp({
-  /* config... */
+const bzr = new BazaarApp({ appId: "your-app-id" });
+
+bzr.auth.onChange(({ status, user }) => {
+  // "loggedOut", "loggingIn" or "loggedIn", with the user
 });
 ```
+
+`loginRedirectUri` defaults to the page's origin. It's also an ES module for `require()` in Node 22.12+.
 
 ## Load from a CDN
 
@@ -29,21 +33,17 @@ const bzr = new BazaarApp({
 <script src="https://unpkg.com/@bzr/bazaar"></script>
 ```
 
+The script defines a global `BazaarApp`, and `Bazaar` with everything else the package exports, e.g. `Bazaar.GranteeType` or `Bazaar.isLimitError`.
+
 ## Environments
 
 The option `bazaarUri` will default to `https://cloud.bzr.dev` unless `NODE_ENV=development`. In a dev environment, it defaults to `http://localhost:3377`, the location of the mock Bazaar server (`npx @bzr/bazaar-cli mock`, [`@bzr/bazaar-cli`](https://www.npmjs.com/package/@bzr/bazaar-cli)).
 
+## Rendering on a Server
+
+Importing the SDK and creating a `BazaarApp` on a server (SSR in Next.js, Astro, SvelteKit) touches no `window`, `localStorage` or `location`: there `bzr.auth.status` is `loggedOut`, nothing connects, and `login` throws. Log in and read data in the browser.
+
 ## Next.js Caveats
-
-### Dynamic Imports
-
-Next.js builds in a Node runtime by default. If components consuming the SDK are built for the server, it will result in build errors for missing browser-only items, like `localStorage`, `document`, `window`, and `location`. To resolve these errors dynamically import relevant components:
-
-```tsx
-const MyComponent = dynamic(() => import("@/app/MyComponent"), {
-  ssr: false,
-});
-```
 
 ### Module Resolution Warnings
 

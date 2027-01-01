@@ -1,5 +1,5 @@
 import { getDbName, collectionNames } from "../db/names.ts";
-import { usersGet } from "../api/users.ts";
+import { usersGet, usersGetMany } from "../api/users.ts";
 import { contactsList, contactsSubscribe } from "../api/contacts.ts";
 import type { ApiCallback, BazaarSocket } from "../types/api.ts";
 import { getDbCases } from "./helpers/db-cases.ts";
@@ -195,6 +195,38 @@ for (const t of testCases) {
         void usersGet(serverConfig).call(socket, payload, callback);
       }),
     );
+
+    test("get many users shows each as users:get does, in the order asked", async () => {
+      const { serverConfig } = ctx();
+      const socket = { userId: userId1, appId: "app1" };
+      const reply = await new Promise<Parameters<ApiCallback>[0]>((resolve) => {
+        void usersGetMany(serverConfig).call(
+          socket,
+          { userIds: [userId4, "nobody", userId2, userId1, userId3] },
+          resolve,
+        );
+      });
+      expect(reply).toStrictEqual({
+        data: [
+          { id: userId4, email: "email4", handle: "user.4", name: "User 4" },
+          { id: userId2, handle: "user.2", name: "User 2" },
+          { id: userId1, email: "email1", handle: "user.1", name: "User 1" },
+          { id: userId3, handle: "user.3", name: "User 3" },
+        ],
+      });
+    });
+
+    test("get many users refuses more than 100 IDs", async () => {
+      const { serverConfig } = ctx();
+      const socket = { userId: userId1, appId: "app1" };
+      const userIds = Array.from({ length: 101 }, (_, i) => `u${i}`);
+      const reply = await new Promise<Parameters<ApiCallback>[0]>((resolve) => {
+        void usersGetMany(serverConfig).call(socket, { userIds }, resolve);
+      });
+      expect(reply.error?.message).toMatch(
+        /must contain less than or equal to 100 items/,
+      );
+    });
 
     test(
       "list contacts works",

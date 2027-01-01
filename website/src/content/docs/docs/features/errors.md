@@ -41,7 +41,7 @@ For the most common ones there are helpers:
 import {
   isNoPermissionError,
   isUserDoesNotExistError,
-  isNoAppUserError, // DatabaseDoesNotExist: the user hasn't used your app yet
+  isDatabaseDoesNotExistError, // the user hasn't used your app yet (formerly isNoAppUserError)
   isLimitError, // NoSpace, RequestLimit or LimitReached
   isOfflineError,
 } from "@bzr/bazaar";

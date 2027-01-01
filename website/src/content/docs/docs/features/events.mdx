@@ -4,7 +4,7 @@ title: Handle Events
 
 ## Handle a Successful Login Event
 
-Logging in takes place without a page refresh, so you need a way to handle a successful login event. To do so, set a callback as the first and only argument of `onLogin`. The callback receives the `BazaarApp` instance:
+Logging in takes place without a page refresh, so you need a way to handle a successful login event: [`bzr.auth.onChange`](/docs/features/auth#the-logged-in-user), or a callback as the first and only argument of `onLogin`. The callback receives the `BazaarApp` instance, and `bzr.auth.user` is set by then:
 
 ```js
 bzr.onLogin(async () => {
@@ -17,13 +17,13 @@ For more information about logging in a user, see the [authentication section](/
 
 ## Handle a Login Error Event
 
-Handle a login error event:
+Handle a login error event. The third argument is a [`BazaarError`](/docs/features/errors) with a `type`:
 
 ```js
-bzr.onLoginError(async (bzr, message) => {
+bzr.onLoginError(async (bzr, message, error) => {
   // Handle log in error
   // e.g. Show error message
-  console.error("Login error:", message);
+  console.error("Login error:", message, error.type);
 });
 ```
 
@@ -39,13 +39,16 @@ bzr.onApiConnect(async () => {
 
 ## Handle a Connection Error Event
 
-Without a callback, a user the server refuses is logged out, e.g. because the token expired or is invalid, unless they haven't finished signing up.
+Without a callback, a user the server refuses is logged out, e.g. because the token expired or is invalid, and [`bzr.auth`](/docs/features/auth#the-logged-in-user) turns `loggedOut`. A user who hasn't finished signing up (`ProfileIncomplete`) stays logged in. Most apps need no callback.
 
-Execute your own callback function instead, e.g. to say why before logging out:
+Execute your own callback function instead, e.g. to say why before logging out. The third argument is a [`BazaarError`](/docs/features/errors) with a `type`:
 
 ```js
-bzr.onApiConnectError(async (bzr, message) => {
-  console.error("Connection error:", message);
+import { ErrorTypes } from "@bzr/bazaar";
+
+bzr.onApiConnectError(async (bzr, message, error) => {
+  if (error.type === ErrorTypes.ProfileIncomplete) return;
+  showMessage("Please log in again.");
   bzr.logOut();
 });
 ```

@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { BazaarApp, LoginType } from "../../src/index";
+import {
+  BazaarApp,
+  ErrorTypes,
+  LoginType,
+  type AuthSnapshot,
+  type BazaarError,
+} from "../../src/index";
 import {
   createTestClient,
   uniqueEmail,
@@ -77,9 +83,9 @@ async function redirectParams(extra = "") {
 function answerFromPopup(app: BazaarApp, popup: unknown, data: string) {
   const auth = (
     app as unknown as {
-      auth: { boundPopupMessageListener: (e: unknown) => void };
+      authFlow: { boundPopupMessageListener: (e: unknown) => void };
     }
-  ).auth;
+  ).authFlow;
   auth.boundPopupMessageListener({
     source: popup,
     origin: new URL(LOGIN_REDIRECT_URI).origin,
@@ -292,5 +298,153 @@ describe("Login", () => {
     client.bzr.logOut();
     expect(client.bzr.isLoggedIn()).toBe(false);
     expect(localStorage.getItem("bazaar_api_uri")).toBeNull();
+  });
+});
+
+describe("Auth state", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    history.replaceState(null, "", "/");
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  async function popupLogin(app: BazaarApp) {
+    const popup = fakePopup();
+    vi.spyOn(window, "open").mockReturnValue(popup as never);
+    const login = app.login();
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
+    answerFromPopup(app, popup, await redirectParams());
+    await login;
+  }
+
+  it("logged out without a token", () => {
+    const app = newApp();
+    expect(app.auth.status).toBe("loggedOut");
+    expect(app.auth.user).toBeNull();
+  });
+
+  it("knows the user once login settles, and tells listeners", async () => {
+    const app = newApp({ loginRedirectUri: undefined });
+    const changes: AuthSnapshot[] = [];
+    app.auth.onChange((state) => changes.push(state));
+    let userAtOnLogin: unknown;
+    app.onLogin(async (bzr) => {
+      userAtOnLogin = bzr.auth.user;
+    });
+
+    await popupLogin(app);
+
+    expect(app.auth.status).toBe("loggedIn");
+    expect(app.auth.user).toEqual(
+      expect.objectContaining({ name: "Login User" }),
+    );
+    expect(userAtOnLogin).toEqual(app.auth.user);
+    expect(changes.map((c) => c.status)).toEqual(["loggingIn", "loggedIn"]);
+  });
+
+  it("after a reload the user is there at once", async () => {
+    await popupLogin(newApp());
+    const user = newApp().auth.user;
+    expect(user).toEqual(expect.objectContaining({ name: "Login User" }));
+
+    const reloaded = newApp();
+    expect(reloaded.auth.status).toBe("loggedIn");
+    expect(reloaded.auth.user).toEqual(user);
+  });
+
+  it("a user stored for another token isn't this one", async () => {
+    await popupLogin(newApp());
+    localStorage.setItem("bazaar_token", "another-token");
+    const app = newApp();
+    expect(app.auth.status).toBe("loggingIn");
+    expect(app.auth.user).toBeNull();
+  });
+
+  it("a redirect login drops its code from the address bar", async () => {
+    vi.spyOn(window, "open").mockReturnValue(fakePopup() as never);
+    void newApp().login();
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
+    const params = await redirectParams();
+
+    history.replaceState({ route: 1 }, "", `/lists${params}&keep=1#top`);
+    const onLogin = vi.fn(async () => {});
+    const app = newApp({ onLogin });
+    expect(app.auth.status).toBe("loggingIn");
+    expect(location.search).toBe("?keep=1");
+    expect(location.pathname + location.hash).toBe("/lists#top");
+    expect(history.state).toEqual({ route: 1 });
+
+    await vi.waitFor(() => expect(onLogin).toHaveBeenCalledOnce());
+    expect(app.auth.status).toBe("loggedIn");
+  });
+
+  it("a failed login is logged out again, and its error has a type", async () => {
+    const onLoginError = vi.fn(async () => {});
+    const popup = fakePopup();
+    vi.spyOn(window, "open").mockReturnValue(popup as never);
+    const app = newApp({ onLoginError });
+    const login = app.login();
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
+    answerFromPopup(app, popup, `?code=nope&state=${localStorage.getItem(STATE)}`);
+    await login;
+
+    expect(app.auth.status).toBe("loggedOut");
+    const error = onLoginError.mock.calls[0]![2] as BazaarError;
+    expect(error.type).toBe(ErrorTypes.Unspecified);
+    expect(error.message).toBe(onLoginError.mock.calls[0]![1]);
+  });
+
+  describe("logging out", () => {
+    it("reloads the page by default", async () => {
+      const client = await createTestClient();
+      const reload = vi.fn();
+      vi.spyOn(window, "location", "get").mockReturnValue({
+        ...window.location,
+        reload,
+      } as Location);
+      client.bzr.logOut();
+      expect(client.bzr.auth.status).toBe("loggedOut");
+      await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    });
+
+    it("without a reload closes the connection and tells listeners", async () => {
+      await popupLogin(newApp());
+      const reload = vi.fn();
+      vi.spyOn(window, "location", "get").mockReturnValue({
+        ...window.location,
+        reload,
+      } as Location);
+      const app = newApp({ reloadOnLogOut: false });
+      await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+      const changes: AuthSnapshot[] = [];
+      app.auth.onChange((state) => changes.push(state));
+
+      app.logOut();
+
+      expect(changes).toEqual([{ status: "loggedOut", user: null }]);
+      await vi.waitFor(() => expect(app.isConnected()).toBe(false));
+      expect(reload).not.toHaveBeenCalled();
+      expect(newApp().auth.status).toBe("loggedOut");
+      await expect(app.social.getUser()).rejects.toThrow(
+        "Uninitialized data API",
+      );
+    });
+
+    it("and logging in again works", async () => {
+      await popupLogin(newApp());
+      const app = newApp({ reloadOnLogOut: false });
+      await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+      app.logOut();
+      await vi.waitFor(() => expect(app.isConnected()).toBe(false));
+      vi.restoreAllMocks();
+
+      await popupLogin(app);
+
+      expect(app.auth.status).toBe("loggedIn");
+      expect(app.isConnected()).toBe(true);
+    });
   });
 });

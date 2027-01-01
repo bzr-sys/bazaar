@@ -27,6 +27,27 @@ describe("Permission Links API", () => {
     expect(link.url).toBeDefined();
   });
 
+  it("takes its description and limit as options, and the permission type as a string", async () => {
+    const colName = uniqueCollectionName("link_opts");
+    await client.bzr.collections.create(colName);
+
+    const link = await client.bzr.permissions.links.create(
+      { collectionName: colName, types: ["read"] },
+      { description: "Options link", limit: 3 },
+    );
+    const [listed] = await client.bzr.permissions.links.list({
+      collectionName: colName,
+      type: "read",
+    });
+    expect(listed).toEqual(
+      expect.objectContaining({
+        id: link.id,
+        description: "Options link",
+        limit: 3,
+      }),
+    );
+  });
+
   it("should list permission links", async () => {
     const colName = uniqueCollectionName("link_list");
     await client.bzr.collections.create(colName);

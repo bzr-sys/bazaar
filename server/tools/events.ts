@@ -69,6 +69,7 @@ export const toolEvents: Record<string, "read" | "write"> = {
   "v1:groups:delete": "write",
 
   "v1:users:get": "read",
+  "v1:users:getMany": "read",
   "v1:organizations:get": "read",
   "v1:organizations:list": "read",
   "v1:teams:list": "read",
