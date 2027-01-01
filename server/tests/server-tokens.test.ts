@@ -324,7 +324,9 @@ for (const { factory, name } of getDbCases()) {
         await tokenFor(urls.b, subject),
       )) as Socket;
       const newer = await tokenFor(urls.b, subject);
-      const moved = await call(socket, "v1:refreshToken", { token: newer });
+      const moved = await call(socket, "v1:serverToken:renew", {
+        token: newer,
+      });
       const exp = (jwt.decode(newer) as jwt.JwtPayload).exp!;
       expect(moved).toEqual({
         data: { expiresAt: new Date(exp * 1000).toISOString() },
@@ -340,23 +342,25 @@ for (const { factory, name } of getDbCases()) {
         await appToken(other, "st-login-6c"),
       );
       for (const token of [second, theirs]) {
-        expect(await call(socket, "v1:refreshToken", { token })).toMatchObject({
+        expect(
+          await call(socket, "v1:serverToken:renew", { token }),
+        ).toMatchObject({
           error: { message: "Token is of another login" },
         });
       }
       expect(
-        await call(socket, "v1:refreshToken", {
+        await call(socket, "v1:serverToken:renew", {
           token: await tokenFor(urls.a, subject),
         }),
       ).toMatchObject({ error: { message: wrongAudienceMessage } });
       expect(
-        await call(socket, "v1:refreshToken", { token: "opaque" }),
+        await call(socket, "v1:serverToken:renew", { token: "opaque" }),
       ).toMatchObject({ error: { type: 0 } });
 
       // A socket of a login token has nothing to move
       const plain = (await connect(urls.a, subject)) as Socket;
       expect(
-        await call(plain, "v1:refreshToken", {
+        await call(plain, "v1:serverToken:renew", {
           token: await tokenFor(urls.a, subject),
         }),
       ).toMatchObject({ error: { message: /login token/ } });
@@ -390,7 +394,7 @@ for (const { factory, name } of getDbCases()) {
       // refresh is on its way
       configs.b.endedLogins!.add({ userId: leaver, appId, sessionId: sid });
       expect(
-        await call(socket, "v1:refreshToken", {
+        await call(socket, "v1:serverToken:renew", {
           token: await tokenFor(urls.b, "st-login-8"),
         }),
       ).toMatchObject({ error: { message: endedLoginMessage } });

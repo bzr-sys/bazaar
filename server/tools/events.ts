@@ -85,7 +85,7 @@ export const toolEvents: Record<string, "read" | "write"> = {
 /** Events no tool token reaches: they act as the user beyond app data */
 export const notForTools = [
   // Tools connect with their own token, no server token
-  "v1:refreshToken",
+  "v1:serverToken:renew",
   "v1:contacts:list",
   "v1:contacts:subscribe",
   "v1:contacts:unsubscribe",
