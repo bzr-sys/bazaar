@@ -1,0 +1,155 @@
+---
+title: Vue and React
+---
+
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+`@bzr/bazaar/vue` and `@bzr/bazaar/react` turn collections into live, sorted lists that your components render. They subscribe for you, keep the list in order as docs change, and unsubscribe when the component goes away. No extra package: they come with `@bzr/bazaar` and use the `vue` or `react` your app already has.
+
+## Set Up
+
+Make the composables (Vue) or hooks (React) once, next to your `BazaarApp`:
+
+<Tabs syncKey="framework">
+<TabItem label="Vue">
+
+```ts title="bazaar.ts"
+import { BazaarApp } from "@bzr/bazaar";
+import { createBazaar } from "@bzr/bazaar/vue";
+
+export const bzr = new BazaarApp({ appId: "..." });
+export const { useCollection, useDoc, useShared } = createBazaar(bzr);
+```
+
+</TabItem>
+<TabItem label="React">
+
+```ts title="bazaar.ts"
+import { BazaarApp } from "@bzr/bazaar";
+import { createBazaar } from "@bzr/bazaar/react";
+
+export const bzr = new BazaarApp({ appId: "..." });
+export const { useCollection, useDoc, useShared } = createBazaar(bzr);
+```
+
+</TabItem>
+</Tabs>
+
+Use them once the user is logged in, e.g. in a component shown only then.
+
+## A Live List
+
+`useCollection(name, filter, options)` gives the docs that match a [filter](/docs/features/collections/#filtering), sorted by `orderBy` as [`getAll` sorts](/docs/features/collections/#ordering-sorting), then by ID. It also gives `loading`, `error`, and writes to the collection: `insert`, `update`, `replace` and `remove`.
+
+<Tabs syncKey="framework">
+<TabItem label="Vue">
+
+```vue title="Todos.vue"
+<script setup lang="ts">
+import { OrderByType } from "@bzr/bazaar";
+import { useCollection } from "./bazaar";
+
+type Todo = { id: string; text: string; done: boolean; createdAt: string };
+
+const { docs, loading, error, insert, update, remove } = useCollection<Todo>(
+  "todos",
+  {},
+  { orderBy: { createdAt: OrderByType.DESC } },
+);
+</script>
+
+<template>
+  <p v-if="loading">Loading…</p>
+  <p v-else-if="error">Couldn't load the todos.</p>
+  <ul v-else>
+    <li v-for="todo in docs" :key="todo.id">
+      <input type="checkbox" :checked="todo.done" @change="update(todo.id, { done: !todo.done })" />
+      {{ todo.text }}
+      <button @click="remove(todo.id)">Delete</button>
+    </li>
+  </ul>
+  <button @click="insert({ text: 'New', done: false, createdAt: '$now' })">Add</button>
+</template>
+```
+
+In Vue, each value is a ref (`docs.value` in a script). The arguments may be refs or getters too: the list follows them. With `() => ({ done: showDone.value })` as the filter, it subscribes anew when `showDone` changes.
+
+</TabItem>
+<TabItem label="React">
+
+```tsx title="Todos.tsx"
+import { OrderByType } from "@bzr/bazaar";
+import { useCollection } from "./bazaar";
+
+type Todo = { id: string; text: string; done: boolean; createdAt: string };
+
+export function Todos() {
+  const { docs, loading, error, insert, update, remove } = useCollection<Todo>(
+    "todos",
+    {},
+    { orderBy: { createdAt: OrderByType.DESC } },
+  );
+  if (loading) return <p>Loading…</p>;
+  if (error) return <p>Couldn't load the todos.</p>;
+  return (
+    <>
+      <ul>
+        {docs.map((todo) => (
+          <li key={todo.id}>
+            <input type="checkbox" checked={todo.done} onChange={() => update(todo.id, { done: !todo.done })} />
+            {todo.text}
+            <button onClick={() => remove(todo.id)}>Delete</button>
+          </li>
+        ))}
+      </ul>
+      <button onClick={() => insert({ text: "New", done: false, createdAt: "$now" })}>Add</button>
+    </>
+  );
+}
+```
+
+A filter or options written inline are fine: a new subscription starts only when their value changes, not on every render.
+
+</TabItem>
+</Tabs>
+
+- `loading` is true until the first read is in.
+- `error` is why subscribing failed, or why the subscription couldn't be restored after a reconnect ([`BazaarError`](/docs/features/errors)).
+- Writes go to the server, and the list shows them once the server reports them, in the same order as on every other device.
+- `ownerId` in the options reads another owner's database, e.g. a team's. The [context](/docs/advanced/contexts) is made for you, shared by every list on that owner, and closed with the last one.
+
+## One Doc
+
+`useDoc(name, id, options)` gives `doc`, `loading` and `error`, plus `update`, `replace` and `remove` on that doc. `doc` is `null` while there's no such doc, and after it's deleted. With a null `id`, it waits.
+
+```ts
+const { doc: profile, update } = useDoc<Profile>("profiles", profileId);
+```
+
+## Shared With Me
+
+`useShared(name, options)` gives everything other owners share with the user in a collection, merged into one sorted list. It follows the user's [granted permissions](/docs/features/permissions): a share shows up by itself, and an unshare takes its docs away. Each entry says whose it is, and what the user may do with it:
+
+```ts
+const { docs, grants, loading, writesFor } = useShared<Note>("notes", {
+  orderBy: { updated: OrderByType.DESC },
+});
+
+// docs: [{ ownerId, types: [PermissionType.READ, PermissionType.UPDATE], doc }, ...]
+const canEdit = (entry) => entry.types.includes(PermissionType.UPDATE);
+await writesFor(entry.ownerId).update(entry.doc.id, { title: "Renamed" });
+```
+
+- `types` holds the permissions of every grant that reaches the doc.
+- `grants` holds the user's granted permissions on the collection.
+- `filter` narrows what's shown.
+
+Each grant is one subscription on its owner's database, with the grant's filter.
+
+## Outside Components
+
+In Vue, the composables work in anything with an effect scope, such as a Pinia setup store: the subscription ends with the store. Outside any scope, it lasts as long as the page.
+
+## Without a Framework
+
+The same live lists are in `@bzr/bazaar` as plain [subscriptions](/docs/features/collections/#subscribe-to-collection-change-events). `arrayMirrorSubscribeListener` mirrors one into an array, but unsorted: use the bindings if you need order.

@@ -13,7 +13,12 @@ import pkg from "./package.json" with { type: "json" };
 const config = [
   // An ES6 module export, the main export
   {
-    input: { index: "src/index.ts", "types/index": "src/types/index.ts" },
+    input: {
+      index: "src/index.ts",
+      "types/index": "src/types/index.ts",
+      "vue/index": "src/vue/index.ts",
+      "react/index": "src/react/index.ts",
+    },
     output: [
       {
         dir: "dist",
@@ -23,7 +28,7 @@ const config = [
           chunkInfo.name === "index" ? "bazaar.esm.js" : "[name].js",
       },
     ],
-    external: ["@badgateway/oauth2-client", "socket.io-client"],
+    external: ["@badgateway/oauth2-client", "socket.io-client", "vue", "react"],
     plugins: [
       typescript(),
       babel({
