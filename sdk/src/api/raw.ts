@@ -1627,7 +1627,7 @@ export class API {
         throw new BazaarError(ErrorTypes.Offline, "Network error");
       });
     let resp = await send(false);
-    if (resp.status === 401 && this.files.sendsServerTokens) {
+    if (resp.status === 401 && !this.files.isHomeServer) {
       resp = await send(true);
     }
     if (!resp.ok) {
