@@ -1,5 +1,9 @@
+import { tellContactHome } from "../peer/contacts.ts";
+import { logger } from "../logger.ts";
 import { createRestHandler, sendResult } from "./handler-factory.ts";
 import { publicUser } from "../utils/shown.ts";
+
+const peerLog = logger.child({ module: "peer" });
 
 /**
  * List all connection requests for user
@@ -48,7 +52,7 @@ export const listConnectionRequests = createRestHandler(
  */
 export const deleteConnectionRequest = createRestHandler(
   {},
-  async ({ userId, stores, req, res }) => {
+  async ({ userId, stores, config, req, res }) => {
     const requestId = req.params.requestId!;
 
     const requestResult = await stores.connectionRequests.getById(requestId);
@@ -62,6 +66,27 @@ export const deleteConnectionRequest = createRestHandler(
       return;
     }
 
+    // A peer's user's: their home drops its copy
+    const sender = await stores.users.getById(request.contactUserId);
+    const me = await stores.users.getById(userId);
+    if (
+      sender.success &&
+      sender.value?.home != null &&
+      me.success &&
+      me.value
+    ) {
+      const told = await tellContactHome(
+        config,
+        "contacts.decline",
+        me.value,
+        sender.value,
+      );
+      // Dropped here all the same: their copy, if it stays, is a request
+      // no one here has, so it connects no one
+      if (!told.success) {
+        peerLog.warn({ to: sender.value.home, error: told.error }, "Not told");
+      }
+    }
     if (
       sendResult(res, await stores.connectionRequests.delete(request)) === null
     )

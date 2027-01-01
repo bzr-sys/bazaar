@@ -7,6 +7,7 @@ import { ok, err } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import type { LocalStores } from "../bazaar/local.ts";
 import { emailKey } from "./email-key.ts";
+import { claimHandle, releaseHandle } from "./handles.ts";
 
 export const emailTakenMessage = "This email already has an account";
 
@@ -35,6 +36,33 @@ export async function createUser(
   return created;
 }
 
+/**
+ * The account here of a peer's user (peer/login.ts): their ID and
+ * `name@host` handle from their server, and no email
+ */
+export async function createRemoteUser(
+  stores: BazaarStores,
+  user: { id: string; handle: string; name: string; home: string },
+): Promise<Result<UserRecord, DbError>> {
+  const claimed = await claimHandle(stores, user.handle, user.id, "user");
+  if (!claimed.success) return claimed;
+  if (!claimed.value) {
+    return err({
+      type: "DUPLICATE_ID",
+      message: `${user.handle} is taken here`,
+    });
+  }
+  const created = await insertUser(localStores(stores), user.id, {
+    emailVerified: false,
+    handle: user.handle,
+    name: user.name,
+    home: user.home,
+    authProvider: "peer",
+  });
+  if (!created.success) await releaseHandle(stores, user.handle, user.id);
+  return created;
+}
+
 /** The account of the user with this email on this server, else null */
 export async function localAccountByEmail(
   stores: BazaarStores,
@@ -51,7 +79,7 @@ export async function localAccountByEmail(
 async function insertUser(
   stores: LocalStores,
   id: string,
-  fields: Partial<UserRecord> & { email: string },
+  fields: Partial<UserRecord>,
 ): Promise<Result<UserRecord, DbError>> {
   const now = new Date();
   const team = await stores.teams.insert({

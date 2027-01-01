@@ -9,6 +9,7 @@ import {
   isLimitError,
 } from "../utils/index.js";
 import { tokenKeyName } from "../constants/index.js";
+import { renewBeforeMs, type ServerToken } from "../auth/server-tokens.js";
 
 /** How long a call waits for a connection */
 const connectTimeoutMs = 10_000;
@@ -16,6 +17,8 @@ const connectTimeoutMs = 10_000;
 const answerTimeoutMs = 30_000;
 /** How long until connecting again after the server failed to let us in */
 const serverErrorRetryMs = 5_000;
+/** How long until a failed renewal of a server token is tried again */
+const renewRetryMs = 30_000;
 
 type Change<T> = { newDoc: T | null; oldDoc: T | null };
 
@@ -50,6 +53,19 @@ export class Connection {
   /** Called when the last owner is released on a connection that may close */
   private onIdle?: () => void;
 
+  /**
+   * A token for this server, when it isn't the user's own: the login token
+   * stays with its issuer. Without it, the login token.
+   */
+  private serverToken?: (fresh: boolean) => Promise<ServerToken>;
+  /** A refused server token was swapped again since the last connect */
+  private swappedAfterRefusal = false;
+  /** The next attempt swaps for a new server token */
+  private swapNext = false;
+  /** Why the last server token couldn't be had, if so */
+  private tokenFailure?: { message: string; type?: number };
+  private renewTimer?: ReturnType<typeof setTimeout>;
+
   /** The server this connects to. Null before a login named one. */
   readonly uri: () => string | null;
   private socket?: Socket;
@@ -65,30 +81,94 @@ export class Connection {
     onConnect: () => Promise<void>,
     onConnectError: (message: string, type?: number) => Promise<void>,
     onIdle?: () => void,
+    serverToken?: (fresh: boolean) => Promise<ServerToken>,
   ) {
     this.uri = uri;
     this.onConnect = onConnect;
     this.onConnectError = onConnectError;
     this.onIdle = onIdle;
+    this.serverToken = serverToken;
+  }
+
+  /**
+   * Whether this connects to the user's own server, which takes the login
+   * token. Other servers take server tokens.
+   */
+  get isHomeServer(): boolean {
+    return this.serverToken === undefined;
+  }
+
+  /**
+   * The token this server takes: a server token, or the stored login token.
+   * `fresh`: a new server token, not the one held
+   */
+  async token(fresh = false): Promise<string | null> {
+    if (this.serverToken === undefined) {
+      return localStorage.getItem(tokenKeyName);
+    }
+    const held = await this.serverToken(fresh);
+    this.renewAt(held.expiresAt);
+    return held.token;
+  }
+
+  /** Sends the server a new server token before the one it has runs out */
+  private renewAt(expiresAt: number): void {
+    clearTimeout(this.renewTimer);
+    this.renewTimer = setTimeout(
+      () => void this.renew(),
+      Math.max(0, expiresAt - renewBeforeMs - Date.now()),
+    );
+  }
+
+  private async renew(): Promise<void> {
+    // Connecting again takes a new one anyway
+    if (this.serverToken === undefined || !this.connected) return;
+    try {
+      const held = await this.serverToken(false);
+      await this.emit("v1:serverToken:renew", { token: held.token });
+      this.renewAt(held.expiresAt);
+    } catch {
+      // Else the server ends the socket at expiry, and it connects again
+      this.renewTimer = setTimeout(() => void this.renew(), renewRetryMs);
+    }
   }
 
   /**
    * Connects with the stored auth token, if any.
    */
   connect(): void {
-    const token = localStorage.getItem(tokenKeyName);
+    const login = localStorage.getItem(tokenKeyName);
     const uri = this.uri();
-    if (token === null || uri === null) {
+    if (login === null || uri === null) {
       return;
     }
 
     this.close();
-    const socket = io(uri, { auth: { token } });
+    // Asked on every attempt: a server token may have run out meanwhile
+    const socket = io(uri, {
+      auth: (send) => {
+        this.token(this.swapNext).then(
+          (token) => {
+            this.swapNext = false;
+            this.tokenFailure = undefined;
+            send({ token: token ?? "" });
+          },
+          (e: unknown) => {
+            this.tokenFailure = {
+              message: (e as Error).message,
+              type: (e as { type?: number }).type,
+            };
+            send({ token: "" });
+          },
+        );
+      },
+    });
     this.socket = socket;
 
     let connectedBefore = false;
     socket.on("connect", async () => {
       this.lastError = undefined;
+      this.swappedAfterRefusal = false;
       if (connectedBefore) await this.restoreSubscriptions();
       connectedBefore = true;
       await this.onConnect();
@@ -101,15 +181,20 @@ export class Connection {
     });
 
     socket.on("connect_error", async (error) => {
-      this.lastError = error.message;
+      const failure = this.tokenFailure;
+      this.lastError = failure?.message ?? error.message;
 
       // A network failure: the socket keeps trying by itself
       if (socket.active === true) return;
 
       // The server failed to let us in, which says nothing about the user.
-      // A refused socket doesn't try again by itself.
-      const { data } = error as { data?: { type?: number } };
-      if (data?.type === ErrorTypes.Unspecified) {
+      // A refused socket doesn't try again by itself. A server token the
+      // issuer refused is the refusal; offline or the issuer failing, a failure
+      const type =
+        failure !== undefined
+          ? failure.type
+          : (error as { data?: { type?: number } }).data?.type;
+      if (type === ErrorTypes.Unspecified || type === ErrorTypes.Offline) {
         this.retryTimer = setTimeout(
           () => socket.connect(),
           serverErrorRetryMs,
@@ -117,13 +202,25 @@ export class Connection {
         return;
       }
 
-      let errorMessage = error.message;
-      if (error.message.includes("Unauthorized")) {
+      // A server token refused, e.g. its issuer has a new key: swap again, once
+      if (
+        failure === undefined &&
+        this.serverToken !== undefined &&
+        !this.swappedAfterRefusal
+      ) {
+        this.swappedAfterRefusal = true;
+        this.swapNext = true;
+        socket.connect();
+        return;
+      }
+
+      let errorMessage = this.lastError;
+      if (errorMessage.includes("Unauthorized")) {
         errorMessage = "Unauthorized";
-      } else if (error.message.includes("TokenExpiredError")) {
+      } else if (errorMessage.includes("TokenExpiredError")) {
         errorMessage = "Token expired";
       }
-      await this.onConnectError(errorMessage, data?.type);
+      await this.onConnectError(errorMessage, type);
     });
 
     // A socket waits out its backoff before it tries again, up to seconds,
@@ -141,6 +238,7 @@ export class Connection {
   /** Closes the socket. Subscriptions on it are gone. */
   close(): void {
     clearTimeout(this.retryTimer);
+    clearTimeout(this.renewTimer);
     if (this.wake !== undefined) {
       window.removeEventListener("online", this.wake);
       document.removeEventListener("visibilitychange", this.wake);

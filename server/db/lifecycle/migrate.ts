@@ -96,6 +96,9 @@ export async function migrateBazaar(
     );
     if (!scopes.success) return scopes;
   }
+  // A peer's user has no email here (peer/login.ts)
+  const emails = await optionalColumn(db, collectionNames.users, "email");
+  if (!emails.success) return emails;
   const swapped = await dropSwappedTokens(db);
   if (!swapped.success) return swapped;
   // Tools log in with sessions: their grants from before end, and they log in again
@@ -195,6 +198,23 @@ async function dropColumn(
   }
   const removed = await db.schema.removeColumn(table, column);
   if (!removed.success) return err(tableError(table, removed.error));
+  return ok(undefined);
+}
+
+/** Make a column of a table from before optional, as its schema now is */
+async function optionalColumn(
+  db: TableDB,
+  table: string,
+  column: string,
+): Promise<Result<void, DbError>> {
+  const described = await db.schema.describeTable(table);
+  if (!described.success) return described;
+  const found = (described.value ?? []).find((d) => d.name === column);
+  if (found?.required !== true) return ok(undefined);
+  const altered = await db.schema.alterColumn(table, column, {
+    required: false,
+  });
+  if (!altered.success) return err(tableError(table, altered.error));
   return ok(undefined);
 }
 

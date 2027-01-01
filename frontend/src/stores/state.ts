@@ -20,7 +20,13 @@ import {
 
 import { ref, computed } from "vue";
 import { defineStore } from "pinia";
-import { apiUrl, getHttpErrorMessage, http, setApiUrl } from "@/http";
+import {
+  apiUrl,
+  getHttpErrorMessage,
+  http,
+  keptAtHome,
+  setApiUrl,
+} from "@/http";
 import { setLogoutUrl, setToken } from "@/utils/token";
 import { extensions } from "@/extensions";
 
@@ -250,6 +256,7 @@ export const useStateStore = defineStore("state", () => {
       const response = await http.get("/contacts");
       contacts.value = response.data;
     } catch (e) {
+      if (keptAtHome(e)) return;
       return getHttpErrorMessage(e);
     }
   }
@@ -283,6 +290,7 @@ export const useStateStore = defineStore("state", () => {
       const response = await http.get("/connection_requests");
       connectionRequests.value = response.data;
     } catch (e) {
+      if (keptAtHome(e)) return;
       return getHttpErrorMessage(e);
     }
   }
@@ -292,6 +300,7 @@ export const useStateStore = defineStore("state", () => {
       const response = await http.get("/notifications");
       notifications.value = response.data;
     } catch (e) {
+      if (keptAtHome(e)) return;
       return getHttpErrorMessage(e);
     }
   }

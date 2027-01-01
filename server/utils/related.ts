@@ -82,3 +82,27 @@ export async function reaches(
     !(await blocked(stores, recipientId, senderId))
   );
 }
+
+/**
+ * `reaches`, asked where the recipient's rows are and the sender's aren't:
+ * at the recipient's home, for a peer's user (peer/notifications.ts).
+ * Contacts are both ways, and a team of anyone's a copy of here
+ */
+export async function reachedBy(
+  stores: BazaarStores,
+  recipientId: string,
+  appId: string,
+  senderId: string,
+): Promise<boolean> {
+  if (await blocked(stores, recipientId, senderId)) return false;
+  const contact = await stores.contacts.between(recipientId, senderId);
+  if (!contact.success) return false;
+  if (contact.value?.connected === true) return true;
+  const teams = await stores.teams.memberOf(recipientId);
+  if (!teams.success) return false;
+  if (teams.value.some((t) => [...t.admins, ...t.members].includes(senderId))) {
+    return true;
+  }
+  const auths = await stores.appAuths.of(recipientId, { filter: { appId } });
+  return auths.success && auths.value.length > 0;
+}

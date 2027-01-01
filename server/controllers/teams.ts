@@ -12,6 +12,7 @@ import {
   sendResultOr404,
 } from "./handler-factory.ts";
 import { teamFor } from "../utils/shown.ts";
+import { copyTeam, teamsAtHomeMessage } from "../peer/teams.ts";
 
 function sendMembershipResult(
   res: Response,
@@ -70,6 +71,10 @@ export const createTeam = createRestHandler(
         "User does not exist",
       );
       if (user === null) return;
+      if (user.home != null) {
+        res.status(400).send({ message: teamsAtHomeMessage });
+        return;
+      }
       // User-owned team: as many as the limits allow
       const allowance = await limits().teamAllowance(stores, user);
       if (!allowance.success) {
@@ -107,6 +112,7 @@ export const createTeam = createRestHandler(
       );
       if (teamId === null) return;
       team.id = teamId;
+      await copyTeam(config, team as TeamRecord);
       res.send(team);
       return;
     }
@@ -152,6 +158,7 @@ export const createTeam = createRestHandler(
     );
     if (teamId === null) return;
     team.id = teamId;
+    await copyTeam(config, team as TeamRecord);
     res.send(team);
   },
 );

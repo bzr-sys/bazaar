@@ -15,7 +15,7 @@ import {
 
 export const notificationRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
-  router.use(authenticate(config));
+  router.use(authenticate(config, { atHome: true }));
   router.get("/", listNotifications(config));
   router.put("/", hideAppNotifications(config));
   // Before "/:notificationId"

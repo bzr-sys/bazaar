@@ -12,6 +12,9 @@ import type {
   Organization,
   HandleRecord,
   SlugRecord,
+  PeerAppRecord,
+  VouchRecord,
+  RegistryRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -65,7 +68,7 @@ const usage: { [K in keyof UsageFields]-?: Column } = {
 export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   [n.users]: columns<UserRecord>({
     ...usage,
-    email: req("string"),
+    email: opt("string"),
     handle: opt("string"),
     name: opt("string"),
     createdAt: opt("datetime"),
@@ -73,6 +76,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     lastLogin: opt("datetime"),
     workosUserId: opt("string"),
     authProvider: opt("string"),
+    home: opt("string"),
   }),
   [n.teams]: columns<TeamRecord>({
     name: req("string"),
@@ -88,6 +92,9 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     createdAt: opt("datetime"),
     dbStorageUsedBytes: opt("number"),
     blobStorageUsedBytes: opt("number"),
+    home: opt("string"),
+    copyTo: opt("json"),
+    copyWanted: opt("boolean"),
   }),
   [n.organizations]: columns<Organization>({
     ...usage,
@@ -102,6 +109,21 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   }),
   [n.slugs]: columns<SlugRecord>({
     appId: req("string"),
+  }),
+  [n.vouches]: columns<VouchRecord>({
+    userId: req("string"),
+    peer: req("string"),
+    closeWanted: opt("boolean"),
+  }),
+  [n.registry]: columns<RegistryRecord>({
+    joinedAt: req("datetime"),
+  }),
+  [n.peerApps]: columns<PeerAppRecord>({
+    server: req("string"),
+    name: req("string"),
+    url: req("string"),
+    redirectUris: def("json", []),
+    fetchedAt: req("datetime"),
   }),
   [n.emails]: columns<EmailRecord>({
     userId: req("string"),
@@ -123,6 +145,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     ownerId: req("string"),
     appId: req("string"),
     permissionId: req("string"),
+    server: opt("string"),
   }),
   [n.links]: columns<LinkRecord>({
     ownerId: req("string"),
@@ -300,6 +323,7 @@ export const bazaarTableIndices: Record<string, IndexSpec[]> = {
   ],
   [n.granted_permissions]: [
     { name: "granteeApp", columns: ["granteeId", "appId"] },
+    { name: "owner", columns: ["ownerId"] },
   ],
   [n.links]: [{ name: "ownerApp", columns: ["ownerId", "appId"] }],
   [n.notifications]: [

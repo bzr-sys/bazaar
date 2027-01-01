@@ -31,6 +31,16 @@ export function apiUrl(): string {
   return (http.defaults.baseURL ?? "").replace(/\/api\/v1$/, "");
 }
 
+/** Refused as a peer's user's: kept at their home (`MyUser.home` says where) */
+export function keptAtHome(e: unknown): boolean {
+  return (
+    axios.isAxiosError(e) &&
+    e.response?.status === 403 &&
+    typeof (e.response.data as { home?: unknown } | undefined)?.home ===
+      "string"
+  );
+}
+
 export function getHttpErrorMessage(e: unknown): string {
   if (axios.isAxiosError(e)) {
     if (

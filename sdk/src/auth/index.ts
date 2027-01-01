@@ -12,7 +12,20 @@ import {
   tokenKeyName,
   namespacePrefix,
   apiUriKeyName,
+  appUriKeyName,
+  dataUriKeyName,
 } from "../constants/index.js";
+
+/** Where a login may come from: https, or http on this machine */
+function mayIssue(uri: string): boolean {
+  if (!URL.canParse(uri)) return false;
+  const { protocol, hostname } = new URL(uri);
+  return (
+    protocol === "https:" ||
+    (protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(hostname))
+  );
+}
 
 /**
  * Runs installed on the device (a PWA). There a pop-up opens in the browser,
@@ -376,14 +389,34 @@ export class Auth {
 
     const uri = `${this.loginRedirectUri}${loginQueryParams}`;
 
-    // The code is exchanged at the app's server, the login page's `uri`
-    // passed on: the server knows what it means
-    const hint = new URLSearchParams(loginQueryParams).get("uri");
+    const params = new URLSearchParams(loginQueryParams);
+    // A user of another server logs in at their home, which names itself
+    // (`iss`, RFC 9207): the code is swapped there, for this login only
+    const iss = params.get("iss");
+    const home =
+      iss !== null &&
+      (!URL.canParse(iss) ||
+        new URL(iss).origin !== new URL(this.bazaarUri).origin)
+        ? iss
+        : null;
+    if (home !== null && (state === null || !mayIssue(home))) {
+      await this.onLoginError(`Login from an unexpected server: ${home}`);
+      return;
+    }
+    // Else the code is exchanged at the app's server, the login page's
+    // `uri` passed on: the server knows what it means
+    const hint = params.get("uri");
     const client =
-      hint === null ? this.oAuthClient : this.clientFor(this.bazaarUri, hint);
+      home !== null
+        ? this.clientFor(home)
+        : hint === null
+          ? this.oAuthClient
+          : this.clientFor(this.bazaarUri, hint);
 
     let oAuth2Token: OAuth2Token;
-    let apiUri = this.bazaarUri;
+    let apiUri = home ?? this.bazaarUri;
+    let dataUri: string | null = null;
+    let appUri: string | null = null;
 
     try {
       const { code } = client.authorizationCode.validateResponse(uri, {
@@ -405,6 +438,11 @@ export class Auth {
       // The API to use from now on, when the server names one
       const named = (response as { api_uri?: unknown }).api_uri;
       if (typeof named === "string" && named !== "") apiUri = named;
+      const data = (response as { data_uri?: unknown }).data_uri;
+      dataUri = typeof data === "string" && data !== "" ? data : null;
+      // The app's server, when it isn't where the user logged in
+      const app = (response as { app_uri?: unknown }).app_uri;
+      appUri = typeof app === "string" && app !== "" ? app : null;
     } catch (error) {
       await this.onLoginError(loginErrorMessage(error));
       return;
@@ -429,6 +467,12 @@ export class Auth {
 
     // Data and later calls go to the API the server named
     localStorage.setItem(apiUriKeyName, apiUri);
+    // The user's own data, when another server keeps it
+    if (dataUri === null) localStorage.removeItem(dataUriKeyName);
+    else localStorage.setItem(dataUriKeyName, dataUri);
+    // The app's market, when another server keeps the app
+    if (appUri === null) localStorage.removeItem(appUriKeyName);
+    else localStorage.setItem(appUriKeyName, appUri);
 
     /**
      * Do after login actions
@@ -469,6 +513,8 @@ export class Auth {
     if (localStorage.getItem(tokenKeyName) !== null) {
       localStorage.removeItem(tokenKeyName);
       localStorage.removeItem(apiUriKeyName);
+      localStorage.removeItem(dataUriKeyName);
+      localStorage.removeItem(appUriKeyName);
       const before = this.onLogOut?.();
       if (before === undefined) {
         location.reload();

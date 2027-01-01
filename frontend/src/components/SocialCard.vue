@@ -10,6 +10,7 @@ import { ref, type Ref } from "vue";
 import { AlertType, type SearchResultUser } from "@/types";
 import { useRoute } from "vue-router";
 import { postToModalHost } from "@/utils/modal-host";
+import AtHome from "@/components/AtHome.vue";
 
 export interface Props {
   isModal?: boolean;
@@ -148,7 +149,11 @@ async function selectUser(userId: string) {
 </script>
 
 <template>
-  <BaseCard>
+  <BaseCard v-if="info.home">
+    <h2 class="card-title">Contacts</h2>
+    <AtHome :home="info.home" what="contacts and requests" />
+  </BaseCard>
+  <BaseCard v-else>
     <h2 class="card-title">
       Contacts
       <span class="badge badge-sm badge-neutral">{{ contacts.length }}</span>

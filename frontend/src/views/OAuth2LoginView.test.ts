@@ -24,6 +24,7 @@ vi.mock("@/http", () => ({
   },
   getHttpErrorMessage: (e: unknown) =>
     e instanceof Error ? e.message : "error",
+  apiUrl: () => "https://cloud.example.com",
 }));
 
 import OAuth2LoginView from "./OAuth2LoginView.vue";
@@ -40,6 +41,9 @@ async function flush() {
     await nextTick();
   }
 }
+
+/** A link naming a server for an app the home itself has */
+const OWN_APP_NAMED_ELSEWHERE = "https://elsewhere.example";
 
 describe("OAuth2LoginView", () => {
   let host: HTMLDivElement;
@@ -80,10 +84,22 @@ describe("OAuth2LoginView", () => {
       value: fakeLocation,
       configurable: true,
     });
-    httpGet.mockImplementation(async (url: string) =>
-      url.startsWith("/oauth2/app/")
-        ? { data: { data: { name: "App" } } }
-        : { data: alreadyAuthorized ? {} : { error: { message: "no" } } },
+    httpGet.mockImplementation(
+      async (url: string, init?: { params?: { server?: string } }) =>
+        url.startsWith("/oauth2/app/")
+          ? {
+              // The server it checked, as the home answers; none for its own
+              data: {
+                data: {
+                  name: "App",
+                  server:
+                    init?.params?.server === OWN_APP_NAMED_ELSEWHERE
+                      ? undefined
+                      : init?.params?.server,
+                },
+              },
+            }
+          : { data: alreadyAuthorized ? {} : { error: { message: "no" } } },
     );
     httpPost.mockResolvedValue({ data: { redirectURL } });
     const pinia = createPinia();
@@ -165,5 +181,44 @@ describe("OAuth2LoginView", () => {
     expect(httpPost).toHaveBeenCalledTimes(1);
     expect(fakeLocation.href).toBe(PAGE);
     expect(alerts()).toContain("This app's redirect URI is not valid.");
+  });
+
+  it("sends a peer's user to their home, for this login of this server's app", async () => {
+    await open("unused", true);
+    httpPost.mockResolvedValue({
+      data: { error: { message: "at home", home: "https://home.example" } },
+    });
+    await clickAuthorize();
+    expect(httpGet).toHaveBeenCalledWith("/auth/peer", {
+      params: { server: "https://home.example" },
+    });
+    const there = new URL(fakeLocation.href);
+    expect(there.origin + there.pathname).toBe("https://home.example/oauth2");
+    expect(Object.fromEntries(there.searchParams)).toEqual({
+      ...Object.fromEntries(new URLSearchParams(QUERY)),
+      server: "https://cloud.example.com",
+    });
+  });
+
+  it("at the user's home, shows a peer's app, asked of its server", async () => {
+    await open(
+      "https://app.example.com/cb",
+      false,
+      `${QUERY}&server=${encodeURIComponent("https://peer.example")}`,
+    );
+    expect(httpGet).toHaveBeenCalledWith("/oauth2/app/app-1", {
+      params: { server: "https://peer.example" },
+    });
+    expect(host.textContent).toContain("App is at peer.example.");
+  });
+
+  it("names no server for the home's own app, whatever the link says", async () => {
+    await open(
+      "https://app.example.com/cb",
+      false,
+      `${QUERY}&server=${encodeURIComponent(OWN_APP_NAMED_ELSEWHERE)}`,
+    );
+    expect(host.textContent).toContain("App");
+    expect(host.textContent).not.toContain("is at");
   });
 });

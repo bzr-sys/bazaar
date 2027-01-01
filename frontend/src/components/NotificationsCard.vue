@@ -7,6 +7,7 @@ import TrashIconSVG from "@/components/TrashIconSVG.vue";
 import AvatarInitials from "@/components/AvatarInitials.vue";
 import { externalAppUrl } from "@/utils";
 import { getHttpErrorMessage, http } from "@/http";
+import AtHome from "@/components/AtHome.vue";
 
 const store = useStateStore();
 
@@ -86,7 +87,12 @@ async function hideAll(newest: Notification): Promise<void> {
 
 <template>
   <BaseCard title="Notifications" heading-level="h2">
-    <ul v-if="groups.length > 0" class="rows -mx-1">
+    <AtHome
+      v-if="store.info.home"
+      :home="store.info.home"
+      what="notifications"
+    />
+    <ul v-else-if="groups.length > 0" class="rows -mx-1">
       <li
         v-for="group in groups"
         :key="group[0].appId"

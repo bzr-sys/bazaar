@@ -11,6 +11,7 @@ import type {
   GrantedPermissionsDeletePayload,
 } from "../types/payloads.ts";
 import { createHandler, refuseOverSubscriptionCap } from "./handler-factory.ts";
+import { grantPermission } from "../peer/grants.ts";
 
 // ---------------------------------------------------------------------------
 // Joi schemas
@@ -77,7 +78,7 @@ export const grantedPermissionsList =
       permissionType: "read",
       permissionTarget: permissionsTarget,
     },
-    async ({ value, socket, stores, callback }) => {
+    async ({ value, socket, stores, config, callback }) => {
       let { ownerId } = value;
       const query = queryFromPayload(value);
 
@@ -107,9 +108,9 @@ export const grantedPermissionsList =
 
       const grantedWithPermissions = [];
       for (const p of grantedPermissions) {
-        // In the owner's app DB
-        const permResult = await stores.grantedPermissions.permission(p);
-        const permission = permResult.success ? permResult.value : null;
+        // In the owner's app DB, on a data node, or at a peer
+        const permission = await grantPermission(config, p);
+        delete p.server;
         // TODO if (!permission){clean up granted permission}
         if (permission != null) {
           // Permission filter
@@ -146,7 +147,7 @@ export const grantedPermissionsSubscribe =
       permissionType: "read",
       permissionTarget: permissionsTarget,
     },
-    async ({ value, socket, stores, callback }) => {
+    async ({ value, socket, stores, config, callback }) => {
       let { ownerId } = value;
       const query = queryFromPayload(value);
 
@@ -181,12 +182,16 @@ export const grantedPermissionsSubscribe =
         if (changes != null) {
           void (async () => {
             if (changes.newDoc) {
-              const permResult = await stores.grantedPermissions.permission({
+              const ref = {
+                granteeId: changes.newDoc.granteeId as string,
                 ownerId: changes.newDoc.ownerId as string,
                 appId: changes.newDoc.appId as string,
                 permissionId: changes.newDoc.permissionId as string,
-              });
-              const permission = permResult.success ? permResult.value : null;
+                server: changes.newDoc.server as string | undefined,
+              };
+              // In the owner's app DB, on a data node, or at a peer
+              const permission = await grantPermission(config, ref);
+              delete changes.newDoc.server;
 
               if (permission != null) {
                 // Permission filter

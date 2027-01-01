@@ -17,10 +17,12 @@ import {
   APP_URL,
   REDIRECT_URIS,
   FILE_URL_SECRET,
+  BAZAAR_URI,
+  OTHER_URI,
 } from "./constants";
 
-
 let httpServer: any;
+let otherServer: any;
 let blobDir: string;
 
 export async function startServer(): Promise<void> {
@@ -43,7 +45,7 @@ export async function startServer(): Promise<void> {
 
   blobDir = `/tmp/bazaar-e2e-blobs-${Date.now()}`;
 
-  httpServer = server({
+  const config = {
     env: envType.mock,
     stores,
     appData,
@@ -60,6 +62,12 @@ export async function startServer(): Promise<void> {
     version: "test",
     getDataLocation: async (_opts) => undefined,
     blobStore: getFsBlobStore(blobDir),
+  };
+  httpServer = server({ ...config, publicUrl: () => BAZAAR_URI });
+  otherServer = server({
+    ...config,
+    publicUrl: () => OTHER_URI,
+    trustsIssuer: (iss: string) => iss === BAZAAR_URI,
   });
 
   await new Promise<void>((resolve) => {
@@ -68,9 +76,13 @@ export async function startServer(): Promise<void> {
       resolve();
     });
   });
+  await new Promise<void>((resolve) =>
+    otherServer.listen(MOCK_PORT + 1, resolve),
+  );
 }
 
 export async function stopServer(): Promise<void> {
+  otherServer?.close();
   if (httpServer) {
     await new Promise<void>((resolve, reject) => {
       httpServer.close((err: any) => {

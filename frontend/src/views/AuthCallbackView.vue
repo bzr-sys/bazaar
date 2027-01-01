@@ -3,7 +3,11 @@ import { onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useStateStore } from "@/stores/state";
 import { getHttpErrorMessage, http } from "@/http";
-import { AUTH_NONCE_STORAGE_KEY, resumeAfterLogin } from "@/utils/auth-popup";
+import {
+  AUTH_NONCE_STORAGE_KEY,
+  AUTH_PEER_STORAGE_KEY,
+  resumeAfterLogin,
+} from "@/utils/auth-popup";
 
 const route = useRoute();
 const router = useRouter();
@@ -14,6 +18,9 @@ onMounted(async () => {
   const state = route.query.state as string;
   const nonce = sessionStorage.getItem(AUTH_NONCE_STORAGE_KEY);
   sessionStorage.removeItem(AUTH_NONCE_STORAGE_KEY);
+  // A login at a peer server: the one this tab sent the user to
+  const peer = sessionStorage.getItem(AUTH_PEER_STORAGE_KEY);
+  sessionStorage.removeItem(AUTH_PEER_STORAGE_KEY);
 
   if (!code) {
     store.addAlert("Authentication failed. No authorization code received.");
@@ -22,7 +29,12 @@ onMounted(async () => {
   }
 
   try {
-    const response = await http.post("/auth/callback", { code, state, nonce });
+    const response = await http.post("/auth/callback", {
+      code,
+      state,
+      nonce,
+      ...(peer != null && { peer }),
+    });
     const { token, needsOnboarding, apiUrl, logoutUrl } = response.data;
 
     store.login(token, apiUrl, logoutUrl);

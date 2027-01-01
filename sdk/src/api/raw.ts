@@ -49,8 +49,17 @@ import {
   ErrorTypes,
   isNoAppUserError,
 } from "../utils/index.js";
-import { tokenKeyName } from "../constants/index.js";
 import { Connection, Subscription } from "./connection.js";
+
+/** Calls on an owner's DB: what a data node serves */
+const isDataEvent = (event: string): boolean =>
+  /^v1:(collection|collections|table|tables|permissions|groups|files):/.test(
+    event,
+  );
+
+/** The app's market: kept by the app's server, with its seller */
+const isMarketEvent = (event: string): boolean =>
+  /^v1:(products|purchases|sales|market|monetization):/.test(event);
 
 /**
  * The class that encapsulates the low level data API
@@ -101,10 +110,24 @@ export class API {
   private modalWindowName = "bazaar-modal";
   private modalCloseTimer?: number;
 
+  /**
+   * The server of the user's own data, when it isn't `connection`'s: the
+   * app's own API sends data calls there (`via`)
+   */
+  private dataConnection?: () => Connection;
+
+  /**
+   * The app's server, when the user logged in at another one: the app's
+   * own API sends market calls there (`via`)
+   */
+  private appConnection?: () => Connection | undefined;
+
   constructor(
     options: APIOptions,
     connection: Connection,
     findOwner?: () => Promise<Connection>,
+    dataConnection?: () => Connection,
+    appConnection?: () => Connection | undefined,
   ) {
     this.bazaarUri = options.bazaarUri;
     if (options.context) {
@@ -112,6 +135,39 @@ export class API {
     }
     this.connection = connection;
     this.findOwner = findOwner;
+    this.dataConnection = dataConnection;
+    this.appConnection = appConnection;
+  }
+
+  /**
+   * Where `event` goes: data calls to the data's server, market calls to
+   * the app's, others to the API
+   */
+  private via(event: string): Connection {
+    if (this.dataConnection !== undefined && isDataEvent(event)) {
+      return this.dataConnection();
+    }
+    if (isMarketEvent(event)) {
+      const app = this.appConnection?.();
+      if (app !== undefined) return app;
+    }
+    return this.connection;
+  }
+
+  /** Where file uploads and downloads go */
+  private get files(): Connection {
+    return this.via(this.version + ":files:");
+  }
+
+  private filesUri(): string {
+    const uri = this.files.uri();
+    if (uri === null) {
+      throw new BazaarError(
+        ErrorTypes.Unspecified,
+        "Uninitialized data API. Possible unauthenticated request",
+      );
+    }
+    return uri;
   }
 
   /**
@@ -133,7 +189,7 @@ export class API {
     payload: unknown,
   ): Promise<T> => {
     try {
-      return await this.connection.emit<T>(event, payload);
+      return await this.via(event).emit<T>(event, payload);
     } catch (e) {
       if (!(await this.followOwner(e))) throw e;
       return this.connection.emit<T>(event, payload);
@@ -197,7 +253,7 @@ export class API {
     listener: SubscribeListener<T>,
   ) {
     const subscription = new Subscription<T>(
-      this.connection,
+      this.via(this.version + subscribeEvent),
       this.version + subscribeEvent,
       this.version + unsubscribeEvent,
       payload,
@@ -1483,31 +1539,27 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.files.token();
 
     if (options?.onProgress) {
       return xhrUpload<{ data: BazaarFile }>(
         "POST",
-        `${this.dataUri()}/sdk-api/v1/files`,
+        `${this.filesUri()}/sdk-api/v1/files`,
         formData,
         token,
         options.onProgress,
       ).then(
         (answer) => this.answered(answer, "files:upload"),
         (e: unknown) => {
-          throw this.connection.refused(e, "files:upload");
+          throw this.files.refused(e, "files:upload");
         },
       );
     }
 
     const resp = await this.rest(
       "files:upload",
-      `${this.dataUri()}/sdk-api/v1/files`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      },
+      `${this.filesUri()}/sdk-api/v1/files`,
+      { method: "POST", body: formData },
       "Upload failed",
     );
 
@@ -1526,8 +1578,8 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
-    const url = `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}`;
+    const token = await this.files.token();
+    const url = `${this.filesUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}`;
 
     if (options?.onProgress) {
       return xhrUpload<{ data: BazaarFile }>(
@@ -1539,7 +1591,7 @@ export class API {
       ).then(
         (answer) => this.answered(answer, "files:replace"),
         (e: unknown) => {
-          throw this.connection.refused(e, "files:replace");
+          throw this.files.refused(e, "files:replace");
         },
       );
     }
@@ -1547,36 +1599,46 @@ export class API {
     const resp = await this.rest(
       "files:replace",
       url,
-      {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      },
+      { method: "PUT", body: formData },
       "Replace failed",
     );
 
     return resp.json() as Promise<{ data: BazaarFile }>;
   }
 
-  /** A REST call. Throws `Offline` if the server can't be reached, and the answer's error if it refused */
+  /**
+   * A REST call with the connection's token. Throws `Offline` if the server
+   * can't be reached, and the answer's error if it refused. A server token
+   * refused (e.g. its issuer has a new key) is swapped again, once
+   */
   private async rest(
     call: string,
     url: string,
     init: RequestInit,
     failed: string,
   ): Promise<Response> {
-    const resp = await fetch(url, init).catch(() => {
-      throw new BazaarError(ErrorTypes.Offline, "Network error");
-    });
+    const send = async (fresh: boolean) =>
+      fetch(url, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${await this.files.token(fresh)}`,
+        },
+      }).catch(() => {
+        throw new BazaarError(ErrorTypes.Offline, "Network error");
+      });
+    let resp = await send(false);
+    if (resp.status === 401 && !this.files.isHomeServer) {
+      resp = await send(true);
+    }
     if (!resp.ok) {
-      throw this.connection.refused(await restError(resp, failed), call);
+      throw this.files.refused(await restError(resp, failed), call);
     }
     return this.answered(resp, call);
   }
 
   /** Tells the connection a call went through. @returns The answer */
   private answered<T>(answer: T, call: string): T {
-    this.connection.onAnswered?.(call);
+    this.files.onAnswered?.(call);
     return answer;
   }
 
@@ -1585,18 +1647,14 @@ export class API {
     fileId: string,
     options?: { onProgress?: OnProgress },
   ): Promise<Blob> {
-    const token = localStorage.getItem(tokenKeyName);
     const params =
       this.context.ownerId != null && this.context.ownerId !== ""
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`
         : "";
     const resp = await this.rest(
       "files:download",
-      `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}${params}`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-      },
+      `${this.filesUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}${params}`,
+      { method: "GET" },
       "Download failed",
     );
 

@@ -79,6 +79,9 @@ export const collectionNames = {
   organizations: "organizations",
   handles: "handles",
   slugs: "slugs", // Site slugs, claimed like handles
+  vouches: "vouches", // Which peers this server vouched for which of its users
+  peerApps: "peer_apps", // Peers' apps this server's users log in to
+  registry: "registry", // The registry this server joined (peer/registry.ts): one row
 
   emails: "emails",
 

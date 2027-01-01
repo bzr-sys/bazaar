@@ -1,3 +1,5 @@
+import { tellPeers } from "../peer/home.ts";
+import { findPeerUser } from "../peer/users.ts";
 import type { OtherUser } from "../types/index.ts";
 import type {
   ApiUsageContext,
@@ -21,6 +23,7 @@ import { closeRevoked } from "../utils/revoked.ts";
 import { localStores } from "../bazaar/stores.ts";
 import { getAppIdFromDb, isDbOwner } from "../db/names.ts";
 import { measureDb, siteBytes } from "../utils/space.ts";
+import { loginApp } from "../peer/apps.ts";
 
 const updateMyselfSchema = Joi.object({
   name: Joi.string().required(),
@@ -89,7 +92,7 @@ export const getStorage = createRestHandler(
     const appNames = new Map(apps.map((a) => [a.id, a.name]));
     async function appName(appId: string): Promise<string> {
       if (!appNames.has(appId)) {
-        const app = await stores.apps.getById(appId);
+        const app = await loginApp({ stores }, appId);
         appNames.set(
           appId,
           (app.success ? app.value?.name : undefined) ?? appId,
@@ -171,7 +174,7 @@ export const getApiUsage = createRestHandler<{ month?: string }>(
       const key = `${appId}_${ownerId ?? ""}`;
       if (contexts.has(key)) continue;
       if (!appNames.has(appId)) {
-        const app = await stores.apps.getById(appId);
+        const app = await loginApp({ stores }, appId);
         appNames.set(
           appId,
           (app.success ? app.value?.name : undefined) ?? appId,
@@ -251,13 +254,26 @@ async function describeOwner(
     : { kind: "team", ownerName: team.name, orgName };
 }
 
+export const nameAtHomeMessage =
+  "Your name is set at your own server: change it there";
+
 /**
  * Update your user info
  * Request body is {name}
  */
 export const updateMyself = createRestHandler(
   { schema: updateMyselfSchema },
-  async ({ value, userId, stores, res }) => {
+  async ({ value, userId, stores, config, res }) => {
+    const me = await stores.users.account(userId);
+    if (!me.success) {
+      res.status(500).json({ message: me.error.message });
+      return;
+    }
+    // A peer's user: their name follows their own server's
+    if (me.value?.home != null) {
+      res.status(403).json({ message: nameAtHomeMessage });
+      return;
+    }
     if (
       sendResult(
         res,
@@ -265,6 +281,11 @@ export const updateMyself = createRestHandler(
       ) === null
     )
       return;
+    // The peers they're logged in at
+    void tellPeers(config, userId, "users.update", {
+      userId,
+      name: value.name,
+    });
 
     res.send({ message: "Successfully updated your user info" });
   },
@@ -288,6 +309,8 @@ export const logoutEverywhere = createRestHandler(
     }
     // Every app's and tool's socket, here and on other servers
     await closeRevoked(config, { userId });
+    // And the logins at peers this server logged them in at
+    void tellPeers(config, userId, "sessions.close", { userId });
     res.status(204).end();
   },
 );
@@ -361,7 +384,7 @@ export const getUser = createRestHandler(
  */
 export const findUser = createRestHandler(
   { schema: findUserSchema },
-  async ({ value, stores, res }) => {
+  async ({ value, stores, config, res }) => {
     const q = value.query.trim();
     if (q == null || q === "") {
       // disregard empty queries
@@ -371,6 +394,15 @@ export const findUser = createRestHandler(
 
     const found = sendResult(res, await stores.users.find(q));
     if (found === null) return;
+    // A peer's user never seen here: the registry knows them
+    if (found.length === 0) {
+      const peers = await findPeerUser(config, q);
+      if (!peers.success) {
+        res.status(peers.error.status).json({ message: peers.error.message });
+        return;
+      }
+      if (peers.value != null) found.push(peers.value);
+    }
 
     // Users who have not finished onboarding have no handle or name to show.
     res.status(200).send(found.filter(isProfileComplete).map(publicUser));

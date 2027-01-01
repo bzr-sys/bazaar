@@ -25,3 +25,15 @@ export const tokenKeyName = `${namespacePrefix}token`;
  * The key name of the API URI
  */
 export const apiUriKeyName = `${namespacePrefix}api_uri`;
+
+/**
+ * The key name of the URI of the server keeping the user's own data, when it
+ * isn't the API's (a data node)
+ */
+export const dataUriKeyName = `${namespacePrefix}data_uri`;
+
+/**
+ * The key name of the URI of the app's server, when the user logged in at
+ * another one (their home, a peer of the app's)
+ */
+export const appUriKeyName = `${namespacePrefix}app_uri`;

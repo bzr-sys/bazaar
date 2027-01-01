@@ -23,7 +23,8 @@ export interface UsageFields {
 /** users */
 export interface UserRecord extends UsageFields {
   id: string;
-  email: string;
+  /** None for a peer's user (`home`) */
+  email?: string;
   handle?: string;
   name?: string;
   createdAt: string | Date;
@@ -31,6 +32,11 @@ export interface UserRecord extends UsageFields {
   lastLogin?: string | Date;
   workosUserId?: string;
   authProvider?: string;
+  /**
+   * The peer server whose user this is (its URL): their account is there,
+   * this server knows them by their handle `name@host` and has no email
+   */
+  home?: string;
 }
 
 /** teams: a team owns an app, can be personal or can have multiple users */
@@ -53,6 +59,15 @@ export interface TeamRecord {
   createdAt: string | Date;
   dbStorageUsedBytes?: number;
   blobStorageUsedBytes?: number;
+  /**
+   * A copy of a peer's team that one of this server's users is in: the
+   * peer's URL (peer/teams.ts). Managed there; never written here otherwise
+   */
+  home?: string;
+  /** Peers whose copy is behind, told again until they take it (peer/teams.ts) */
+  copyTo?: string[];
+  /** `copyTo` holds any: the teams to tell again */
+  copyWanted?: boolean;
 }
 
 /** domains: verified sending domains for organizations */
@@ -66,6 +81,42 @@ export interface DomainRecord {
   dnsRecords: import("../email/types.ts").DnsRecord[];
   verifiedAt?: string;
   createdAt: string;
+}
+
+/** registry: the registry this server joined (peer/registry.ts) */
+export interface RegistryRecord {
+  /** Its URL (`serverId`) */
+  id: string;
+  joinedAt: string | Date;
+}
+
+/**
+ * vouches: this server logged one of its users in at a peer
+ * (peer/provider.ts), so it tells that peer when the user's logins end or
+ * their name changes (peer/home.ts)
+ */
+export interface VouchRecord {
+  /** `<userId> <peer URL>` */
+  id: string;
+  userId: string;
+  peer: string;
+  /** The peer hasn't taken the user's logins ending yet */
+  closeWanted?: boolean;
+}
+
+/**
+ * peer_apps: an app of a peer that this server's users log in to: what the
+ * peer said of it at the last login (`apps.get`, peer/apps.ts)
+ */
+export interface PeerAppRecord {
+  /** The app's ID */
+  id: string;
+  /** The peer that keeps it (its URL) */
+  server: string;
+  name: string;
+  url: string;
+  redirectUris: string[];
+  fetchedAt: string | Date;
 }
 
 /** handles: one row per user or org handle, so a handle can't be taken twice */
@@ -177,6 +228,8 @@ export interface GrantedPermissionRecord {
   appId: string;
   permissionId: string;
   permission?: PermissionRecord;
+  /** Indexed by this peer, which keeps the owner's data (peer/grants.ts) */
+  server?: string;
 }
 
 /** Base fields shared by all permission records */

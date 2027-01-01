@@ -20,6 +20,7 @@ import { ErrorTypes } from "../errors/api.ts";
 import { safeTry } from "../utils/safe-try.ts";
 import { filesLogger } from "../logger.ts";
 import { trashDatabase, trashPrefix } from "../blob/trash.ts";
+import { loginApp } from "../peer/apps.ts";
 
 /** A DB as the dashboard lists it, null when it can't be opened */
 async function describe(
@@ -28,7 +29,7 @@ async function describe(
 ) {
   const appId = getAppIdFromDb(dbName);
 
-  const appResult = await stores.apps.getById(appId);
+  const appResult = await loginApp({ stores }, appId);
   const app = appResult.success ? appResult.value : null;
   const appDbResult = await appData.open(dbName);
   if (!appDbResult.success) return null;

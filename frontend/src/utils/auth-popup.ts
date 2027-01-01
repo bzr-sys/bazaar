@@ -4,6 +4,8 @@ import { getLogoutUrl } from "@/utils/token";
 export const AUTH_POPUP_STORAGE_KEY = "authPopup";
 /** Nonce whose hash is the AuthKit `state` of the login this tab started */
 export const AUTH_NONCE_STORAGE_KEY = "authNonce";
+/** The peer server a login went to, when it went to one (peer/login.ts) */
+export const AUTH_PEER_STORAGE_KEY = "authPeer";
 export const AUTH_POPUP_MESSAGE = "bazaar-auth-complete";
 
 /**

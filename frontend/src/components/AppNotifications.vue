@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import BaseCard from "@/components/BaseCard.vue";
-import { getHttpErrorMessage, http } from "@/http";
+import { getHttpErrorMessage, http, keptAtHome } from "@/http";
 import { useStateStore } from "@/stores/state";
+import AtHome from "@/components/AtHome.vue";
 import { ref } from "vue";
 
 type Settings = {
@@ -35,13 +36,15 @@ const from: { key: From; label: string }[] = [
 ];
 
 async function load() {
+  // A peer's user's settings are at their home
+  if (store.info.home != null) return;
   try {
     settings.value = (await http.get(path())).data;
     if (props.appId == null) {
       blocked.value = (await http.get("/notifications/blocked")).data;
     }
   } catch (e) {
-    store.addAlert(getHttpErrorMessage(e));
+    if (!keptAtHome(e)) store.addAlert(getHttpErrorMessage(e));
   }
 }
 void load();
@@ -73,7 +76,12 @@ const id = (key: string) => `notify-${key}${props.appId != null ? "" : "-all"}`;
 
 <template>
   <BaseCard title="Notifications" heading-level="h2">
-    <div v-if="settings" class="flex flex-col gap-3">
+    <AtHome
+      v-if="store.info.home"
+      :home="store.info.home"
+      what="notification settings"
+    />
+    <div v-else-if="settings" class="flex flex-col gap-3">
       <div class="flex items-center justify-between gap-3">
         <label :for="id('push')" class="min-w-0 cursor-pointer">
           <span class="block text-sm font-medium">{{

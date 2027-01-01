@@ -8,9 +8,13 @@ vi.mock("@/http", () => ({
   http: { get, put, defaults: { headers: { common: {} } } },
   getHttpErrorMessage: (e: unknown) =>
     e instanceof Error ? e.message : "error",
+  keptAtHome: (e: unknown) =>
+    (e as { response?: { data?: { home?: unknown } } }).response?.data?.home !=
+    null,
 }));
 
 import NotificationsCard from "./NotificationsCard.vue";
+import { useStateStore } from "@/stores/state";
 
 const notification = (
   id: string,
@@ -95,5 +99,24 @@ describe("NotificationsCard", () => {
     ]);
     expect(wrapper.text()).not.toContain("CHAT");
     expect(wrapper.text()).toContain("Message g1");
+  });
+
+  it("a peer's user's are at their home: says where, no alert", async () => {
+    get.mockRejectedValue({
+      response: {
+        status: 403,
+        data: { message: "at home", home: "https://home.example" },
+      },
+    });
+    const pinia = createPinia();
+    const wrapper = mount(NotificationsCard, { global: { plugins: [pinia] } });
+    const store = useStateStore();
+    store.info.home = "https://home.example";
+    await flushPromises();
+    expect(wrapper.text()).toContain(
+      "Your notifications are at your home server, home.example.",
+    );
+    expect(wrapper.find("a").attributes("href")).toBe("https://home.example");
+    expect(store.alerts).toEqual([]);
   });
 });

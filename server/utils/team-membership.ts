@@ -6,6 +6,7 @@
  * notifications. Controllers become thin HTTP adapters.
  */
 import type { EmailHandler, ServerConfig } from "../types/config.ts";
+import { findPeerUser } from "../peer/users.ts";
 import type { Organization, TeamRecord } from "../types/db-records.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
 import type { Result } from "../types/result.ts";
@@ -15,6 +16,7 @@ import { limits } from "../limits/hooks.ts";
 import { safeTry } from "./safe-try.ts";
 import { debugPrefix } from "./names.ts";
 import debug from "debug";
+import { copyTeam, teamElsewhereMessage } from "../peer/teams.ts";
 
 const debugEmail = debug(debugPrefix + "email");
 
@@ -40,6 +42,8 @@ async function fetchTeam(
   const result = await stores.teams.getById(teamId);
   if (!result.success) return mErr(500, result.error.message);
   if (!result.value) return mErr(404, "Team does not exist");
+  // A copy of a peer's team
+  if (result.value.home != null) return mErr(400, teamElsewhereMessage);
   return ok(result.value);
 }
 
@@ -56,11 +60,12 @@ async function saveTeam(
   config: ServerConfig,
   team: TeamRecord,
 ): Promise<MembershipError | null> {
-  // An org's people are its primary team: note who was in
+  // An org's people are its primary team: note who was in; peers' users'
+  // homes have copies
   const orgPrimary = team.primary && team.ownerType === "org";
-  const old = orgPrimary ? await stores.teams.getById(team.id) : null;
+  const old = await stores.teams.getById(team.id);
   const before =
-    old != null && old.success
+    orgPrimary && old.success
       ? [...(old.value?.admins ?? []), ...(old.value?.members ?? [])]
       : [];
   const found = orgPrimary ? await stores.orgs.getById(team.ownerId) : null;
@@ -77,6 +82,7 @@ async function saveTeam(
   if (org != null) {
     await limits().membersChanged(config, org, team, before);
   }
+  await copyTeam(config, team, old.success ? old.value : null);
   return null;
 }
 
@@ -174,10 +180,12 @@ function goTo(config: ServerConfig, action: string): string {
 
 async function sendEmail(
   email: EmailHandler,
-  toEmail: string,
+  toEmail: string | undefined,
   subject: string,
   message: string,
 ): Promise<void> {
+  // A peer's user has no email here
+  if (toEmail == null) return;
   const [emailErr, emailResult] = await safeTry(
     email.sendBzrEmail(toEmail, subject, message),
   );
@@ -308,7 +316,13 @@ export async function invite(
   const byEmail =
     byHandle.value == null ? await stores.users.byEmail(query) : byHandle;
   if (!byEmail.success) return mErr(500, byEmail.error.message);
-  const user = byEmail.value;
+  let user = byEmail.value;
+  // A peer's user never seen here: the registry knows them
+  if (user == null) {
+    const peers = await findPeerUser(config, query);
+    if (!peers.success) return mErr(500, peers.error.message);
+    user = peers.value;
+  }
   if (user == null) return mErr(404, "User not found");
 
   const teamResult = await fetchTeam(stores, teamId);
