@@ -562,7 +562,11 @@ A new DB's grants (`<owner>`: its owner):
 - User CANNOT redeem a link they have already redeemed (duplicate prevention)
 - User CANNOT redeem a link that has exceeded its usage limit
 - `v1:permissions:create` creates the permission in the app DB and stores the grant (and notifications) with the grantee (a user, team or org); `v1:permissions:delete` removes the grant there
-- A subscription to another owner's collection or table (`subscribeOne`/`subscribeAll`, `files:subscribePath`) checks the permission again before each change; once it's gone, the subscription ends without sending it (the filter stays the one it started with)
+- A subscription to another owner's collection or table (`subscribeOne`/`subscribeAll`, `files:subscribePath`) sees what the caller may see now, not at subscribe time. Before each change, and when the caller's teams or purchases or the DB's `_permissions` or `_groups` change, the server resolves the caller's grants and filter tokens again (`live/changes.ts` `watchAccess`, debounced 100 ms):
+  - the same scope: the change is sent
+  - another scope: the change isn't sent; the subscription goes on with the new scope under the same handle, which gets `{ resync: true }`, and the client loads again (the SDK reports the difference: `onAdd`, `onDelete`)
+  - no permission left: the handle gets `{ ended: true }` and the subscription ends (the SDK: `onDelete` for each doc, then `onError` with `NoPermission`)
+- Data already sent stays with the client: a client that ignores `resync` keeps docs it no longer may see, but gets no changes to them
 - `v1:granted_permissions:list` and `:subscribe` read each grant's permission from its owner's app DB
 - For `addMember`/`removeMember`: the update permission filter is checked against the **current** group state via `matchFilter()` before the mutation. A non-member cannot add themselves to a group. The result is checked as for any doc (section 2a): a member can leave, as that only takes them out of a list, and with the default grant a member can add anyone.
 - Granted permissions authorization checks `_permissions` access in the grantee's app DB (using `ownerId` + `appId`)
@@ -578,8 +582,8 @@ A new DB's grants (`<owner>`: its owner):
 - **Only a team's admins set up its DB.** A member's first use of a collection that doesn't exist is refused (`No (insert) permissions set for this user and this collection (_meta_db)`), and stays so until an admin has created it. An app's `onCreate` runs for admins only; a member's client never leaves a collection without grants.
 - **An admin can hand this on.** A grant on `_permissions` or `_meta_db` to a user, group or org works as any other, so does a filtered one to the team. Whoever holds it can grant themselves more: filters on `_permissions` limit what they can do, links included: a `links:create` or `links:delete` whose permission the filter doesn't let in is `NoPermission`, `Link permission does not match permission filter`; `links:list` and `links:subscribe` leave such links out (a link's ID activates it).
 - **A DB created with the old defaults keeps them.** Its owner's team keeps full access to `_meta_db` and `_permissions`, so its members can still grant themselves access, until an admin changes that: Restore defaults in the dashboard, which only adds what's missing, then delete the two full team grants. Grants members gave themselves while they could can't be told from an admin's. An admin sees them in the dashboard.
-- **Filter tokens (`$user`, `$teams`, `$groups`) are resolved at query time.** Removing a user from a team/group revokes their access immediately — no permission record changes needed.
-- **`$purchases` in a permission filter resolves to the product IDs of the caller's `active` or `trialing` purchases in this app.** Canceled, refunded and other-app purchases grant nothing. Use it with `$containsAny` (array field shares any value) or `$in`. It is only resolved when a matching permission's filter contains it. Subscriptions compute it once, at subscribe time.
+- **Filter tokens (`$user`, `$teams`, `$groups`) are resolved at query time, and again for open subscriptions when they change.** Removing a user from a team/group revokes their access immediately — no permission record changes needed. Another server of a deployment hears of a team change through `onUsersChanged`; until then, it may use teams up to 30 s old.
+- **`$purchases` in a permission filter resolves to the product IDs of the caller's `active` or `trialing` purchases in this app.** Canceled, refunded and other-app purchases grant nothing. Use it with `$containsAny` (array field shares any value) or `$in`. It is only resolved when a matching permission's filter contains it. Open subscriptions resolve it again when the caller's purchases change.
 - **BUG: Granted permissions authorization for team/org grantees uses wrong check.** When the grantee is a team or org, the endpoints check `_permissions` access in the grantee's own DB rather than verifying team/org membership. This fails if the grantee's DB doesn't exist for that app, or if the user lacks `_permissions` access in it.
 - **Filters on `_permissions` are enforced for permission management.** `permissionsCreate`, `permissionsDelete`, and `permissionsList` respect the `permissionFilter` returned by `appData.openFor`.
 
@@ -666,6 +670,8 @@ A new DB's grants (`<owner>`: its owner):
 |---|---|
 | `v1:organizations:get` | Get org details by ID or handle (data scoped by admin status) |
 | `v1:organizations:list` | List orgs the user is admin or member of |
+| `v1:organizations:subscribe` | A handle that gets `{ resync: true }` when the user's orgs may have changed: joined, left, the org or their place in it changed (not storage counts). List again to see what |
+| `v1:organizations:unsubscribe` | Cancel it |
 
 **Teams (Socket.IO):**
 
@@ -989,6 +995,8 @@ Selling and paying go through the market (`server/market/hooks.ts`). Core has no
 | `v1:products:update` | Change name or description of a product you sell, or an org product you administer. Prices cannot change |
 | `v1:products:delete` | Delete a product you sell, or an org product you administer |
 | `v1:purchases:list` | List own purchases in this app |
+| `v1:purchases:subscribe` | A handle that gets `{ resync: true }` when the user's purchases change, in any app. List again to see what |
+| `v1:purchases:unsubscribe` | Cancel it |
 | `v1:sales:list` | List purchases of your own products in this app (optional `group`), with buyer `{ id, name, handle }`. With `sellerId` = an org you administer: that org's products |
 | `v1:market:canSell` | `true` when the caller, or `sellerId` = an org you administer, can sell: `Market.status` has both `canMonetize` and `paymentsEnabled` |
 | `v1:monetization:status` | Deprecated, use `market:canSell`. `{ canMonetize, paymentsEnabled }` for the caller or `sellerId` |
