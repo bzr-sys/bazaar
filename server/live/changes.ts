@@ -16,7 +16,8 @@ import type { ServerConfig } from "../types/config.ts";
  * - `purchases`: their purchases changed
  * - `access`: what their `$teams` or `$purchases` resolve to may have changed
  */
-export type UsersChangeKind = "orgs" | "purchases" | "access";
+export const usersChangeKinds = ["orgs", "purchases", "access"] as const;
+export type UsersChangeKind = (typeof usersChangeKinds)[number];
 
 export interface UsersChange {
   userIds: string[];
