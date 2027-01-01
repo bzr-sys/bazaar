@@ -262,6 +262,29 @@ test("a login ended elsewhere logs the CLI out", async () => {
   );
 }, 30_000);
 
+/** GET on a site's host (a slug, or `{preview}--{slug}`): Node may not resolve *.localhost */
+const get = (slug: string, path: string) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) => {
+    httpGet(
+      {
+        host: "127.0.0.1",
+        port: 3405,
+        path,
+        headers: { host: `${slug}.localhost:3405` },
+      },
+      (res) => {
+        let body = "";
+        res.on("data", (c: Buffer) => (body += c.toString()));
+        res.on("end", () => {
+          headers.set(`${slug}${path}`, res.headers);
+          resolve({ status: res.statusCode ?? 0, body });
+        });
+      },
+    ).on("error", reject);
+  });
+/** The last `get`'s response headers, by slug and path */
+const headers = new Map<string, Record<string, unknown>>();
+
 test("site: create gives an address, deploy, change slug, roll back, unpublish", async () => {
   expect((await login(true)).code).toBe(0);
   const created = await bzr(["apps", "create", "--name", "Site App"]);
@@ -281,24 +304,6 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   expect(app.siteUrl).toBe(`http://${app.site.slug}.localhost:3405`);
   expect(app.url).toBe(app.siteUrl);
   expect(app.redirectUris).toEqual([app.siteUrl]);
-
-  /** GET on a site's host: Node may not resolve *.localhost */
-  const get = (slug: string, path: string) =>
-    new Promise<{ status: number; body: string }>((resolve, reject) => {
-      httpGet(
-        {
-          host: "127.0.0.1",
-          port: 3405,
-          path,
-          headers: { host: `${slug}.localhost:3405` },
-        },
-        (res) => {
-          let body = "";
-          res.on("data", (c: Buffer) => (body += c.toString()));
-          res.on("end", () => resolve({ status: res.statusCode ?? 0, body }));
-        },
-      ).on("error", reject);
-    });
 
   const dir = mkdtempSync(join(tmpdir(), "bzr-site-"));
   mkdirSync(join(dir, "assets"));
@@ -363,6 +368,61 @@ test("site: create gives an address, deploy, change slug, roll back, unpublish",
   expect(after.site).toEqual({ slug, spa: false });
   rmSync(dir, { recursive: true, force: true });
   await bzr(["apps", "delete", id, "--yes"]);
+  await bzr(["logout"]);
+}, 30_000);
+
+test("deploy: previews, immutable prefixes from the build, the app ID filled in", async () => {
+  expect((await login(true)).code).toBe(0);
+  const created = await bzr(["apps", "create", "--name", "Built App"]);
+  const app = JSON.parse(created.out) as { id: string; site: { slug: string } };
+  const slug = app.site.slug;
+  const dir = mkdtempSync(join(tmpdir(), "bzr-build-"));
+  mkdirSync(join(dir, "assets"));
+  mkdirSync(join(dir, ".bazaar"));
+  const page = (v: string) =>
+    `<meta name="bazaar-app-id" content="dev-id"><meta name="bazaar-server" content="http://x">${v}`;
+  writeFileSync(join(dir, "index.html"), page("v1"));
+  writeFileSync(join(dir, "assets", "index-aaaa.js"), "js");
+  writeFileSync(
+    join(dir, ".bazaar", "site.json"),
+    JSON.stringify({ immutable: ["assets/"] }),
+  );
+  expect((await bzr(["apps", "deploy", app.id, dir])).code).toBe(0);
+  // The target app's ID; the server stays the build's
+  expect((await get(slug, "/")).body).toBe(
+    `<meta name="bazaar-app-id" content="${app.id}"><meta name="bazaar-server" content="http://x">v1`,
+  );
+  expect((await get(slug, "/assets/index-aaaa.js")).body).toBe("js");
+  expect(headers.get(`${slug}/assets/index-aaaa.js`)?.["cache-control"]).toBe(
+    "public, max-age=31536000, immutable",
+  );
+  // Not uploaded: the SPA's page instead
+  expect((await get(slug, "/.bazaar/site.json")).body).toContain("v1");
+
+  // A preview isn't served at the site until it's rolled forward
+  writeFileSync(join(dir, "index.html"), page("v2"));
+  const preview = await bzr(["apps", "deploy", app.id, dir, "--preview"]);
+  expect(preview.code).toBe(0);
+  const uploaded = JSON.parse(preview.out) as {
+    id: string;
+    previewUrl: string;
+  };
+  const label = uploaded.id.slice(-8);
+  expect(uploaded.previewUrl).toBe(`http://${label}--${slug}.localhost:3405`);
+  expect((await get(`${label}--${slug}`, "/")).body).toContain("v2");
+  expect((await get(slug, "/")).body).toContain("v1");
+  expect((await bzr(["apps", "rollback", app.id, uploaded.id])).code).toBe(0);
+  expect((await get(slug, "/")).body).toContain("v2");
+
+  // --immutable wins over the build's
+  writeFileSync(join(dir, "other.js"), "x");
+  await bzr(["apps", "deploy", app.id, dir, "--immutable", "other/"]);
+  expect((await get(slug, "/assets/index-aaaa.js")).body).toBe("js");
+  expect(headers.get(`${slug}/assets/index-aaaa.js`)?.["cache-control"]).toBe(
+    "public, max-age=60",
+  );
+  rmSync(dir, { recursive: true, force: true });
+  await bzr(["apps", "delete", app.id, "--yes"]);
   await bzr(["logout"]);
 }, 30_000);
 

@@ -3,6 +3,8 @@ import type express from "express";
 import type { ServerConfig } from "../types/index.ts";
 import type { App } from "../types/db-records.ts";
 import {
+  previewHostLabel,
+  previewLabel,
   readManifest,
   siteContentType,
   siteFileKey,
@@ -31,18 +33,58 @@ async function manifestOf(
   return manifest;
 }
 
-/** The file a request path gets: itself, its `index.html`, or the SPA's */
-function fileFor(
-  manifest: SiteManifest,
-  urlPath: string,
-  spa: boolean,
-): { file: SiteFile; status: number } | null {
-  const byPath = new Map(manifest.files.map((f) => [f.path, f]));
-  let path: string;
+/** A request path as a site path: decoded, no leading slash; null when it doesn't decode */
+function sitePathOf(urlPath: string): string | null {
   try {
-    path = decodeURIComponent(urlPath).replace(/^\/+/, "");
+    return decodeURIComponent(urlPath).replace(/^\/+/, "");
   } catch {
     return null;
+  }
+}
+
+/** Under one of the deploy's immutable prefixes: hashed files that never change */
+const isImmutable = (manifest: SiteManifest, path: string) =>
+  (manifest.immutable ?? []).some((prefix) => path.startsWith(prefix));
+
+interface Found {
+  /** The deploy whose file it is */
+  deployId: string;
+  file: SiteFile;
+  status: number;
+  immutable: boolean;
+}
+
+/**
+ * The file a request path gets: itself, its `index.html`, or the SPA's. Under
+ * an immutable prefix only itself, else from a kept older deploy: a tab opened
+ * before a deploy still loads its code
+ */
+async function fileFor(
+  config: ServerConfig,
+  app: App,
+  deployId: string,
+  manifest: SiteManifest,
+  path: string,
+  spa: boolean,
+): Promise<Found | null> {
+  const byPath = new Map(manifest.files.map((f) => [f.path, f]));
+  const notFound = (): Found | null => {
+    const file = byPath.get("404.html");
+    return file ? { deployId, file, status: 404, immutable: false } : null;
+  };
+  if (isImmutable(manifest, path)) {
+    const file = byPath.get(path);
+    if (file) return { deployId, file, status: 200, immutable: true };
+    for (const older of [...(app.site?.deploys ?? [])].reverse()) {
+      if (older.id === deployId) continue;
+      const theirs = await manifestOf(config, app.id, older.id);
+      if (theirs == null || !isImmutable(theirs, path)) continue;
+      const kept = theirs.files.find((f) => f.path === path);
+      if (kept) {
+        return { deployId: older.id, file: kept, status: 200, immutable: true };
+      }
+    }
+    return notFound();
   }
   const candidates =
     path === "" || path.endsWith("/")
@@ -50,16 +92,35 @@ function fileFor(
       : [path, `${path}/index.html`];
   for (const candidate of candidates) {
     const file = byPath.get(candidate);
-    if (file) return { file, status: 200 };
+    if (file) return { deployId, file, status: 200, immutable: false };
   }
   const fallback = spa ? byPath.get("index.html") : undefined;
-  if (fallback) return { file: fallback, status: 200 };
-  const notFound = byPath.get("404.html");
-  if (notFound) return { file: notFound, status: 404 };
-  return null;
+  if (fallback) {
+    return { deployId, file: fallback, status: 200, immutable: false };
+  }
+  return notFound();
 }
 
-/** The site slug a host names, under `sitesDomain` */
+/**
+ * The site a host names under `sitesDomain`: `{slug}`, or a kept deploy's
+ * preview at `{preview label}--{slug}` (slugs have no `--`)
+ */
+export function siteHostOf(
+  host: string,
+  sitesDomain: string,
+): { slug: string; preview?: string } | null {
+  const label = siteSlugOf(host, sitesDomain);
+  if (label == null) return null;
+  const preview = previewHostLabel.exec(label);
+  return preview
+    ? { slug: preview[2]!, preview: preview[1]! }
+    : { slug: label };
+}
+
+/**
+ * The site label a host names, under `sitesDomain`: its slug, or
+ * `{preview}--{slug}` (`siteHostOf` splits it)
+ */
 export function siteSlugOf(host: string, sitesDomain: string): string | null {
   const suffix = `.${sitesDomain}`;
   if (!host.endsWith(suffix)) return null;
@@ -73,15 +134,17 @@ const notFound = (res: express.Response) =>
 /**
  * Serve the file at `path` of the site `slug`. `atOwner`: through the
  * deployment's `atOwner`, as a request from outside; a deployment that
- * already handed the request to the owner's server passes false
+ * already handed the request to the owner's server passes false. `preview`:
+ * serve the kept deploy of this preview label instead of the active one
  */
 export async function serveSite(
   config: ServerConfig,
   slug: string,
-  path: string,
+  urlPath: string,
   req: express.Request,
   res: express.Response,
   atOwner = true,
+  preview?: string,
 ): Promise<void> {
   if (req.method !== "GET" && req.method !== "HEAD") {
     res.status(405).set("Allow", "GET, HEAD").end();
@@ -103,20 +166,34 @@ export async function serveSite(
   }
   const app: App | null = appResult.value;
   const site = app?.site;
-  if (
-    app == null ||
-    app.deletedAt != null ||
-    site?.slug !== slug ||
-    site.deployId == null
-  ) {
+  if (app == null || app.deletedAt != null || site?.slug !== slug) {
+    notFound(res);
+    return;
+  }
+  const deployId =
+    preview == null
+      ? site.deployId
+      : site.deploys?.find((d) => previewLabel(d.id) === preview)?.id;
+  if (deployId == null) {
     notFound(res);
     return;
   }
 
   const serve = async () => {
-    const manifest = await manifestOf(config, app.id, site.deployId!);
-    const found = manifest && fileFor(manifest, path, site.spa === true);
-    if (!found) {
+    const manifest = await manifestOf(config, app.id, deployId);
+    const path = sitePathOf(urlPath);
+    const found =
+      manifest == null || path == null
+        ? null
+        : await fileFor(
+            config,
+            app,
+            deployId,
+            manifest,
+            path,
+            site.spa === true,
+          );
+    if (found == null) {
       notFound(res);
       return;
     }
@@ -124,12 +201,17 @@ export async function serveSite(
     const etag = `"${file.sha256}"`;
     res.set({
       ETag: etag,
-      // A CDN in front answers repeat requests; a new deploy shows within
-      // a minute
-      "Cache-Control": "public, max-age=60",
+      "Cache-Control":
+        found.immutable && status === 200
+          ? "public, max-age=31536000, immutable"
+          : // A CDN in front answers repeat requests; a new deploy shows
+            // within a minute
+            "public, max-age=60",
       "X-Content-Type-Options": "nosniff",
       "Content-Type": siteContentType(file.path),
     });
+    // A preview is for the app's makers, not search engines
+    if (preview != null) res.set("X-Robots-Tag", "noindex");
     if (status === 200 && req.get("If-None-Match") === etag) {
       res.status(304).end();
       return;
@@ -139,7 +221,7 @@ export async function serveSite(
       return;
     }
     const blob = await siteStore(config).getStream(
-      siteFileKey(app.id, site.deployId!, file.path),
+      siteFileKey(app.id, found.deployId, file.path),
     );
     if (blob == null) {
       notFound(res);
@@ -166,11 +248,11 @@ export async function serveSite(
 export function serveSites(config: ServerConfig): express.RequestHandler {
   const sitesDomain = config.sitesDomain!;
   return async (req, res, next) => {
-    const slug = siteSlugOf(req.hostname, sitesDomain);
-    if (slug == null) {
+    const site = siteHostOf(req.hostname, sitesDomain);
+    if (site == null) {
       next();
       return;
     }
-    await serveSite(config, slug, req.path, req, res);
+    await serveSite(config, site.slug, req.path, req, res, true, site.preview);
   };
 }

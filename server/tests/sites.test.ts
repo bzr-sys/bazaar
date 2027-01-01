@@ -17,6 +17,7 @@ import { seedUserWithTeam } from "./helpers/seed.ts";
 import { noLimits, setLimits } from "../limits/hooks.ts";
 import { claimNewSlug, fillSlugs } from "../controllers/sites.ts";
 import { slugBase } from "../utils/slug-base.ts";
+import { challenge } from "./helpers/pkce.ts";
 import { checkSpace, measureOwner } from "../utils/space.ts";
 
 const DOMAIN = "sites.test";
@@ -56,14 +57,24 @@ for (const { factory, name } of getDbCases()) {
     const site = (host: string, urlPath = "/") =>
       request(app).get(urlPath).set("Host", host);
 
-    /** Claim, start a deploy, upload every file, activate. The deploy's ID */
-    async function deploy(files: Record<string, string>): Promise<string> {
+    /**
+     * Start a deploy, upload every file, activate (unless `preview`). The
+     * deploy's ID
+     */
+    async function deploy(
+      files: Record<string, string>,
+      {
+        immutable,
+        preview = false,
+      }: { immutable?: string[]; preview?: boolean } = {},
+    ): Promise<string> {
       const list = Object.entries(files).map(([p, text]) => {
         const data = Buffer.from(text);
         return { path: p, size: data.length, sha256: sha(data) };
       });
       const created = await api("post", `/apps/${appId}/deploys`, {
         files: list,
+        ...(immutable ? { immutable } : {}),
       });
       expect(created.status).toBe(201);
       const id = (created.body as { id: string }).id;
@@ -75,6 +86,7 @@ for (const { factory, name } of getDbCases()) {
           .send(Buffer.from(text));
         expect(put.status).toBe(204);
       }
+      if (preview) return id;
       const activated = await api(
         "post",
         `/apps/${appId}/deploys/${id}/activate`,
@@ -177,6 +189,164 @@ for (const { factory, name } of getDbCases()) {
       const lost = await site(`puzzles.${DOMAIN}`, "/a/b");
       expect(lost.status).toBe(404);
       expect(lost.text).toBe("lost");
+    });
+
+    it("caches files under immutable prefixes for a year, never falling back to index.html", async () => {
+      await setSite(appId, { slug: "puzzles" });
+      const host = `puzzles.${DOMAIN}`;
+      await deploy(
+        {
+          "index.html": "v1",
+          "assets/index-aaaa1111.js": "one",
+          "assets/shared-cccc3333.js": "shared",
+          "logo.png": "png",
+        },
+        { immutable: ["assets/"] },
+      );
+      const js = await site(host, "/assets/index-aaaa1111.js");
+      expect(js.status).toBe(200);
+      expect(js.headers["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+      // Not hashed: a new deploy shows within a minute
+      for (const p of ["/", "/logo.png", "/some/route"]) {
+        expect((await site(host, p)).headers["cache-control"]).toBe(
+          "public, max-age=60",
+        );
+      }
+      // A chunk the build never made is a 404, not index.html served as code
+      const missing = await site(host, "/assets/nope-dddd4444.js");
+      expect(missing.status).toBe(404);
+      expect(missing.text).toBe("Site not found");
+
+      // A tab opened before the next deploy still loads its old chunks
+      await deploy(
+        {
+          "index.html": "v2",
+          "assets/index-bbbb2222.js": "two",
+          "assets/shared-cccc3333.js": "shared",
+        },
+        { immutable: ["assets/"] },
+      );
+      expect((await site(host)).text).toBe("v2");
+      const old = await site(host, "/assets/index-aaaa1111.js");
+      expect(old.status).toBe(200);
+      expect(old.text).toBe("one");
+      expect(old.headers["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+      // Only under the old deploy's immutable prefixes: its other files are gone
+      expect((await site(host, "/logo.png")).text).toBe("v2");
+
+      // Without prefixes nothing is immutable
+      await deploy({ "index.html": "v3", "assets/x-eeee5555.js": "x" });
+      const plain = await site(host, "/assets/x-eeee5555.js");
+      expect(plain.headers["cache-control"]).toBe("public, max-age=60");
+      expect((await site(host, "/assets/index-bbbb2222.js")).text).toBe("v3");
+
+      for (const bad of ["assets", "/assets/", "../x/", "/", "a//"]) {
+        const refused = await api("post", `/apps/${appId}/deploys`, {
+          files: [
+            { path: "index.html", size: 1, sha256: sha(Buffer.from("x")) },
+          ],
+          immutable: [bad],
+        });
+        expect(refused.status).toBe(400);
+        expect((refused.body as { message: string }).message).toBe(
+          "An immutable prefix must be a folder of the site ending in / (like assets/). ",
+        );
+      }
+    });
+
+    it("serves a deploy at its preview address before it goes live", async () => {
+      await setSite(appId, { slug: "puzzles" });
+      await deploy({ "index.html": "live" });
+      const files = { "index.html": "next", "a.txt": "a" };
+      const list = Object.entries(files).map(([p, text]) => ({
+        path: p,
+        size: text.length,
+        sha256: sha(Buffer.from(text)),
+      }));
+      const created = await api("post", `/apps/${appId}/deploys`, {
+        files: list,
+      });
+      const { id, previewUrl } = created.body as {
+        id: string;
+        previewUrl: string;
+      };
+      const label = id.slice(-8);
+      expect(previewUrl).toMatch(
+        new RegExp(`^http://${label}--puzzles\\.sites\\.test(:\\d+)?$`),
+      );
+      await deploy(files, { preview: true });
+      const previewHost = (deployId: string) =>
+        `${deployId.slice(-8)}--puzzles.${DOMAIN}`;
+      const ids = (
+        unwrap(await ctx().serverConfig.stores.apps.getById(appId))!.site!
+          .deploys ?? []
+      ).map((d) => d.id);
+      const next = ids.at(-1)!;
+
+      const preview = await site(previewHost(next));
+      expect(preview.status).toBe(200);
+      expect(preview.text).toBe("next");
+      expect(preview.headers["x-robots-tag"]).toBe("noindex");
+      expect((await site(previewHost(next), "/a.txt")).text).toBe("a");
+      // The site still serves the live deploy, for search engines too
+      const live = await site(`puzzles.${DOMAIN}`);
+      expect(live.text).toBe("live");
+      expect(live.headers["x-robots-tag"]).toBeUndefined();
+      // Earlier kept deploys have previews too
+      expect((await site(previewHost(ids[0]!))).text).toBe("live");
+
+      // No such deploy, another app's slug, a malformed label
+      expect((await site(`00000000--puzzles.${DOMAIN}`)).status).toBe(404);
+      expect((await site(`${next.slice(-8)}--other.${DOMAIN}`)).status).toBe(
+        404,
+      );
+      expect((await site(`xyz--puzzles.${DOMAIN}`)).status).toBe(404);
+
+      await api("post", `/apps/${appId}/deploys/${next}/activate`);
+      expect((await site(`puzzles.${DOMAIN}`)).text).toBe("next");
+    });
+
+    it("lets logins come back to the app's previews where they may to its site", async () => {
+      await setSite(appId, { slug: "puzzles" });
+      const updated = await api("put", `/apps/${appId}`, {
+        redirectUris: [`https://puzzles.${DOMAIN}/`],
+      });
+      expect(updated.status).toBe(200);
+      const authorize = async (redirectUri: string) =>
+        request(app)
+          .post("/api/v1/oauth2/authorize")
+          .set("Host", "bazaar.test")
+          .set("Authorization", await auth(owner))
+          .send({
+            client_id: appId,
+            redirect_uri: redirectUri,
+            response_type: "code",
+            ...challenge,
+          });
+      const ok = await authorize(`https://0a1b2c3d--puzzles.${DOMAIN}/`);
+      expect(ok.body).toMatchObject({
+        redirectURL: expect.stringMatching(
+          new RegExp(`^https://0a1b2c3d--puzzles\\.sites\\.test/\\?code=`),
+        ) as unknown,
+      });
+      for (const uri of [
+        `https://0a1b2c3d--other.${DOMAIN}/`,
+        `https://0a1b2c3d--puzzles.${DOMAIN}.evil.example/`,
+        `https://0a1b2c3--puzzles.${DOMAIN}/`,
+        `https://0a1b2c3d--puzzles.${DOMAIN}/elsewhere`,
+      ]) {
+        const refused = await authorize(uri);
+        expect(
+          (refused.body as { error: { message: string } }).error.message,
+        ).toBe(
+          "Invalid client: `redirect_uri` does not match client value" +
+            `. Got ${uri}, valid is https://puzzles.${DOMAIN}/`,
+        );
+      }
     });
 
     it("activates an older deploy to roll back, and keeps a few", async () => {
