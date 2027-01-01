@@ -125,7 +125,7 @@ export class Connection {
     if (this.serverToken === undefined || !this.connected) return;
     try {
       const held = await this.serverToken(false);
-      await this.emit("v1:refreshToken", { token: held.token });
+      await this.emit("v1:serverToken:renew", { token: held.token });
       this.renewAt(held.expiresAt);
     } catch {
       // Else the server ends the socket at expiry, and it connects again

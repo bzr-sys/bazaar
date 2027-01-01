@@ -281,7 +281,7 @@ export const nodeEventMessage = (event: string) =>
 
 /** Events of the context API: an owner's DB, as a data node serves them */
 export const isContextEvent = (event: string): boolean =>
-  /^v1:(createContext|releaseContext|refreshToken|collection|collections|table|tables|permissions|groups|files)(:|$)/.test(
+  /^v1:(createContext|releaseContext|serverToken|collection|collections|table|tables|permissions|groups|files)(:|$)/.test(
     event,
   );
 
