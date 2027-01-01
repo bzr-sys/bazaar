@@ -23,6 +23,24 @@ const bzr = new BazaarApp({
 });
 ```
 
+## Vue and React
+
+Live, sorted lists that subscribe and unsubscribe with your components:
+
+```ts
+import { createBazaar } from "@bzr/bazaar/vue"; // or "@bzr/bazaar/react"
+
+export const { useCollection, useDoc, useShared } = createBazaar(bzr);
+
+const { docs, loading, error, insert, update, remove } = useCollection<Todo>(
+  "todos",
+  { done: false },
+  { orderBy: { createdAt: OrderByType.DESC } },
+);
+```
+
+See [Vue and React](https://www.bzr.dev/docs/features/frameworks/).
+
 ## Load from a CDN
 
 ```html

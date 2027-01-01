@@ -307,7 +307,7 @@ const unsubscribe = await exampleCollection.subscribeOne(
 );
 ```
 
-`arrayMirrorSubscribeListener` empties the array first. These helpers can also take a [subscribe listener](#subscribe-listener) as a second argument, allowing you to customize any of the listener callbacks.
+`arrayMirrorSubscribeListener` empties the array first, and adds docs at the end, unsorted. In Vue or React, [`useCollection`](/docs/features/frameworks/) keeps a list sorted. These helpers can also take a [subscribe listener](#subscribe-listener) as a second argument, allowing you to customize any of the listener callbacks.
 
 ### Connection Losses
 
