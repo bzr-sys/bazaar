@@ -7,7 +7,13 @@ import {
 
 import type { AuthOptions } from "../types/index.js";
 import { LoginType } from "../types/index.js";
-import { generateRandomString, popupWindow } from "../utils/index.js";
+import {
+  BazaarError,
+  ErrorTypes,
+  generateRandomString,
+  popupWindow,
+} from "../utils/index.js";
+import { inBrowser, storage } from "../utils/browser.js";
 import {
   tokenKeyName,
   namespacePrefix,
@@ -45,17 +51,8 @@ export class Auth {
   /** The Bazaar server the app is set up with */
   private bazaarUri: string;
 
-  /**
-   * An app's base URL
-   * Used to check against the origin of a postMessage event sent from the login pop-up window.
-   * e.g. https://example-app.com
-   */
-  private baseUrl: string;
-
-  /**
-   * The OAuth2 redirect URI. Required to get token.
-   */
-  private loginRedirectUri: string;
+  /** The OAuth2 redirect URI the app set, if any */
+  private redirectUriOption?: string;
 
   // End constructor vars
 
@@ -104,15 +101,24 @@ export class Auth {
    *
    * e.g. Authorization code is invalid
    */
-  onLoginError: (message: string) => Promise<void>;
+  onLoginError: (message: string, error: BazaarError) => Promise<void>;
+
+  /** Runs when a login starts completing, before the code is exchanged */
+  onLoginStart?: () => void;
 
   /** Runs on logout, before the page reloads; nothing to wait for: undefined */
   onLogOut?: () => Promise<void> | undefined;
 
+  /** Whether logging out reloads the page */
+  reloadOnLogOut = true;
+
+  /** Runs once logged out, instead of the reload */
+  onLoggedOut?: () => void;
+
   constructor(
     options: AuthOptions,
     onLogin: () => Promise<void>,
-    onLoginError: (message: string) => Promise<void>,
+    onLoginError: (message: string, error: BazaarError) => Promise<void>,
   ) {
     this.onLogin = onLogin;
 
@@ -127,15 +133,31 @@ export class Auth {
     this.bazaarUri = options.bazaarUri;
     this.oAuthClient = this.clientFor(options.bazaarUri);
 
-    /**
-     * Get the base URL from the log in redirect URI already supplied,
-     * to save a developer from having to add another options property
-     */
-    this.baseUrl = new URL(options.loginRedirectUri).origin;
+    this.redirectUriOption = options.loginRedirectUri;
 
-    this.loginRedirectUri = options.loginRedirectUri;
+    // Rendering on a server: no page to log in on
+    if (inBrowser()) void this.checkLoginQueryParams();
+  }
 
-    void this.checkLoginQueryParams();
+  /**
+   * The OAuth2 redirect URI: the app's, else the page's origin. Required to
+   * get a token.
+   */
+  private get loginRedirectUri(): string {
+    return this.redirectUriOption ?? location.origin;
+  }
+
+  /**
+   * The app's origin, e.g. https://example-app.com. Messages from the login
+   * pop-up must come from it.
+   */
+  private get baseUrl(): string {
+    return new URL(this.loginRedirectUri).origin;
+  }
+
+  /** Reports a login error to the app */
+  private async loginFailed(message: string, type = ErrorTypes.Unspecified) {
+    await this.onLoginError(message, new BazaarError(type, message));
   }
 
   /** `hint`: the login page's `uri`, passed on to the token endpoint as is */
@@ -162,12 +184,12 @@ export class Auth {
 
     // Create and store a random "state" value
     const state = generateRandomString();
-    localStorage.setItem(this.pkceStateKeyName, state);
+    storage.set(this.pkceStateKeyName, state);
 
     // Create and store a new PKCE code_verifier (the plaintext random secret)
     // The OAuth client handles the code challenge
     const codeVerifier = await generateCodeVerifier();
-    localStorage.setItem(this.pkceCodeVerifierKeyName, codeVerifier);
+    storage.set(this.pkceCodeVerifierKeyName, codeVerifier);
 
     return this.oAuthClient.authorizationCode.getAuthorizeUri({
       redirectUri: this.loginRedirectUri,
@@ -184,6 +206,12 @@ export class Auth {
    * Settles when the login finished or the user closed the pop-up: check {@link isLoggedIn}.
    */
   async login(options?: { type?: LoginType }): Promise<void> {
+    if (!inBrowser()) {
+      throw new BazaarError(
+        ErrorTypes.BadRequest,
+        "Login needs a browser: call it from a page, not while rendering on a server",
+      );
+    }
     // Remove any existing event listeners
     window.removeEventListener("message", this.boundPopupMessageListener);
     this.stopWatchingPopup();
@@ -193,8 +221,9 @@ export class Auth {
      * The same check happens later in the log in process in {@link popupMessageListener} for security.
      */
     if (window.origin !== this.baseUrl) {
-      await this.onLoginError(
+      await this.loginFailed(
         `Login failed: Request origin (${window.origin}) doesn't match configured loginRedirectUri origin (${this.baseUrl})`,
+        ErrorTypes.BadRequest,
       );
       return;
     }
@@ -295,8 +324,9 @@ export class Auth {
       // Do we trust the sender of this message? (might be
       // different from what we originally opened, for example).
       if (event.origin !== this.baseUrl) {
-        await this.onLoginError(
+        await this.loginFailed(
           `Login failed: Request origin doesn't match configured loginRedirectUri origin`,
+          ErrorTypes.BadRequest,
         );
         return;
       }
@@ -334,7 +364,13 @@ export class Auth {
      * If completing redirect login
      */
     if (window.opener == null) {
-      await this.completeLogin(location.search);
+      const params = location.search;
+      // The code is used up: the address bar, history and bookmarks don't keep it
+      const url = new URL(location.href);
+      for (const name of ["code", "state", "uri"])
+        url.searchParams.delete(name);
+      history.replaceState(history.state, "", url.href);
+      await this.completeLogin(params);
       return LoginType.REDIRECT;
     }
 
@@ -371,8 +407,9 @@ export class Auth {
    * Performs after login actions.
    */
   private async completeLogin(loginQueryParams: string): Promise<void> {
-    const state = localStorage.getItem(this.pkceStateKeyName);
-    const codeVerifier = localStorage.getItem(this.pkceCodeVerifierKeyName);
+    this.onLoginStart?.();
+    const state = storage.get(this.pkceStateKeyName);
+    const codeVerifier = storage.get(this.pkceCodeVerifierKeyName);
 
     const uri = `${this.loginRedirectUri}${loginQueryParams}`;
 
@@ -406,7 +443,7 @@ export class Auth {
       const named = (response as { api_uri?: unknown }).api_uri;
       if (typeof named === "string" && named !== "") apiUri = named;
     } catch (error) {
-      await this.onLoginError(loginErrorMessage(error));
+      await this.loginFailed(loginErrorMessage(error), loginErrorType(error));
       return;
     }
 
@@ -416,19 +453,19 @@ export class Auth {
     // if the get token response body does not contain the properties it expects
     // e.g. the response body contains `accessToken` instead of `access_token`.
     if (token === undefined || token === "") {
-      await this.onLoginError("No token");
+      await this.loginFailed("No token");
       return;
     }
 
     // Store token in local storage
-    localStorage.setItem(tokenKeyName, token);
+    storage.set(tokenKeyName, token);
 
     // Clean these up since we don't need them anymore
-    localStorage.removeItem(this.pkceStateKeyName);
-    localStorage.removeItem(this.pkceCodeVerifierKeyName);
+    storage.remove(this.pkceStateKeyName);
+    storage.remove(this.pkceCodeVerifierKeyName);
 
     // Data and later calls go to the API the server named
-    localStorage.setItem(apiUriKeyName, apiUri);
+    storage.set(apiUriKeyName, apiUri);
 
     /**
      * Do after login actions
@@ -443,8 +480,7 @@ export class Auth {
    */
   isLoggedIn(): boolean {
     return (
-      localStorage.getItem(tokenKeyName) !== null &&
-      localStorage.getItem(apiUriKeyName) !== null
+      storage.get(tokenKeyName) !== null && storage.get(apiUriKeyName) !== null
     );
   }
 
@@ -455,6 +491,7 @@ export class Auth {
    * which would otherwise accidentally invalidate a login request.
    */
   static hasLoginQueryParams(): boolean {
+    if (!inBrowser()) return false;
     const params = new URLSearchParams(location.search);
 
     // These query params will be present when redirected
@@ -463,23 +500,35 @@ export class Auth {
   }
 
   /**
-   * Logs out a user.
+   * Logs out a user: drops the token, runs {@link onLogOut}, then reloads the
+   * page or, without {@link reloadOnLogOut}, runs {@link onLoggedOut}.
    */
   logOut(): void {
-    if (localStorage.getItem(tokenKeyName) !== null) {
-      localStorage.removeItem(tokenKeyName);
-      localStorage.removeItem(apiUriKeyName);
+    if (storage.get(tokenKeyName) !== null) {
+      storage.remove(tokenKeyName);
+      storage.remove(apiUriKeyName);
+      const done = () => {
+        if (this.reloadOnLogOut) location.reload();
+        else this.onLoggedOut?.();
+      };
       const before = this.onLogOut?.();
       if (before === undefined) {
-        location.reload();
+        done();
         return;
       }
       const timeout = new Promise((r) => setTimeout(r, logOutTimeoutMs));
-      void Promise.race([before.catch(() => {}), timeout]).then(() =>
-        location.reload(),
-      );
+      void Promise.race([before.catch(() => {}), timeout]).then(done);
     }
   }
+}
+
+/** The error type the token endpoint answered with, e.g. `ProfileIncomplete` */
+function loginErrorType(error: unknown): ErrorTypes {
+  if (error instanceof OAuth2HttpError) {
+    const body = error.parsedBody as { error?: { type?: unknown } } | undefined;
+    if (typeof body?.error?.type === "number") return body.error.type;
+  }
+  return ErrorTypes.Unspecified;
 }
 
 /**

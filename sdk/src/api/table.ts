@@ -4,6 +4,7 @@ import type {
   BazaarMessage,
   FilterObject,
   OrderBy,
+  Loose,
   Doc,
   AnyDoc,
   DeepPartial,
@@ -31,13 +32,16 @@ export class TableAPI<T extends Doc = AnyDoc> {
     options: {
       select?: string[];
       filter?: FilterObject;
-      orderBy?: OrderBy;
+      orderBy?: Loose<OrderBy>;
       startOffset?: number;
       endOffset?: number;
       limit?: number;
     } = {},
   ): Promise<T[]> {
-    const res = await this.api.tableGetAll<T>(this.tableName, options);
+    const res = await this.api.tableGetAll<T>(this.tableName, {
+      ...options,
+      orderBy: options.orderBy as OrderBy | undefined,
+    });
     return res.data;
   }
 
@@ -47,7 +51,7 @@ export class TableAPI<T extends Doc = AnyDoc> {
     options: {
       select?: string[];
       filter?: FilterObject;
-      orderBy?: OrderBy;
+      orderBy?: Loose<OrderBy>;
     } = {},
   ): Promise<T[]> {
     const startOffset = pageNumber * pageSize;

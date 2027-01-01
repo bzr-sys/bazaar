@@ -9,6 +9,7 @@ import {
   isLimitError,
 } from "../utils/index.js";
 import { tokenKeyName } from "../constants/index.js";
+import { storage } from "../utils/browser.js";
 
 /** How long a call waits for a connection */
 const connectTimeoutMs = 10_000;
@@ -76,7 +77,7 @@ export class Connection {
    * Connects with the stored auth token, if any.
    */
   connect(): void {
-    const token = localStorage.getItem(tokenKeyName);
+    const token = storage.get(tokenKeyName);
     const uri = this.uri();
     if (token === null || uri === null) {
       return;

@@ -47,9 +47,10 @@ import {
   answeredError,
   BazaarError,
   ErrorTypes,
-  isNoAppUserError,
+  isDatabaseDoesNotExistError,
 } from "../utils/index.js";
 import { tokenKeyName } from "../constants/index.js";
+import { storage } from "../utils/browser.js";
 import { Connection, Subscription } from "./connection.js";
 
 /**
@@ -147,7 +148,7 @@ export class API {
    * @returns Whether it moved
    */
   private followOwner = (e: unknown): Promise<boolean> => {
-    if (this.findOwner === undefined || !isNoAppUserError(e)) {
+    if (this.findOwner === undefined || !isDatabaseDoesNotExistError(e)) {
       return Promise.resolve(false);
     }
     this.following ??= this.moveToOwner(this.findOwner)
@@ -1089,6 +1090,15 @@ export class API {
   }
 
   /**
+   * Gets users by ID, at most 100. Unknown IDs are left out.
+   */
+  async usersGetMany(userIds: string[]) {
+    return this.asyncEmit<{ data: User[] }>(this.version + ":users:getMany", {
+      userIds,
+    });
+  }
+
+  /**
    * Lists contacts
    * @returns a list of contacts
    */
@@ -1483,7 +1493,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = storage.get(tokenKeyName);
 
     if (options?.onProgress) {
       return xhrUpload<{ data: BazaarFile }>(
@@ -1526,7 +1536,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = storage.get(tokenKeyName);
     const url = `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}`;
 
     if (options?.onProgress) {
@@ -1585,7 +1595,7 @@ export class API {
     fileId: string,
     options?: { onProgress?: OnProgress },
   ): Promise<Blob> {
-    const token = localStorage.getItem(tokenKeyName);
+    const token = storage.get(tokenKeyName);
     const params =
       this.context.ownerId != null && this.context.ownerId !== ""
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`

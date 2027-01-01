@@ -226,6 +226,10 @@ export type UsersGetPayload = {
   handle?: string;
 };
 
+export type UsersGetManyPayload = {
+  userIds: string[];
+};
+
 // ---------------------------------------------------------------------------
 // Teams
 // ---------------------------------------------------------------------------

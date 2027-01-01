@@ -2,7 +2,6 @@ import type { API } from "./raw.js";
 
 /**
  * The class that encapsulates the collections API
- * @internal
  */
 export class CollectionsAPI {
   private api: API;

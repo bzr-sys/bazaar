@@ -7,7 +7,6 @@ import { API } from "./raw.js";
 
 /**
  * The class that encapsulates the market API: products, purchases, sales
- * @internal
  */
 export class MarketAPI {
   protected api: API;

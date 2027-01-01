@@ -7,7 +7,14 @@ import { TablesAPI } from "./api/tables.js";
 import { PermissionsAPI } from "./api/permissions.js";
 import { SocialAPI } from "./api/social.js";
 import { Auth } from "./auth/index.js";
-import { apiUriKeyName, bazaarUri } from "./constants/index.js";
+import {
+  AuthState,
+  storedUser,
+  storeUser,
+  type AuthStatus,
+} from "./auth/state.js";
+import { storage } from "./utils/browser.js";
+import { apiUriKeyName, bazaarUri, tokenKeyName } from "./constants/index.js";
 import type {
   AnyDoc,
   BazaarOptions,
@@ -15,6 +22,7 @@ import type {
   ContextOptions,
   Doc,
   LoginType,
+  User,
 } from "./types/index.js";
 import { NotificationsAPI } from "./api/notifications.js";
 import { OrganizationsAPI } from "./api/organizations.js";
@@ -32,6 +40,7 @@ export {
   BazaarError,
   isUserDoesNotExistError,
   isNoAppUserError,
+  isDatabaseDoesNotExistError,
   isNoPermissionError,
   isLimitError,
   isOfflineError,
@@ -50,6 +59,8 @@ export { NotificationsAPI, PushAPI } from "./api/notifications.js";
 export { OrganizationsAPI } from "./api/organizations.js";
 export { MarketAPI, MonetizationAPI } from "./api/market.js";
 export { FilesAPI } from "./api/files.js";
+export { AuthState } from "./auth/state.js";
+export type { AuthStatus, AuthSnapshot } from "./auth/state.js";
 
 /**
  * Enums
@@ -133,10 +144,18 @@ export type {
  */
 export class BazaarApp {
   /**
-   * Auth handles authentication and login
+   * Whether the user is logged in, and who they are. Synchronous, and
+   * observable with `auth.onChange`.
    */
+  readonly auth: AuthState;
 
-  private auth: Auth;
+  /** Sets {@link auth} */
+  private setAuth!: (status: AuthStatus, user?: User | null) => void;
+
+  /**
+   * Login and logout: the OAuth flow
+   */
+  private authFlow: Auth;
 
   /**
    * The connection to the user's server, and to other servers contexts are on
@@ -206,21 +225,52 @@ export class BazaarApp {
   private bazaarUri: string = bazaarUri;
   private appId: string;
 
+  /** The app's callbacks, from the options or the `on…` methods */
+  private callbacks: Pick<
+    BazaarOptions,
+    | "onLogin"
+    | "onLoginError"
+    | "onApiConnect"
+    | "onApiConnectError"
+    | "onApiDisconnect"
+    | "onLimitReached"
+  >;
+
+  /** Counts logouts: what a user's call answers after one is stale */
+  private session = 0;
+
+  /** The user's record is fetched once per page load */
+  private userFetched = false;
+  private userLoading?: { session: number; done: Promise<void> };
+
   constructor(options: BazaarOptions) {
     this.appId = options.appId;
     if (options.bazaarUri !== undefined) {
       this.bazaarUri = options.bazaarUri;
     }
+    this.callbacks = { ...options };
+
+    // A stored user is there at once; a token without one soon
+    const user = storedUser();
+    this.auth = new AuthState(
+      {
+        status: user ? "loggedIn" : this.hasToken() ? "loggingIn" : "loggedOut",
+        user,
+      },
+      (set) => (this.setAuth = set),
+    );
 
     // Initialize API and make a connection to the Data API if logged in
     this.connection = new Connection(
-      () => localStorage.getItem(apiUriKeyName),
+      () => storage.get(apiUriKeyName),
       async () => {
-        await options.onApiConnect?.(this);
+        await this.knowUser();
+        await this.callbacks.onApiConnect?.(this);
       },
       async (message: string, type?: number) => {
-        if (options.onApiConnectError) {
-          await options.onApiConnectError(this, message);
+        const error = new BazaarError(type ?? ErrorTypes.Unspecified, message);
+        if (this.callbacks.onApiConnectError) {
+          await this.callbacks.onApiConnectError(this, message, error);
           return;
         }
         console.error("API connection error:", message);
@@ -230,16 +280,29 @@ export class BazaarApp {
       },
     );
     this.connection.onDisconnect = async () => {
-      await options.onApiDisconnect?.(this);
+      await this.callbacks.onApiDisconnect?.(this);
     };
-    this.limitCallback = options.onLimitReached;
     this.connection.onLimitReached = this.limitReached;
     this.connection.onAnswered = this.answered;
     this.api = new API({ bazaarUri: this.bazaarUri }, this.connection);
+
+    this.collections = new CollectionsAPI(this.api);
+    this.permissions = new PermissionsAPI(this.api, this.bazaarUri);
+    this.notifications = new NotificationsAPI(this.api);
+    this.social = new SocialAPI(this.api, () => this.auth.user);
+    this.orgs = new OrganizationsAPI(this.api);
+    this.email = new EmailAPI(this.api);
+    this.tables = new TablesAPI(this.api);
+    this.market = new MarketAPI(this.api, this.appId);
+    this.monetization = new MonetizationAPI(this.api, this.appId);
+    this.files = new FilesAPI(this.api);
+
     this.connection.connect();
 
+    // Back from a redirect login: it completes as the flow starts
+    const completing = Auth.hasLoginQueryParams() && window.opener == null;
     // Initialize authentication (auto-login or auto-complete-login if possible)
-    this.auth = new Auth(
+    this.authFlow = new Auth(
       {
         appId: this.appId,
         bazaarUri: this.bazaarUri,
@@ -247,68 +310,139 @@ export class BazaarApp {
       },
       async () => {
         this.connection.connect();
-        await options.onLogin?.(this);
+        await this.knowUser();
+        await this.callbacks.onLogin?.(this);
       },
-      async (message: string) => {
-        if (options.onLoginError) {
-          await options.onLoginError(this, message);
+      async (message: string, error: BazaarError) => {
+        // A token from before still holds: that user is back
+        if (this.hasToken()) void this.knowUser();
+        else this.setAuth("loggedOut");
+        if (this.callbacks.onLoginError) {
+          await this.callbacks.onLoginError(this, message, error);
           return;
         }
         console.error("Login error:", message);
       },
     );
-
-    this.collections = new CollectionsAPI(this.api);
-    this.permissions = new PermissionsAPI(this.api, this.bazaarUri);
-    this.notifications = new NotificationsAPI(this.api);
+    this.authFlow.reloadOnLogOut = options.reloadOnLogOut ?? true;
+    this.authFlow.onLoginStart = () => {
+      this.session++;
+      this.userFetched = false;
+      this.setAuth("loggingIn");
+    };
+    if (completing) this.authFlow.onLoginStart();
     // The next user of this browser doesn't get this one's pushes
     const { push } = this.notifications;
-    this.auth.onLogOut = () =>
-      push.supported() && globalThis.Notification.permission === "granted"
-        ? push.disable()
-        : undefined;
-    this.social = new SocialAPI(this.api);
-    this.orgs = new OrganizationsAPI(this.api);
-    this.email = new EmailAPI(this.api);
-    this.tables = new TablesAPI(this.api);
-    this.market = new MarketAPI(this.api, this.appId);
-    this.monetization = new MonetizationAPI(this.api, this.appId);
-    this.files = new FilesAPI(this.api);
+    this.beforeLogOut(async () => {
+      if (
+        push.supported() &&
+        globalThis.Notification.permission === "granted"
+      ) {
+        await push.disable();
+      }
+    });
+    this.authFlow.onLogOut = () =>
+      this.logOutSteps.size === 0
+        ? undefined
+        : Promise.allSettled([...this.logOutSteps].map((f) => f())).then(
+            () => {},
+          );
+    this.authFlow.onLoggedOut = () => this.closeConnections();
+  }
+
+  /** What runs on logout before the reload or the connections close */
+  private logOutSteps = new Set<() => Promise<void>>();
+
+  /**
+   * Runs `f` on every logout (also of a refused user) after `auth` turned
+   * `loggedOut`, and waits for it, at most 2 seconds, before the page reloads
+   * or, with `reloadOnLogOut: false`, the connections close. For the SDK's
+   * own parts, e.g. clearing what it keeps on the device.
+   * @returns A function that stops it
+   * @hidden
+   */
+  beforeLogOut(f: () => Promise<void>): () => void {
+    this.logOutSteps.add(f);
+    return () => {
+      this.logOutSteps.delete(f);
+    };
+  }
+
+  /** A token and its server are stored */
+  private hasToken(): boolean {
+    return (
+      storage.get(tokenKeyName) !== null && storage.get(apiUriKeyName) !== null
+    );
+  }
+
+  /**
+   * Fetches the user's record: before going on when not known yet, else once
+   * per page load, in the background
+   */
+  private async knowUser(): Promise<void> {
+    if (this.userFetched) return;
+    const session = this.session;
+    if (this.userLoading?.session !== session) {
+      const loading = this.api
+        .usersGet()
+        .then(({ data }) => {
+          // Logged out or in again meanwhile: not this user
+          if (session !== this.session || !this.hasToken()) return;
+          this.userFetched = true;
+          storeUser(data);
+          this.setAuth("loggedIn", data);
+        })
+        .catch((e: unknown) => {
+          console.error("Getting the logged in user failed:", e);
+        })
+        .finally(() => {
+          if (this.userLoading?.done === loading) this.userLoading = undefined;
+        });
+      this.userLoading = { session, done: loading };
+    }
+    if (this.auth.user === null) await this.userLoading?.done;
+  }
+
+  /** Closes every connection: the user is gone */
+  private closeConnections(): void {
+    this.connection.close();
+    for (const connection of this.otherConnections.values()) connection.close();
+    this.otherConnections.clear();
   }
 
   /**
    * Sets a callback function an app can run when it connects or re-connects to the API.
+   * Same as the `onApiConnect` option: the last one set counts.
    */
   onApiConnect(f: (bzr: BazaarApp) => Promise<void>) {
-    this.connection.onConnect = async () => {
-      await f(this);
-    };
+    this.callbacks.onApiConnect = f;
   }
 
   /**
    * Sets a callback function an app can run when the server refuses the user.
+   * Same as the `onApiConnectError` option: the last one set counts.
    *
    * e.g. Invalid access token. Network and server failures don't count: the
    * connection keeps trying, and restores subscriptions once it's back.
    *
-   * Without one, a refused user is logged out, unless their profile is
-   * incomplete.
+   * Without one, a refused user is logged out (`auth.status` turns
+   * `loggedOut`), unless their profile is incomplete
+   * (`error.type === ErrorTypes.ProfileIncomplete`). Most apps need none.
    */
-  onApiConnectError(f: (bzr: BazaarApp, message: string) => Promise<void>) {
-    this.connection.onConnectError = async (message: string) => {
-      await f(this, message);
-    };
+  onApiConnectError(
+    f: (bzr: BazaarApp, message: string, error: BazaarError) => Promise<void>,
+  ) {
+    this.callbacks.onApiConnectError = f;
   }
 
   /**
    * Sets a callback function an app can run when the connection to the API is
    * lost, e.g. to show "offline". The connection keeps trying by itself:
    * `onApiConnect` runs once it's back.
+   * Same as the `onApiDisconnect` option: the last one set counts.
    */
   onApiDisconnect(f: (bzr: BazaarApp) => Promise<void>) {
-    this.connection.onDisconnect = async () => {
-      await f(this);
-    };
+    this.callbacks.onApiDisconnect = f;
   }
 
   /**
@@ -325,12 +459,11 @@ export class BazaarApp {
    * limit, e.g. to tell the user their storage is full. Once per limit: again
    * only after a call it refused went through. Each refused call still throws.
    * The error's `limit` says which limit, and whose it is.
+   * Same as the `onLimitReached` option: the last one set counts.
    */
   onLimitReached(f: (bzr: BazaarApp, error: BazaarError) => Promise<void>) {
-    this.limitCallback = f;
+    this.callbacks.onLimitReached = f;
   }
-
-  private limitCallback?: BazaarOptions["onLimitReached"];
 
   /** Limits reported, each with the calls it refused since */
   private limitsReported = new Map<string, Set<string>>();
@@ -348,7 +481,7 @@ export class BazaarApp {
     }
     this.limitsReported.set(key, new Set([call]));
 
-    const callback = this.limitCallback;
+    const callback = this.callbacks.onLimitReached;
     if (callback === undefined) return;
     Promise.resolve()
       .then(() => callback(this, error))
@@ -370,25 +503,25 @@ export class BazaarApp {
 
   /**
    * Sets a callback function an app can run a login error occurs.
+   * Same as the `onLoginError` option: the last one set counts.
    *
    * e.g. Authorization code is invalid
    */
-  onLoginError(f: (bzr: BazaarApp, message: string) => Promise<void>) {
-    this.auth.onLoginError = async (message: string) => {
-      await f(this, message);
-    };
+  onLoginError(
+    f: (bzr: BazaarApp, message: string, error: BazaarError) => Promise<void>,
+  ) {
+    this.callbacks.onLoginError = f;
   }
 
   /**
    * Sets a callback function an app can run when a user has successfully logged in.
+   * Same as the `onLogin` option: the last one set counts. `auth.user` is
+   * set by then, unless fetching it failed.
    *
    * e.g. Set state, redirect, etc.
    */
   onLogin(f: (bzr: BazaarApp) => Promise<void>) {
-    this.auth.onLogin = async () => {
-      this.connection.connect();
-      await f(this);
-    };
+    this.callbacks.onLogin = f;
   }
 
   /**
@@ -396,27 +529,37 @@ export class BazaarApp {
    * Will fallback to redirect login if pop-up fails to open, if `options.type` is not `popup` (meaning an app has explicitly opted out of falling back to redirect login)
    * Without `options.type`, an app installed on the device (a PWA) logs in by redirect.
    *
-   * Settles when the login finished or the user closed the pop-up: check {@link isLoggedIn}.
+   * Settles when the login finished or the user closed the pop-up: check
+   * `auth.status`. After a login, `auth.user` is set.
    */
   async login(options?: { type?: LoginType }): Promise<void> {
-    return this.auth.login(options);
+    return this.authFlow.login(options);
   }
 
   /**
    * Checks if the user is logged in.
-   * i.e. if an access token is in local storage.
+   * i.e. if an access token is in local storage. `auth.status` tells more.
    */
   isLoggedIn(): boolean {
-    return this.auth.isLoggedIn();
+    return this.authFlow.isLoggedIn();
   }
 
   /**
    * Logs out a user.
-   * Deletes the access token from local storage, stops push notifications to
-   * this device if they're on, and reloads the page.
+   * Deletes the access token from local storage, sets `auth` to `loggedOut`,
+   * stops push notifications to this device if they're on, and reloads the
+   * page. With the `reloadOnLogOut: false` option it closes the connections
+   * instead: the app drops the user's data itself.
    */
   logOut(): void {
-    return this.auth.logOut();
+    if (storage.get(tokenKeyName) === null) return;
+    this.session++;
+    this.userFetched = false;
+    storeUser(null);
+    this.social.forget();
+    this.limitsReported.clear();
+    this.setAuth("loggedOut");
+    this.authFlow.logOut();
   }
 
   /**

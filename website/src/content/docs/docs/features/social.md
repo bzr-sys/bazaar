@@ -19,6 +19,20 @@ bzr.social.getUser({ handle: "example-handle" });
 
 You get a user's public information: `email` only for your own (logged in) user and connected users. A user that doesn't exist is an error of type `ErrorTypes.UserDoesNotExist`.
 
+The logged in user is also [`bzr.auth.user`](/docs/features/auth#the-logged-in-user), without a call.
+
+Users got by ID are kept for the session (until logout): each is fetched once, and two components asking at once share one call. A name changed meanwhile, or an email shown since connecting, shows after a reload.
+
+## Get Many Users
+
+Get users by ID in one call, e.g. the authors of a list of messages:
+
+```js
+const users = await bzr.social.getUsers(["user-id-1", "user-id-2"]);
+```
+
+You get them in the order asked, IDs of users that don't exist left out. Users already got this session aren't fetched again, the rest up to 100 per call.
+
 A handle is 4 to 15 lowercase letters, digits and single underscores between them (handles from before these rules can be longer). Getting a user by handle ignores case.
 
 ```ts

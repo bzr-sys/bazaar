@@ -2,7 +2,6 @@ import type { API } from "./raw.js";
 
 /**
  * The class that encapsulates the organizations API
- * @internal
  */
 export class OrganizationsAPI {
   private api: API;

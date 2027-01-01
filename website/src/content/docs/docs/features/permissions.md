@@ -23,7 +23,7 @@ const newPermission = {
 const { id } = await bzr.permissions.create(newPermission);
 ```
 
-The permission type can be `PermissionType.READ`, `PermissionType.INSERT`, `PermissionType.UPDATE`, and `PermissionType.DELETE`.
+The permission type can be `PermissionType.READ`, `PermissionType.INSERT`, `PermissionType.UPDATE`, and `PermissionType.DELETE`. The enums' string values work as well, in TypeScript too: `granteeType: "user"`, `types: ["read"]`.
 
 ### Grantees
 
@@ -186,12 +186,13 @@ const url = link.url; // Share this URL with the user you want
 When creating a link you can also specify a description and a limit:
 
 ```js
-const link = await bzr.permissions.links.create(
-  permissionTemplate,
+const link = await bzr.permissions.links.create(permissionTemplate, {
   description,
   limit,
-);
+});
 ```
+
+The older form, `links.create(permissionTemplate, description, limit)`, still works.
 
 The description is a max 30 character long string to help users remember the purpose of the created link. The limit specifies how many times the link may be redeemed. The default is `1`. Setting it to `0` allows the link to be redeemed unlimited times.
 

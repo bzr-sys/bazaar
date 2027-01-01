@@ -29,21 +29,48 @@ Available `LoginType` are
 - `POPUP`: Complete auth in a popup window.
 - `REDIRECT`: Complete auth via a redirect. This may cause the site to lose context (temporary, unsaved data).
 
-With a popup, `login` settles when the login finished or the user closed the popup. Check [`isLoggedIn`](#check-if-a-user-is-logged-in) to tell them apart. It rejects if the popup couldn't open and the type is `POPUP`.
+With a popup, `login` settles when the login finished or the user closed the popup. Check [`bzr.auth.status`](#the-logged-in-user) to tell them apart. It rejects if the popup couldn't open and the type is `POPUP`.
 
-The page must be on the origin of your `loginRedirectUri`. Otherwise `login` opens nothing and calls the [login error](#handle-a-login-error-event) callback.
+`loginRedirectUri` defaults to the page's origin, e.g. `https://example.com`, which must be one of your app's redirect URIs. Set it when your app lives under a path, e.g. `https://example.com/my-app`. The page must be on the origin of your `loginRedirectUri`. Otherwise `login` opens nothing and calls the [login error](#handle-a-login-error-event) callback.
+
+After a redirect login, the SDK removes the one-time `code` and `state` from the address bar, keeping the path, the rest of the query and the hash.
+
+## The Logged in User
+
+`bzr.auth` says whether the user is logged in, and who they are:
+
+```js
+bzr.auth.status; // "loggedOut", "loggingIn" or "loggedIn"
+bzr.auth.user; // { id, name, handle, email } when "loggedIn", else null
+
+const stop = bzr.auth.onChange(({ status, user }) => {
+  // Show the login button, or the app for `user`
+});
+```
+
+- `loggedOut`: no user.
+- `loggingIn`: a login is completing, e.g. back from a redirect login, or the user logged in with an older version of the SDK and who they are isn't known yet.
+- `loggedIn`: `user` is set.
+
+It's synchronous: the user is stored with the login, so after a reload a logged in user is there as soon as `BazaarApp` is created, and after `await bzr.login()` too. The SDK refreshes the user once per page load. Logging out, or the server refusing the user (e.g. an expired token), changes it to `loggedOut`.
 
 ## Log Out
 
-A utility method to delete an auth token from local storage and perform a page refresh.
+Deletes the auth token from local storage, sets `bzr.auth` to `loggedOut`, stops [push notifications](/docs/features/notifications) to this device, and reloads the page:
 
 ```js
 bzr.logOut();
 ```
 
+The reload drops the user's data your app holds in memory. To log out without it, e.g. in a single page app that resets its own state on `bzr.auth.onChange`, create the client with `reloadOnLogOut: false`. The SDK then closes its connections instead: subscriptions end, and contexts from before can't be used again.
+
+```js
+const bzr = new BazaarApp({ appId: "example-app-id", reloadOnLogOut: false });
+```
+
 ## Check if a User is Logged In
 
-A utility method to check if an auth token is set in local storage.
+A utility method to check if an auth token is set in local storage. [`bzr.auth.status`](#the-logged-in-user) tells more.
 
 ```js
 bzr.isLoggedIn();
@@ -51,7 +78,7 @@ bzr.isLoggedIn();
 
 ## Handle a Successful Login Event
 
-Logging in takes place without a page refresh, so you need a way to handle a successful login event. To do so, set a callback as the first and only argument of `onLogin`. The callback receives the `BazaarApp` instance:
+Logging in takes place without a page refresh, so you need a way to handle a successful login event: [`bzr.auth.onChange`](#the-logged-in-user), or a callback as the first and only argument of `onLogin`. The callback receives the `BazaarApp` instance, and `bzr.auth.user` is set by then:
 
 ```js
 bzr.onLogin(async () => {
@@ -62,12 +89,20 @@ bzr.onLogin(async () => {
 
 ## Handle a Login Error Event
 
-Handle a login error event:
+Handle a login error event. The third argument is a [`BazaarError`](/docs/features/errors) with a `type`:
 
 ```js
-bzr.onLoginError(async (bzr, message) => {
+bzr.onLoginError(async (bzr, message, error) => {
   // Handle log in error
   // e.g. Show error message
-  console.error("Login error:", message);
+  console.error("Login error:", message, error.type);
 });
 ```
+
+## Callbacks
+
+Each callback (`onLogin`, `onLoginError`, `onApiConnect`, `onApiConnectError`, `onApiDisconnect`, `onLimitReached`) can be passed as an option to `new BazaarApp` or set with the method of the same name. Both set the same callback: the last one set counts.
+
+## Rendering on a Server
+
+Importing the SDK and creating a `BazaarApp` on a server (SSR in Next.js, Astro, SvelteKit, …) touches no `window`, `localStorage` or `location`. There `bzr.auth.status` is `loggedOut`, nothing connects, and `login` throws. Log in and read data in the browser.
