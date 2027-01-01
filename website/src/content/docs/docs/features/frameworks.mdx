@@ -115,7 +115,8 @@ A filter or options written inline are fine: a new subscription starts only when
 
 - `loading` is true until the first read is in.
 - `error` is why subscribing failed, or why the subscription couldn't be restored after a reconnect ([`BazaarError`](/docs/features/errors)).
-- Writes go to the server, and the list shows them once the server reports them, in the same order as on every other device.
+- `update`, `replace` and `remove` show at once, in every live list and doc on the page that holds the doc. If the server refuses one, e.g. for lack of permission, it's undone there and the call throws the [`BazaarError`](/docs/features/errors). `insert` shows once the server has the doc. Writes made straight on a collection (`bzr.collection(...).updateOne`) show once the server reports them.
+- An update that takes a doc out of a list's filter leaves the list once the server reports it.
 - `ownerId` in the options reads another owner's database, e.g. a team's. The [context](/docs/advanced/contexts) is made for you, shared by every list on that owner, and closed with the last one.
 
 ## One Doc
@@ -143,6 +144,7 @@ await writesFor(entry.ownerId).update(entry.doc.id, { title: "Renamed" });
 - `types` holds the permissions of every grant that reaches the doc.
 - `grants` holds the user's granted permissions on the collection.
 - `filter` narrows what's shown.
+- `writesFor(ownerId)` writes to that owner's database, shown at once like the writes above.
 
 Each grant is one subscription on its owner's database, with the grant's filter.
 

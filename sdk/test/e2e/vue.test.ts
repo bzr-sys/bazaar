@@ -3,6 +3,7 @@ import { effectScope, ref, nextTick } from "vue";
 import {
   BazaarContext,
   CollectionAPI,
+  ErrorTypes,
   GranteeType,
   OrderByType,
   PermissionType,
@@ -207,6 +208,81 @@ describe("Vue composables", () => {
     await a.bzr.permissions.delete(red.id);
     await until(() => shared.docs.value.length === 0);
     await until(() => closed.mock.calls.length === 1);
+    stop();
+  });
+  it("update and remove show at once, in every live list holding the doc", async () => {
+    const name = uniqueCollectionName("vue_optimistic");
+    const col = a.bzr.collection<Item>(name);
+    const id = await col.insertOne({ rank: 1 });
+    await col.insertOne({ rank: 2 });
+    const { useCollection, useDoc } = createBazaar(a.bzr);
+    const { result, stop } = inScope(() => ({
+      list: useCollection<Item>(
+        name,
+        {},
+        { orderBy: { rank: OrderByType.ASC } },
+      ),
+      other: useCollection<Item>(name),
+      one: useDoc<Item>(name, id),
+    }));
+    await until(
+      () =>
+        !result.list.loading.value &&
+        !result.other.loading.value &&
+        !result.one.loading.value,
+    );
+
+    // Before the server answers
+    const updated = result.list.update(id, { rank: 3 });
+    expect(ranks(result.list.docs.value)).toEqual([2, 3]);
+    expect(result.other.docs.value.find((d) => d.id === id)?.rank).toBe(3);
+    expect(result.one.doc.value?.rank).toBe(3);
+    await updated;
+
+    const removed = result.one.remove();
+    expect(ranks(result.list.docs.value)).toEqual([2]);
+    expect(result.one.doc.value).toBeNull();
+    await removed;
+    // The server's own report changes nothing more
+    await new Promise((r) => setTimeout(r, 300));
+    expect(ranks(result.list.docs.value)).toEqual([2]);
+    expect(await col.getOne(id)).toBeNull();
+    stop();
+  });
+
+  it("a refused update is undone, and throws the server's refusal", async () => {
+    const name = uniqueCollectionName("vue_refused");
+    const col = a.bzr.collection<Item>(name);
+    await col.insertOne({ rank: 1, tag: "red" });
+    await a.bzr.permissions.create(
+      {
+        collectionName: name,
+        granteeType: GranteeType.USER,
+        granteeId: b.userId,
+        types: [PermissionType.READ],
+      },
+      { createNotification: false, sendMessage: SendNotification.NEVER },
+    );
+    const { useShared } = createBazaar(b.bzr);
+    const { result: shared, stop } = inScope(() => useShared<Item>(name));
+    await until(() => shared.docs.value.length === 1);
+    const entry = shared.docs.value[0]!;
+
+    const refused = shared
+      .writesFor(entry.ownerId)
+      .update(entry.doc.id, { rank: 9 });
+    expect(shared.docs.value[0]?.doc.rank).toBe(9);
+    await expect(refused).rejects.toMatchObject({
+      type: ErrorTypes.NoPermission,
+    });
+    expect(shared.docs.value[0]?.doc.rank).toBe(1);
+
+    const refusedRemove = shared.writesFor(entry.ownerId).remove(entry.doc.id);
+    expect(shared.docs.value).toEqual([]);
+    await expect(refusedRemove).rejects.toMatchObject({
+      type: ErrorTypes.NoPermission,
+    });
+    expect(shared.docs.value.map((s) => s.doc.rank)).toEqual([1]);
     stop();
   });
 });

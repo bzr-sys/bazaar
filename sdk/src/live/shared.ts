@@ -8,6 +8,7 @@ import type {
   PermissionType,
 } from "../types/index.js";
 import { runSubscription } from "./collection.js";
+import { hold } from "./optimistic.js";
 import { docComparator } from "./order.js";
 import { lazyStore, type Store } from "./store.js";
 
@@ -111,8 +112,45 @@ export function liveShared<T extends Doc = AnyDoc>(
         if (entry.grants.size === 0) entries.delete(key);
       };
 
+      /** Per owner: this store's docs of theirs, for writes shown at once */
+      const held = new Map<string, () => void>();
+      const holdOwner = (ownerId: string) => {
+        if (held.has(ownerId)) return;
+        held.set(
+          ownerId,
+          hold<T>(bzr, name, ownerId, {
+            apply(id, change) {
+              const key = keyOf(ownerId, id);
+              const entry = entries.get(key);
+              if (entry === undefined) return null;
+              const old = entry.doc;
+              const next = change(old);
+              if (next === null) entries.delete(key);
+              else entry.doc = next;
+              emit();
+              return () => {
+                if (next === null) {
+                  if (entries.has(key)) return;
+                  entries.set(key, entry);
+                } else {
+                  if (entry.doc !== next) return;
+                  entry.doc = old;
+                }
+                emit();
+              };
+            },
+          }),
+        );
+      };
+      const releaseOwner = (ownerId: string) => {
+        if ([...grants.values()].some((g) => g.ownerId === ownerId)) return;
+        held.get(ownerId)?.();
+        held.delete(ownerId);
+      };
+
       const follow = (g: GrantedPermission) => {
         grants.set(g.id, g);
+        holdOwner(g.ownerId);
         starting.add(g.id);
         let started = false;
         const done = () => {
@@ -152,6 +190,7 @@ export function liveShared<T extends Doc = AnyDoc>(
           entry.grants.delete(g.id);
           if (entry.grants.size === 0) entries.delete(key);
         }
+        releaseOwner(g.ownerId);
       };
 
       const unsubscribe = bzr.permissions.granted
@@ -184,6 +223,8 @@ export function liveShared<T extends Doc = AnyDoc>(
         stopped = true;
         for (const stop of stops.values()) stop();
         stops.clear();
+        for (const unhold of held.values()) unhold();
+        held.clear();
         void unsubscribe.then((unsub) => unsub?.()).catch(() => {});
       };
     },

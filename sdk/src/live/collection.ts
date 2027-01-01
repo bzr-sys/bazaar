@@ -8,6 +8,7 @@ import type {
   SubscribeListener,
 } from "../types/index.js";
 import { holdContext } from "./contexts.js";
+import { hold, merged, optimistic, type Holder } from "./optimistic.js";
 import { docComparator } from "./order.js";
 import { lazyStore, type Store } from "./store.js";
 
@@ -33,7 +34,11 @@ export type ListOptions = {
   ownerId?: string;
 };
 
-/** Writes to one collection of one owner */
+/**
+ * Writes to one collection of one owner. `update`, `replace` and `remove`
+ * show at once in the page's live lists and docs, and are undone there if
+ * the server refuses them; `insert` shows once the server has it.
+ */
 export type Writes<T extends Doc> = {
   /** @returns The doc ID */
   insert(doc: Omit<T, "id"> | T): Promise<string>;
@@ -71,11 +76,31 @@ export function writes<T extends Doc>(
       release();
     }
   };
+  const at = <R>(
+    id: string,
+    change: (doc: T) => T | null,
+    write: () => Promise<R>,
+  ) => optimistic<T, R>(bzr, name, ownerId, id, change, write);
   return {
     insert: (doc) => run((c) => c.insertOne(doc)),
-    update: (id, changes) => run((c) => c.updateOne(id, changes)),
-    replace: (id, doc) => run((c) => c.replaceOne(id, doc)),
-    remove: (id) => run((c) => c.deleteOne(id)),
+    update: (id, changes) =>
+      at(
+        id,
+        (d) => merged(d, changes),
+        () => run((c) => c.updateOne(id, changes)),
+      ),
+    replace: (id, doc) =>
+      at(
+        id,
+        () => merged({ id } as T, doc),
+        () => run((c) => c.replaceOne(id, doc)),
+      ),
+    remove: (id) =>
+      at(
+        id,
+        () => null,
+        () => run((c) => c.deleteOne(id)),
+      ),
   };
 }
 
@@ -168,6 +193,10 @@ export class SortedDocs<T extends Doc> {
     this.docs = this.without(id);
   }
 
+  find(id: string): T | undefined {
+    return this.docs.find((d) => d.id === id);
+  }
+
   /** The docs, sorted */
   get(): readonly T[] {
     if (!this.sorted) {
@@ -202,7 +231,23 @@ export function liveList<T extends Doc = AnyDoc>(
       const changed = () => {
         if (!loading) emit();
       };
-      return runSubscription<T>(
+      const unhold = hold<T>(bzr, name, options.ownerId, {
+        apply(id, change) {
+          const old = sorted.find(id);
+          if (old === undefined) return null;
+          const next = change(old);
+          if (next === null) sorted.remove(id);
+          else sorted.put(next);
+          changed();
+          return () => {
+            const now = sorted.find(id);
+            if (next === null ? now !== undefined : now !== next) return;
+            sorted.put(old);
+            changed();
+          };
+        },
+      });
+      const stop = runSubscription<T>(
         bzr,
         name,
         options.ownerId,
@@ -217,6 +262,7 @@ export function liveList<T extends Doc = AnyDoc>(
         () => ((loading = false), emit()),
         (e) => ((loading = false), (error = e), emit()),
       );
+      return () => (unhold(), stop());
     },
   );
 }
@@ -238,7 +284,22 @@ export function liveDoc<T extends Doc = AnyDoc>(
       const changed = () => {
         if (!loading) emit();
       };
-      return runSubscription<T>(
+      const holder: Holder<T> = {
+        apply(docId, change) {
+          const old = doc;
+          if (old === null || docId !== id) return null;
+          const next = change(old);
+          doc = next;
+          changed();
+          return () => {
+            if (doc !== next) return;
+            doc = old;
+            changed();
+          };
+        },
+      };
+      const unhold = hold<T>(bzr, name, options.ownerId, holder);
+      const stop = runSubscription<T>(
         bzr,
         name,
         options.ownerId,
@@ -253,6 +314,7 @@ export function liveDoc<T extends Doc = AnyDoc>(
         () => ((loading = false), emit()),
         (e) => ((loading = false), (error = e), emit()),
       );
+      return () => (unhold(), stop());
     },
   );
 }
