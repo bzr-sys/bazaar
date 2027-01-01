@@ -1,0 +1,55 @@
+{
+  "name": "@bzr/vite",
+  "version": "0.1.0",
+  "description": "Vite plugin for Bazaar apps: installable PWA (manifest, icons, service worker), app ID per environment, deploy settings for bzr apps deploy",
+  "type": "module",
+  "files": [
+    "dist",
+    "client.d.ts"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./client": {
+      "types": "./client.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src test",
+    "format": "prettier --write src/ test/ client.d.ts",
+    "format:check": "prettier --check src/ test/ client.d.ts",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bzr-sys/bazaar.git",
+    "directory": "vite"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": "bazaar",
+  "license": "Apache-2.0",
+  "peerDependencies": {
+    "vite": ">=6"
+  },
+  "dependencies": {
+    "sharp": "^0.35.5"
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.12",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^4.1.12"
+  }
+}
