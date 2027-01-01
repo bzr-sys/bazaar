@@ -8,7 +8,7 @@ function fakeConnection(uri: string) {
     uri: () => uri,
     connected: true,
     socketId: "s1",
-    sendsServerTokens: true,
+    isHomeServer: false,
     emit: vi.fn(async (event: string) =>
       event.includes("subscribe") ? { data: "h1" } : { data: [] },
     ),
