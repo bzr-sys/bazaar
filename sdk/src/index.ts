@@ -241,7 +241,7 @@ export class BazaarApp {
 
   /** The user's record is fetched once per page load */
   private userFetched = false;
-  private userLoading?: Promise<void>;
+  private userLoading?: { session: number; done: Promise<void> };
 
   constructor(options: BazaarOptions) {
     this.appId = options.appId;
@@ -314,14 +314,9 @@ export class BazaarApp {
         await this.callbacks.onLogin?.(this);
       },
       async (message: string, error: BazaarError) => {
-        this.setAuth(
-          this.auth.user
-            ? "loggedIn"
-            : this.hasToken()
-              ? "loggingIn"
-              : "loggedOut",
-          this.auth.user,
-        );
+        // A token from before still holds: that user is back
+        if (this.hasToken()) void this.knowUser();
+        else this.setAuth("loggedOut");
         if (this.callbacks.onLoginError) {
           await this.callbacks.onLoginError(this, message, error);
           return;
@@ -359,22 +354,25 @@ export class BazaarApp {
   private async knowUser(): Promise<void> {
     if (this.userFetched) return;
     const session = this.session;
-    this.userLoading ??= this.api
-      .usersGet()
-      .then(({ data }) => {
-        // Logged out meanwhile: no one to show
-        if (session !== this.session || !this.hasToken()) return;
-        this.userFetched = true;
-        storeUser(data);
-        this.setAuth("loggedIn", data);
-      })
-      .catch((e: unknown) => {
-        console.error("Getting the logged in user failed:", e);
-      })
-      .finally(() => {
-        this.userLoading = undefined;
-      });
-    if (this.auth.user === null) await this.userLoading;
+    if (this.userLoading?.session !== session) {
+      const loading = this.api
+        .usersGet()
+        .then(({ data }) => {
+          // Logged out or in again meanwhile: not this user
+          if (session !== this.session || !this.hasToken()) return;
+          this.userFetched = true;
+          storeUser(data);
+          this.setAuth("loggedIn", data);
+        })
+        .catch((e: unknown) => {
+          console.error("Getting the logged in user failed:", e);
+        })
+        .finally(() => {
+          if (this.userLoading?.done === loading) this.userLoading = undefined;
+        });
+      this.userLoading = { session, done: loading };
+    }
+    if (this.auth.user === null) await this.userLoading?.done;
   }
 
   /** Closes every connection: the user is gone */

@@ -388,13 +388,39 @@ describe("Auth state", () => {
     const app = newApp({ onLoginError });
     const login = app.login();
     await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
-    answerFromPopup(app, popup, `?code=nope&state=${localStorage.getItem(STATE)}`);
+    answerFromPopup(
+      app,
+      popup,
+      `?code=nope&state=${localStorage.getItem(STATE)}`,
+    );
     await login;
 
     expect(app.auth.status).toBe("loggedOut");
     const error = onLoginError.mock.calls[0]![2] as BazaarError;
     expect(error.type).toBe(ErrorTypes.Unspecified);
     expect(error.message).toBe(onLoginError.mock.calls[0]![1]);
+  });
+
+  it("a failed login over a logged in user leaves that user logged in", async () => {
+    await popupLogin(newApp());
+    vi.restoreAllMocks();
+    const app = newApp({ onLoginError: async () => {} });
+    const user = app.auth.user;
+    await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+
+    const popup = fakePopup();
+    vi.spyOn(window, "open").mockReturnValue(popup as never);
+    const login = app.login();
+    await vi.waitFor(() => expect(window.open).toHaveBeenCalled());
+    answerFromPopup(
+      app,
+      popup,
+      `?code=nope&state=${localStorage.getItem(STATE)}`,
+    );
+    await login;
+
+    await vi.waitFor(() => expect(app.auth.status).toBe("loggedIn"));
+    expect(app.auth.user).toEqual(user);
   });
 
   describe("logging out", () => {
