@@ -90,9 +90,12 @@ export class Connection {
     this.serverToken = serverToken;
   }
 
-  /** Whether this server takes server tokens, not the login token */
-  get sendsServerTokens(): boolean {
-    return this.serverToken !== undefined;
+  /**
+   * Whether this connects to the user's own server, which takes the login
+   * token. Other servers take server tokens.
+   */
+  get isHomeServer(): boolean {
+    return this.serverToken === undefined;
   }
 
   /**
