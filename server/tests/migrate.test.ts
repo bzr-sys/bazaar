@@ -134,6 +134,33 @@ for (const t of testCases) {
         expect(columns?.map((c) => c.name)).toContain("lastLogin");
       });
 
+      it("makes users' email optional: a peer's user has none", async () => {
+        const table = collectionNames.users;
+        unwrap(
+          await dbs.bazaar.schema.createTable(
+            table,
+            bazaarTableSchemas[table]!.map((c) =>
+              c.name === "email" ? { ...c, required: true } : c,
+            ),
+          ),
+        );
+        unwrap(
+          await dbs.bazaar.insert(table, { id: "u1", email: "u1@example.com" }),
+        );
+
+        unwrap(await migrateBazaar(dbs.bazaar));
+        unwrap(await migrateBazaar(dbs.bazaar));
+
+        unwrap(await dbs.bazaar.insert(table, { id: "u2", handle: "u2@peer" }));
+        const rows = unwrap(
+          await dbs.bazaar.query<Record<string, unknown>>(table),
+        );
+        expect(rows.map((r) => [r.id, r.email ?? null]).sort()).toEqual([
+          ["u1", "u1@example.com"],
+          ["u2", null],
+        ]);
+      });
+
       it("drops the tool grants table: tools log in with sessions", async () => {
         unwrap(
           await dbs.bazaar.schema.createTable(collectionNames.tool_grants, [

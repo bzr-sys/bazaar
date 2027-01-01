@@ -282,15 +282,18 @@ export const addAdmin = createRestHandler(
     if (sendResult(res, await stores.orgs.update(org)) === null) return;
     if (sendResult(res, await syncOrgAppTeams(stores, org.id)) === null) return;
 
-    const [emailErr, emailResult] = await safeTry(
-      email.sendBzrEmail(
-        user.email,
-        "You were added as an org admin",
-        `You were added as an organizational admin to ${org.name} (${org.handle}).`,
-      ),
-    );
-    if (emailErr) debugEmail("error sending email:", emailErr);
-    else debugEmail("Email sent", emailResult);
+    // A peer's user has no email here
+    if (user.email != null) {
+      const [emailErr, emailResult] = await safeTry(
+        email.sendBzrEmail(
+          user.email,
+          "You were added as an org admin",
+          `You were added as an organizational admin to ${org.name} (${org.handle}).`,
+        ),
+      );
+      if (emailErr) debugEmail("error sending email:", emailErr);
+      else debugEmail("Email sent", emailResult);
+    }
 
     res.send(
       orgView(org, orgTier(org, null, myUserId), config.extensions?.shown),

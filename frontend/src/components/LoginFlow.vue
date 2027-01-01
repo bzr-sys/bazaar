@@ -6,6 +6,7 @@ import { useStateStore } from "@/stores/state";
 import { authReturnToNavigate, authReturnToStore } from "@/utils/auth-return";
 import {
   AUTH_NONCE_STORAGE_KEY,
+  AUTH_PEER_STORAGE_KEY,
   AUTH_POPUP_STORAGE_KEY,
   authPopupFeatures,
   authPopupUrl,
@@ -17,8 +18,14 @@ defineProps<{ doLogin: () => void }>();
 const store = useStateStore();
 const route = useRoute();
 
-const authMethod = ref<"workos" | "dev" | "none" | null>(null);
+const authMethod = ref<"workos" | "oidc" | "dev" | "none" | null>(null);
+/** Login on the provider's page: WorkOS AuthKit or an OpenID provider */
+const redirects = () =>
+  authMethod.value === "workos" || authMethod.value === "oidc";
 const loading = ref(true);
+/** This server takes logins of its peers' users (peer/login.ts) */
+const peers = ref(false);
+const peerServer = ref("");
 
 // Dev login state
 const email = ref("");
@@ -51,11 +58,12 @@ onMounted(async () => {
   try {
     const response = await http.get("/auth/config");
     authMethod.value = response.data.method;
+    peers.value = response.data.peers === true;
   } catch {
     // Fallback to dev if config endpoint fails
     authMethod.value = "dev";
   }
-  if (authMethod.value === "workos" && route.query.authPopup === "1") {
+  if (redirects() && route.query.authPopup === "1") {
     await redirectAuthPopup();
     return;
   }
@@ -113,14 +121,47 @@ function startWorkOSLogin(): void {
 
 /** The callback in this tab proves with the nonce that it started here */
 async function goToAuthKit(): Promise<void> {
-  const response = await http.get("/auth/workos");
+  const response = await http.get(`/auth/${authMethod.value}`);
   sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
+  // Not a peer login: one left unfinished mustn't name its server
+  sessionStorage.removeItem(AUTH_PEER_STORAGE_KEY);
   window.location.href = response.data.url;
 }
 
 async function continueWorkOSRedirect(): Promise<void> {
   try {
     await goToAuthKit();
+  } catch (e) {
+    store.addAlert(getHttpErrorMessage(e));
+  }
+}
+
+/**
+ * A user of another server logs in there: it sends them back here. They
+ * name their account (email or `name@server`), or their server
+ */
+async function startPeerLogin(): Promise<void> {
+  const typed = peerServer.value.trim();
+  try {
+    store.removeAllAlerts();
+    sessionStorage.setItem(
+      "authReturnTo",
+      authReturnToStore(window.location.href),
+    );
+    // An account in the body, so no log has it
+    const response = typed.includes("@")
+      ? await http.post("/auth/peer", { account: typed })
+      : await http.get("/auth/peer", {
+          params: {
+            // The server as its origin: what its answer names it by
+            server: new URL(
+              /^https?:\/\//i.test(typed) ? typed : `https://${typed}`,
+            ).origin,
+          },
+        });
+    sessionStorage.setItem(AUTH_NONCE_STORAGE_KEY, response.data.nonce);
+    sessionStorage.setItem(AUTH_PEER_STORAGE_KEY, response.data.server);
+    window.location.href = response.data.url;
   } catch (e) {
     store.addAlert(getHttpErrorMessage(e));
   }
@@ -162,8 +203,8 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
 <template>
   <div v-if="loading" class="text-center py-4">Loading...</div>
 
-  <!-- WorkOS AuthKit (production) -->
-  <div v-else-if="authMethod === 'workos'">
+  <!-- The provider's page: WorkOS AuthKit or an OpenID provider -->
+  <div v-else-if="authMethod === 'workos' || authMethod === 'oidc'">
     <button class="btn btn-primary w-full" @click="startWorkOSLogin">
       Sign In
     </button>
@@ -183,6 +224,28 @@ async function submitDevLogin(doLogin: () => void): Promise<void> {
     <button class="btn btn-primary w-full" type="submit">
       {{ loginButtonText }}
     </button>
+  </form>
+
+  <!-- A user of another server (a peer) -->
+  <form
+    v-if="!loading && peers"
+    class="mt-4 border-t border-[var(--color-line)] pt-4"
+    @submit.prevent="startPeerLogin"
+  >
+    <label class="label" for="peer-server">Account on another server?</label>
+    <div class="flex flex-col gap-2 sm:flex-row">
+      <input
+        id="peer-server"
+        v-model="peerServer"
+        class="input min-w-0 sm:flex-1"
+        type="text"
+        inputmode="email"
+        autocapitalize="off"
+        placeholder="Email, name@server or server"
+        required
+      />
+      <button class="btn" type="submit">Sign in there</button>
+    </div>
   </form>
 </template>
 

@@ -1,6 +1,15 @@
+import { peerApiPath, peerCallsRouter } from "./peer/peer.ts";
+import {
+  CACHE_MS,
+  endFormerPeersLogins,
+  registryClient,
+  registryPeers,
+} from "./peer/registry.ts";
+import { peerLoginRouter, providerMetadata } from "./peer/provider.ts";
 import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
+import jwt from "jsonwebtoken";
 import { serveSites } from "./middleware/sites.ts";
 import history from "connect-history-api-fallback";
 import http from "http";
@@ -8,6 +17,15 @@ import { Server } from "socket.io";
 
 import { sessionIdleMs, touchSession, touchStepMs } from "./oauth2/model.ts";
 import type { SessionStore } from "./bazaar/types.ts";
+import {
+  issuerKeys,
+  jwks,
+  jwksPath,
+  serverKey,
+  serverId,
+  serverTokenLogin,
+  endedLogins,
+} from "./oauth2/signed.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
 import { userRouter } from "./routes/users.ts";
@@ -56,6 +74,9 @@ import {
 // ServerConfig now lives in types/config.ts — re-export for consumers
 export type { ServerConfig } from "./types/config.ts";
 import type { ServerConfig } from "./types/config.ts";
+import { nodeApiPath } from "./node/calls.ts";
+import { nodeCallsRouter } from "./node/main.ts";
+import { elsewhere, nodeSideRouter } from "./node/node.ts";
 
 /** setTimeout's longest delay; an expiry further off waits in steps */
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
@@ -71,7 +92,9 @@ export function closeAtExpiry(
   sessions: SessionStore,
   idleMs: number,
 ): void {
-  const slides = socket.sessionId != null;
+  // A server token's login is at its issuer: the app sends a new token
+  // (`v1:serverToken:renew`), which moves the expiry
+  const slides = socket.sessionId != null && socket.serverToken !== true;
   let timer: NodeJS.Timeout | undefined;
   let ended = false;
   // A socket told to disconnect wouldn't try again, and find out its token ended
@@ -110,6 +133,26 @@ export function closeAtExpiry(
 
 export const server = function (config: ServerConfig): http.Server {
   const idleMs = sessionIdleMs(config.env === envType.prod);
+  if (config.serverKey == null) {
+    const key = serverKey();
+    if (!key.success) throw key.error;
+    config.serverKey = key.value;
+  }
+  const ownKey = config.serverKey;
+  // A data node takes server tokens its main server issued, and no others
+  const node = config.node;
+  if (node != null) {
+    config.trustsIssuer ??= (iss) => iss === serverId(node.main);
+  }
+  // Peers: by default, the registry's active backends (peer/registry.ts)
+  if (node == null) {
+    config.acceptsPeer ??= registryPeers(config);
+    config.registry ??= registryClient(config);
+  }
+  config.issuerKeys ??= issuerKeys(() => ({
+    iss: config.publicUrl?.(),
+    key: ownKey,
+  }));
   /*
    * Bazaar App
    */
@@ -189,6 +232,26 @@ export const server = function (config: ServerConfig): http.Server {
   // A deployment's own routes
   config.extensions?.root?.(app);
 
+  // Server tokens' public keys (oauth2/signed.ts)
+  app.get(jwksPath, (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(jwks(ownKey));
+  });
+
+  // Data nodes' calls (node/main.ts)
+  app.use(
+    nodeApiPath,
+    node == null ? nodeCallsRouter(config) : nodeSideRouter(config),
+  );
+  // Peers' calls, and this server as their OpenID provider (peer/)
+  if (node == null) {
+    // A former peer's users' logins end (its removal missed, or at start)
+    void endFormerPeersLogins(config);
+    setInterval(() => void endFormerPeersLogins(config), CACHE_MS).unref();
+    app.use(peerApiPath, peerCallsRouter(config));
+    app.get("/.well-known/openid-configuration", providerMetadata(config));
+  }
+
   // RFC 8414: where tools get a grant (controllers/tools.ts)
   app.get(
     "/.well-known/oauth-authorization-server",
@@ -201,7 +264,8 @@ export const server = function (config: ServerConfig): http.Server {
       mcpResourceMetadata(config),
     );
   }
-  app.use(mcpPath, mcpRouter(config));
+  // A data node serves only the context API: socket and files REST
+  if (node == null) app.use(mcpPath, mcpRouter(config));
 
   app.use(
     history({
@@ -241,25 +305,28 @@ export const server = function (config: ServerConfig): http.Server {
   api.use("/profiles", profileRouter(config));
   api.use("/listings", listingRouter(config));
   api.use("/", loginRouter(config));
+  api.use("/peer-login", peerLoginRouter(config));
   api.use("/auth", workosAuthRouter(config));
   api.use("/audit-logs", auditLogRouter(config));
 
   app.use(cspReportPath, cspReportRouter());
-  app.use("/api/v1", api);
+  if (node == null) app.use("/api/v1", api);
   app.use("/sdk-api/v1", sdkRouter(config));
   // After the API: static would stat the frontend dir for every API request
   const csp = dashboardCsp(config.extensions?.csp);
-  app.use(
-    express.static(config.frontendDir, {
-      setHeaders: (res, path) => {
-        if (!path.endsWith(".html")) return;
-        res.setHeader(cspHeader, csp);
-        // No other site may frame a page and trick the user into clicking Allow
-        // or Buy. Not frame-ancestors: browsers ignore it in a report-only CSP
-        res.setHeader("X-Frame-Options", "DENY");
-      },
-    }),
-  );
+  if (node == null) {
+    app.use(
+      express.static(config.frontendDir, {
+        setHeaders: (res, path) => {
+          if (!path.endsWith(".html")) return;
+          res.setHeader(cspHeader, csp);
+          // No other site may frame a page and trick the user into clicking Allow
+          // or Buy. Not frame-ancestors: browsers ignore it in a report-only CSP
+          res.setHeader("X-Frame-Options", "DENY");
+        },
+      }),
+    );
+  }
   app.use(errorHandler());
 
   /*
@@ -277,13 +344,32 @@ export const server = function (config: ServerConfig): http.Server {
       config.appData,
       getDbName,
       idleMs,
+      (token) => serverTokenLogin(config, token),
+      {
+        node,
+        ownDataAt: async (userId) => {
+          const at = await config.getDataLocation({ ownerId: userId });
+          return elsewhere(config, at) ? at : undefined;
+        },
+      },
     )(socket, next);
   });
   config.extensions?.socket?.(io);
+  const ended = (config.endedLogins = endedLogins());
   io.on("connection", (socket) => {
+    const s = socket as BazaarSocket;
+    void socket.join(`user:${s.userId}`);
+    // Its login ended while it connected, before it was in the room
+    if (s.serverToken === true) {
+      const token = (socket.handshake.auth as { token: string }).token;
+      const { iat } = jwt.decode(token) as { iat: number };
+      if (ended.has({ sub: s.userId, app: s.appId, sid: s.sessionId!, iat })) {
+        socket.conn.close();
+        return;
+      }
+    }
     socketConnectionsActive.inc();
     socket.on("disconnect", () => socketConnectionsActive.dec());
-    void socket.join(`user:${(socket as BazaarSocket).userId}`);
     closeAtExpiry(socket as BazaarSocket, config.stores.sessions, idleMs);
   });
   // Drops the connection: a socket the server disconnects doesn't come back,
@@ -296,6 +382,8 @@ export const server = function (config: ServerConfig): http.Server {
     disconnect(io.sockets.adapter.rooms.get(`user:${userId}`) ?? []);
   };
   config.disconnectRevoked = ({ userId, appId, sessionId }) => {
+    // Their server tokens, which the SDK would reconnect with
+    ended.add({ userId, appId, sessionId });
     const ids = [...(io.sockets.adapter.rooms.get(`user:${userId}`) ?? [])];
     disconnect(
       ids.filter((id) => {

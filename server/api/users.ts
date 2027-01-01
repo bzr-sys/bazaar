@@ -1,3 +1,4 @@
+import { signedUp } from "../bazaar/types.ts";
 import Joi from "joi";
 
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
@@ -35,7 +36,7 @@ export const usersGet = createBazaarHandler<UsersGetPayload>(
         return;
       }
       u = getUserResult.value;
-      if (!u || !u.emailVerified) {
+      if (!u || !signedUp(u)) {
         callback({
           error: {
             type: ErrorTypes.UserDoesNotExist,

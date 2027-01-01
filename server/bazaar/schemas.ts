@@ -12,6 +12,7 @@ import type {
   Organization,
   HandleRecord,
   SlugRecord,
+  RegistryRecord,
   EmailRecord,
   DomainRecord,
   App,
@@ -65,7 +66,7 @@ const usage: { [K in keyof UsageFields]-?: Column } = {
 export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   [n.users]: columns<UserRecord>({
     ...usage,
-    email: req("string"),
+    email: opt("string"),
     handle: opt("string"),
     name: opt("string"),
     createdAt: opt("datetime"),
@@ -73,6 +74,7 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
     lastLogin: opt("datetime"),
     workosUserId: opt("string"),
     authProvider: opt("string"),
+    home: opt("string"),
   }),
   [n.teams]: columns<TeamRecord>({
     name: req("string"),
@@ -102,6 +104,9 @@ export const bazaarTableSchemas: Record<string, ColumnDef[]> = {
   }),
   [n.slugs]: columns<SlugRecord>({
     appId: req("string"),
+  }),
+  [n.registry]: columns<RegistryRecord>({
+    joinedAt: req("datetime"),
   }),
   [n.emails]: columns<EmailRecord>({
     userId: req("string"),

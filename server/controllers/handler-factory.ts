@@ -22,6 +22,7 @@ import type { BlobStore } from "../blob/types.ts";
 import type { Result } from "../types/result.ts";
 import { toErrorString } from "../errors/validation.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
+import { dataRefusal } from "../node/node.ts";
 import type { AppData, PermissionTarget } from "../appdata/index.ts";
 import {
   checkBlobStorageQuota,
@@ -261,6 +262,13 @@ export function createSdkHandler<T = void>(
           ? options.permissionTarget(value, req)
           : options.permissionTarget;
 
+      // Not this server's data: a data node's owners, or the user's own elsewhere
+      const refusal = await dataRefusal(config, userId, ownerId);
+      if (refusal != null) {
+        res.status(403).json(refusal);
+        return;
+      }
+
       const overMonth = config.apiUsage?.checkMonth(userId);
       if (overMonth) {
         refuse(res, overMonth);
@@ -286,7 +294,7 @@ export function createSdkHandler<T = void>(
       }
 
       // 4. Blob storage quota check
-      if (options.checkBlobStorageQuota === true) {
+      if (options.checkBlobStorageQuota === true && config.node == null) {
         const blobResult = await checkBlobStorageQuota(
           stores,
           userId,
@@ -303,7 +311,7 @@ export function createSdkHandler<T = void>(
       }
 
       // 4b. DB storage quota check
-      if (options.checkStorageQuota === true) {
+      if (options.checkStorageQuota === true && config.node == null) {
         const file = (req as { file?: { originalname?: string } }).file;
         const spaceResult = await checkStorageQuota(stores, userId, ownerId, {
           bytes:

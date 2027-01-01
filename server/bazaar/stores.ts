@@ -21,6 +21,7 @@ import type {
   Organization,
   HandleRecord,
   SlugRecord,
+  RegistryRecord,
   EmailRecord,
   App,
   Contact,
@@ -47,7 +48,7 @@ import { ok } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import type { FullStore } from "./store.ts";
 import type { LocalStores } from "./local.ts";
-import type { SessionGrant, UserSummary } from "./types.ts";
+import { signedUp, type SessionGrant, type UserSummary } from "./types.ts";
 import {
   bind,
   byOwner,
@@ -80,6 +81,7 @@ export function toSummary(user: UserRecord): UserSummary {
     name: user.name,
     email: user.email,
     emailVerified: user.emailVerified,
+    ...(user.home != null && { home: user.home }),
   };
 }
 
@@ -216,7 +218,7 @@ const defs = {
         ? ok(null)
         : ctx.stores.users.getById(claim.value.userId);
     }),
-    /** Users with a verified email whose ID, email or handle this is */
+    /** Users who signed up (`signedUp`) whose ID, email or handle this is */
     find: local(async (ctx, query: string): Rows<UserSummary> => {
       const byEmail = await ctx.local.emails.getById(emailKey(query));
       if (!byEmail.success) return byEmail;
@@ -231,7 +233,7 @@ const defs = {
       ].filter((id): id is string => id != null);
       const found = await ctx.stores.users.getMany(ids);
       if (!found.success) return found;
-      return ok([...found.value.values()].filter((u) => u.emailVerified));
+      return ok([...found.value.values()].filter(signedUp));
     }),
     /** The user's full record */
     account: byOwner(
@@ -546,6 +548,7 @@ export type StoreDefs = typeof defs;
 interface Plain {
   handles: Pick<FullStore<HandleRecord>, "getById" | "insert" | "delete">;
   slugs: Pick<FullStore<SlugRecord>, "getById" | "insert" | "delete">;
+  registry: Pick<FullStore<RegistryRecord>, "getAll" | "insert" | "delete">;
   emails: Pick<FullStore<EmailRecord>, "getById" | "insert" | "delete">;
   apps: Pick<FullStore<App>, "getById" | "getAll" | "insert" | "update">;
   sentEmails: Pick<FullStore<SentEmailRecord>, "insert">;
@@ -581,6 +584,7 @@ export function createBazaarStores(
     ...bind(all, ctx, route),
     handles: local.handles,
     slugs: local.slugs,
+    registry: local.registry,
     emails: local.emails,
     apps: local.apps,
     sentEmails: local.sentEmails,

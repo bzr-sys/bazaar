@@ -71,11 +71,12 @@ async function resolveEmailSender(
   from: { email: string; name: string };
   replyTo?: { email: string; name: string };
 }> {
-  const userDomain = user.email.split("@")[1];
+  const userEmail = user.email ?? "";
+  const userDomain = userEmail.split("@")[1];
   if (userDomain == null || userDomain === "") {
     return {
       from: { email: userFrom, name: user.name ?? "Bazaar" },
-      replyTo: { email: user.email, name: user.name ?? "" },
+      replyTo: { email: userEmail, name: user.name ?? "" },
     };
   }
 
@@ -91,7 +92,7 @@ async function resolveEmailSender(
         filter: { domain: userDomain, verified: true },
       });
       if (domainsResult.success && domainsResult.value.length > 0) {
-        return { from: { email: user.email, name: user.name ?? "" } };
+        return { from: { email: userEmail, name: user.name ?? "" } };
       }
     }
   }
@@ -99,7 +100,7 @@ async function resolveEmailSender(
   // Personal user fallback
   return {
     from: { email: userFrom, name: user.name ?? "Bazaar" },
-    replyTo: { email: user.email, name: user.name ?? "" },
+    replyTo: { email: userEmail, name: user.name ?? "" },
   };
 }
 
@@ -119,8 +120,10 @@ async function senderMayEmail(
     });
     return false;
   }
+  // A peer's user has no email here to send from
   const allowed =
-    account.value != null && (await limits().mayEmail(stores, account.value));
+    account.value?.email != null &&
+    (await limits().mayEmail(stores, account.value));
   if (!allowed) {
     callback({
       error: {
@@ -252,6 +255,8 @@ export const emailSendMessage = function (config: ServerConfig) {
 
     // One email per recipient, so recipients don't see each other's address
     for (const u of targetUsers) {
+      // A peer's user has no email here
+      if (u.email == null) continue;
       const emailOptions: SendEmailOptions = {
         from,
         ...(replyTo ? { replyTo } : {}),
@@ -396,6 +401,7 @@ export const emailSendCalendarInvite = function (config: ServerConfig) {
     // Same event for everyone; each invite names only its recipient
     const uid = uuidv7();
     for (const u of targetUsers) {
+      if (u.email == null) continue;
       const ics =
         `BEGIN:VCALENDAR\n` +
         `VERSION:2.0\n` +

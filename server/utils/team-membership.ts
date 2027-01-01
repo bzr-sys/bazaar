@@ -174,10 +174,12 @@ function goTo(config: ServerConfig, action: string): string {
 
 async function sendEmail(
   email: EmailHandler,
-  toEmail: string,
+  toEmail: string | undefined,
   subject: string,
   message: string,
 ): Promise<void> {
+  // A peer's user has no email here
+  if (toEmail == null) return;
   const [emailErr, emailResult] = await safeTry(
     email.sendBzrEmail(toEmail, subject, message),
   );

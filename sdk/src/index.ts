@@ -7,7 +7,8 @@ import { TablesAPI } from "./api/tables.js";
 import { PermissionsAPI } from "./api/permissions.js";
 import { SocialAPI } from "./api/social.js";
 import { Auth } from "./auth/index.js";
-import { apiUriKeyName, bazaarUri } from "./constants/index.js";
+import { ServerTokens } from "./auth/server-tokens.js";
+import { apiUriKeyName, bazaarUri, dataUriKeyName } from "./constants/index.js";
 import type {
   AnyDoc,
   BazaarOptions,
@@ -143,6 +144,7 @@ export class BazaarApp {
    */
   private connection: Connection;
   private otherConnections = new Map<string, Connection>();
+  private serverTokens = new ServerTokens();
 
   /**
    * A wrapper of the low level Data API
@@ -235,7 +237,13 @@ export class BazaarApp {
     this.limitCallback = options.onLimitReached;
     this.connection.onLimitReached = this.limitReached;
     this.connection.onAnswered = this.answered;
-    this.api = new API({ bazaarUri: this.bazaarUri }, this.connection);
+    // The user's own data goes where the login said it is
+    this.api = new API(
+      { bazaarUri: this.bazaarUri },
+      this.connection,
+      undefined,
+      () => this.dataConnection(),
+    );
     this.connection.connect();
 
     // Initialize authentication (auto-login or auto-complete-login if possible)
@@ -467,6 +475,12 @@ export class BazaarApp {
     return context;
   }
 
+  /** The server of the user's own data: another one when the login named it */
+  private dataConnection(): Connection {
+    const uri = localStorage.getItem(dataUriKeyName);
+    return uri === null ? this.connection : this.connectionTo(uri);
+  }
+
   private connectionTo(uri: string): Connection {
     if (uri === this.api.dataUri()) return this.connection;
     let connection = this.otherConnections.get(uri);
@@ -479,6 +493,8 @@ export class BazaarApp {
           console.error(`Connection to ${uri} refused:`, message);
         },
         () => this.otherConnections.delete(uri),
+        // The login token stays with the user's own server
+        (fresh) => this.serverTokens.get(uri, fresh),
       );
       connection.onLimitReached = this.limitReached;
       connection.onAnswered = this.answered;

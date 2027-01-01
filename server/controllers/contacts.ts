@@ -297,15 +297,18 @@ export const connectContact = createRestHandler(
       }
 
       // Send mail to notify connection
-      const [emailErr, emailResult] = await safeTry(
-        email.sendBzrEmail(
-          otherUser.email,
-          "You are now connected",
-          `You are now connected with ${userString}`,
-        ),
-      );
-      if (emailErr) debugEmail("error sending email:", emailErr);
-      else debugEmail("Email sent", emailResult);
+      // A peer's user has no email here
+      if (otherUser.email != null) {
+        const [emailErr, emailResult] = await safeTry(
+          email.sendBzrEmail(
+            otherUser.email,
+            "You are now connected",
+            `You are now connected with ${userString}`,
+          ),
+        );
+        if (emailErr) debugEmail("error sending email:", emailErr);
+        else debugEmail("Email sent", emailResult);
+      }
 
       res.status(200).send({ message: "Contact connection request accepted." });
       return;
@@ -324,15 +327,18 @@ export const connectContact = createRestHandler(
       return;
 
     // Send email to notify request
-    const [reqEmailErr, reqEmailResult] = await safeTry(
-      email.sendBzrEmail(
-        otherUser.email,
-        "New connection request",
-        `You got a connection request from ${userString}`,
-      ),
-    ); // TODO add email and name
-    if (reqEmailErr) debugEmail("error sending email:", reqEmailErr);
-    else debugEmail("Email sent", reqEmailResult);
+    // A peer's user has no email here
+    if (otherUser.email != null) {
+      const [reqEmailErr, reqEmailResult] = await safeTry(
+        email.sendBzrEmail(
+          otherUser.email,
+          "New connection request",
+          `You got a connection request from ${userString}`,
+        ),
+      ); // TODO add email and name
+      if (reqEmailErr) debugEmail("error sending email:", reqEmailErr);
+      else debugEmail("Email sent", reqEmailResult);
+    }
 
     res.status(200).send({ message: "Contact connection requested." });
   },

@@ -79,6 +79,7 @@ export const collectionNames = {
   organizations: "organizations",
   handles: "handles",
   slugs: "slugs", // Site slugs, claimed like handles
+  registry: "registry", // The registry this server joined (peer/registry.ts): one row
 
   emails: "emails",
 
