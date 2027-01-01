@@ -9,6 +9,7 @@ import { hashSecret } from "../utils/secret-hash.ts";
 import { pkcePattern, s256 } from "../tools/index.ts";
 import { sessionIdleMs } from "../oauth2/model.ts";
 import { envType } from "../utils/names.ts";
+import { previewToSite } from "./sites.ts";
 import {
   getProfileStatus,
   profileIncompleteBody,
@@ -127,9 +128,14 @@ export const authorize = (config: ServerConfig) => {
       return refuse("Invalid client: client credentials are invalid");
     }
     const redirectUri = str(body.redirect_uri);
+    // An app's previews take logins where its site does
+    const atSite =
+      redirectUri == null
+        ? null
+        : previewToSite(config, req, redirectUri, app.site?.slug);
     if (
       redirectUri == null ||
-      !redirectUriMatches(app.redirectUris, redirectUri)
+      !redirectUriMatches(app.redirectUris, atSite ?? redirectUri)
     ) {
       return refuse(
         "Invalid client: `redirect_uri` does not match client value" +

@@ -30,7 +30,8 @@ export const usage = `bzr: Bazaar from the terminal
                   [--add-redirect-uri <uri>]... [--remove-redirect-uri <uri>]...
                   [--slug <slug>] [--spa | --no-spa]
   bzr apps delete <id> --yes
-  bzr apps deploy <id> <dir>                   publish <dir> at the app's site address
+  bzr apps deploy <id> <dir> [--preview] [--immutable <prefix>]...
+                                               publish <dir> at the app's site address
   bzr apps rollback <id> <deploy id>           serve an earlier deploy again (IDs: get)
   bzr apps unpublish <id> --yes                delete every deploy; the slug stays
   bzr mcp [--server <url>] [--dev]            the Bazaar tools for an MCP client (stdio)
@@ -49,6 +50,11 @@ export const usage = `bzr: Bazaar from the terminal
                   name and 5 random characters
   --spa           a single-page app: unknown paths serve index.html (on for new apps);
                   --no-spa for real 404s and 404.html
+  --preview       deploy: upload without serving it; look at it at its preview address,
+                  then serve it with rollback
+  --immutable     deploy: a folder of files named by their content's hash (assets/):
+                  browsers keep them a year. Default: <dir>/.bazaar/site.json's
+                  "immutable", which @bzr/vite writes
   --json          print JSON (the default when the output isn't a terminal)
 
 Examples:
@@ -91,10 +97,41 @@ function showApp(app: ShownApp, print: Print): void {
   }
 }
 
-/** Every file under `dir` but hidden ones (`.git`, `.env`), except `.well-known` */
+/**
+ * The app's ID in `<meta name="bazaar-app-id">`, so one build serves every app
+ * it's deployed to (dev, prod). Pages without it stay as they are
+ */
+export function fillAppId(html: string, appId: string): string {
+  const value = appId.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+  return html.replace(
+    /(<meta\s+name=["']bazaar-app-id["']\s+content=)(["'])[^"']*\2/g,
+    `$1"${value}"`,
+  );
+}
+
+/** What a build says about its site: `<dir>/.bazaar/site.json` */
+async function siteSettings(dir: string): Promise<{ immutable?: string[] }> {
+  let text: string;
+  try {
+    text = await readFile(join(dir, ".bazaar", "site.json"), "utf8");
+  } catch {
+    return {};
+  }
+  try {
+    return JSON.parse(text) as { immutable?: string[] };
+  } catch {
+    throw new CliError(`${join(dir, ".bazaar", "site.json")} isn't JSON`, 2);
+  }
+}
+
+/**
+ * Every file under `dir` but hidden ones (`.git`, `.env`, `.bazaar`), except
+ * `.well-known`. HTML with `fillAppId`
+ */
 async function siteFiles(
   dir: string,
-): Promise<{ path: string; file: string; size: number; sha256: string }[]> {
+  appId: string,
+): Promise<{ path: string; data: Buffer; size: number; sha256: string }[]> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   const files = [];
   for (const e of entries) {
@@ -105,9 +142,12 @@ async function siteFiles(
       .split("/")
       .some((s) => s.startsWith(".") && s !== ".well-known");
     if (hidden) continue;
-    const data = await readFile(file);
+    let data = await readFile(file);
+    if (/\.html?$/i.test(path)) {
+      data = Buffer.from(fillAppId(data.toString("utf8"), appId));
+    }
     const sha256 = createHash("sha256").update(data).digest("hex");
-    files.push({ path, file, size: data.length, sha256 });
+    files.push({ path, data, size: data.length, sha256 });
   }
   return files.sort((a, b) => a.path.localeCompare(b.path));
 }
@@ -153,6 +193,8 @@ async function run(argv: string[], print: Print): Promise<number> {
       yes: { type: "boolean" },
       dev: { type: "boolean" },
       spa: { type: "boolean" },
+      preview: { type: "boolean" },
+      immutable: { type: "string", multiple: true },
     },
     allowNegative: true,
   });
@@ -222,6 +264,8 @@ async function apps(
     "remove-redirect-uri"?: string[];
     yes?: boolean;
     spa?: boolean;
+    preview?: boolean;
+    immutable?: string[];
   },
   out: (value: unknown, human: () => void) => void,
   print: Print,
@@ -332,15 +376,21 @@ async function apps(
       if (arg == null) {
         throw new CliError("bzr apps deploy <id> <dir>", 2);
       }
-      const files = await siteFiles(arg);
+      const files = await siteFiles(arg, needId());
       if (files.length === 0) throw new CliError(`No files in ${arg}`, 2);
-      const deploy = await api<{ id: string }>("POST", `${appPath}/deploys`, {
-        files: files.map(({ path, size, sha256 }) => ({
-          path,
-          size,
-          sha256,
-        })),
-      });
+      const immutable = o.immutable ?? (await siteSettings(arg)).immutable;
+      const deploy = await api<{ id: string; previewUrl?: string }>(
+        "POST",
+        `${appPath}/deploys`,
+        {
+          files: files.map(({ path, size, sha256 }) => ({
+            path,
+            size,
+            sha256,
+          })),
+          ...(immutable != null && immutable.length > 0 ? { immutable } : {}),
+        },
+      );
       const base = `${appPath}/deploys/${deploy.id}`;
       // A few uploads at once
       const queue = [...files];
@@ -348,10 +398,19 @@ async function apps(
         Array.from({ length: 4 }, async () => {
           for (let f = queue.shift(); f != null; f = queue.shift()) {
             const route = f.path.split("/").map(encodeURIComponent).join("/");
-            await api("PUT", `${base}/files/${route}`, await readFile(f.file));
+            await api("PUT", `${base}/files/${route}`, f.data);
           }
         }),
       );
+      if (o.preview === true) {
+        out(deploy, () =>
+          print(
+            `Uploaded ${files.length} files (${deploy.id})${deploy.previewUrl != null ? `: preview at ${deploy.previewUrl}` : ""}\n` +
+              `Serve it: bzr apps rollback ${needId()} ${deploy.id}`,
+          ),
+        );
+        return 0;
+      }
       const done = await api<{ id: string; url?: string }>(
         "POST",
         `${base}/activate`,

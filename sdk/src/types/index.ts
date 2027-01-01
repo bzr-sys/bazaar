@@ -11,7 +11,11 @@ export * from "@bzr/bazaar-types";
  * Options for initializing a BazaarApp instance
  */
 export type BazaarOptions = {
-  appId: string;
+  /**
+   * Your app's ID. Default: the page's `<meta name="bazaar-app-id">`, which
+   * `bzr apps deploy` fills in with the ID of the app it deploys to
+   */
+  appId?: string;
 
   /**
    * The URI the auth server redirects to with an auth code after login request approval.
@@ -19,7 +23,8 @@ export type BazaarOptions = {
   loginRedirectUri: string;
 
   /**
-   * Public URI for the API & OAuth server.
+   * Public URI for the API & OAuth server. Default: the page's
+   * `<meta name="bazaar-server">`, else Bazaar's
    */
   bazaarUri?: string;
 

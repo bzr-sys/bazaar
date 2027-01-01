@@ -8,6 +8,7 @@ import { PermissionsAPI } from "./api/permissions.js";
 import { SocialAPI } from "./api/social.js";
 import { Auth } from "./auth/index.js";
 import { apiUriKeyName, bazaarUri } from "./constants/index.js";
+import { pageMeta } from "./utils/page-meta.js";
 import type {
   AnyDoc,
   BazaarOptions,
@@ -207,9 +208,18 @@ export class BazaarApp {
   private appId: string;
 
   constructor(options: BazaarOptions) {
-    this.appId = options.appId;
-    if (options.bazaarUri !== undefined) {
-      this.bazaarUri = options.bazaarUri;
+    // Else the page's: `bzr apps deploy` sets the app ID of the app it
+    // deploys to, so one build serves dev and prod
+    const appId = options.appId ?? pageMeta("bazaar-app-id");
+    if (appId == null) {
+      throw new Error(
+        'No app ID: pass `appId`, or set it in <meta name="bazaar-app-id" content="…">',
+      );
+    }
+    this.appId = appId;
+    const uri = options.bazaarUri ?? pageMeta("bazaar-server");
+    if (uri !== undefined) {
+      this.bazaarUri = uri;
     }
 
     // Initialize API and make a connection to the Data API if logged in

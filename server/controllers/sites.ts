@@ -33,6 +33,7 @@ import {
 /** As an app file upload */
 export const MAX_SITE_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_SITE_FILES = 2000;
+export const MAX_IMMUTABLE_PREFIXES = 20;
 
 /** No vowels (no words), no look-alikes (0/o, 1/l/i) */
 const SLUG_SUFFIX_CHARS = "bcdfghjkmnpqrstvwxz23456789";
@@ -110,7 +111,18 @@ export interface SiteFile {
 
 export interface SiteManifest {
   files: SiteFile[];
+  /**
+   * Path prefixes (`assets/`) of files that never change, named by their
+   * content's hash: cached for a year, and no SPA fallback under them
+   */
+  immutable?: string[];
 }
+
+/** A deploy's preview label: the last 8 characters of its ID (random in a UUIDv7) */
+export const previewLabel = (deployId: string) => deployId.slice(-8);
+
+/** A preview's host label: `{preview label}--{slug}`. Slugs have no `--` */
+export const previewHostLabel = /^([0-9a-f]{8})--(.+)$/;
 
 /** Where sites are stored */
 export const siteStore = (config: ServerConfig): BlobStore =>
@@ -264,12 +276,27 @@ const deploySchema = Joi.object<SiteManifest>({
     .messages({
       "array.max": `A deploy can have at most ${MAX_SITE_FILES} files`,
     }),
+  immutable: Joi.array()
+    .items(
+      Joi.string()
+        .custom((value: string, helpers) =>
+          value.endsWith("/") && validSitePath(value.slice(0, -1))
+            ? value
+            : helpers.error("prefix.invalid"),
+        )
+        .messages({
+          "prefix.invalid":
+            "An immutable prefix must be a folder of the site ending in / (like assets/)",
+        }),
+    )
+    .max(MAX_IMMUTABLE_PREFIXES),
 });
 
 /**
- * Start a deploy: the files it will have. Upload each, then activate it
+ * Start a deploy: the files it will have. Upload each, then activate it, or
+ * look at it first at its `previewUrl`
  * Request param is appId
- * Request body is {files: [{path, size, sha256}]}
+ * Request body is {files: [{path, size, sha256}], immutable?: string[]}
  */
 export const createDeploy = createRestHandler(
   { schema: deploySchema },
@@ -316,7 +343,12 @@ export const createDeploy = createRestHandler(
       files: value.files.length,
       bytes,
     };
-    const manifest: SiteManifest = { files: value.files };
+    const manifest: SiteManifest = {
+      files: value.files,
+      ...((value.immutable ?? []).length > 0
+        ? { immutable: value.immutable }
+        : {}),
+    };
     await store.put(
       manifestKey(app.id, deploy.id),
       Buffer.from(JSON.stringify(manifest)),
@@ -341,7 +373,14 @@ export const createDeploy = createRestHandler(
       return;
     }
     for (const d of dropped) await deleteDeploy(store, app.id, d.id);
-    res.status(201).send(deploy);
+    const previewUrl = siteUrl(
+      config,
+      req,
+      `${previewLabel(deploy.id)}--${app.site.slug}`,
+    );
+    res
+      .status(201)
+      .send({ ...deploy, ...(previewUrl != null ? { previewUrl } : {}) });
   },
 );
 
@@ -454,6 +493,28 @@ export function siteUrl(
 ): string | undefined {
   const host = sitesHost(config, req);
   return host == null ? undefined : `${req.protocol}://${slug}.${host}`;
+}
+
+/**
+ * `uri` at one of the app's previews (`{preview}--{slug}.{domain}`) moved to
+ * its site address (`{slug}.{domain}`): logins may come back to a preview
+ * where they may to the site. Else null
+ */
+export function previewToSite(
+  config: ServerConfig,
+  req: Request,
+  uri: string,
+  slug: string | undefined,
+): string | null {
+  const sites = sitesHost(config, req);
+  if (sites == null || slug == null) return null;
+  const host = hostOf(uri);
+  if (host == null) return null;
+  const preview = previewHostLabel.exec(
+    host.endsWith(`.${sites}`) ? host.slice(0, -sites.length - 1) : "",
+  );
+  if (preview?.[2] !== slug) return null;
+  return uri.replace(`//${host}`, `//${slug}.${sites}`);
 }
 
 /** `url`'s host with its port when not the scheme's default, as `URL.host`; undefined when it doesn't parse */

@@ -4,7 +4,7 @@ title: How to Build a Vanilla JS Todo App with Bazaar
 
 import { Steps, Aside, FileTree } from "@astrojs/starlight/components";
 
-In this tutorial, you will build a simple Todo application using vanilla JavaScript and [Bazaar](/). This guide will walk you through setting up the project, integrating Bazaar for backend services, and deploying your application to [Netlify](https://www.netlify.com/). By the end of this tutorial, you will have a fully functional Todo app with features to add, display, mark as complete, and delete tasks.
+In this tutorial, you will build a simple Todo application using vanilla JavaScript and [Bazaar](/). This guide will walk you through setting up the project, integrating Bazaar for backend services, and deploying your application with Bazaar. By the end of this tutorial, you will have a fully functional Todo app with features to add, display, mark as complete, and delete tasks.
 
 ## Prerequisites
 
@@ -14,7 +14,6 @@ To complete this tutorial, you will need:
 - [Node.js](https://nodejs.org/en/) installed on your machine.
 - [Git](https://github.com/git-guides/install-git) installed on your machine.
 - A [GitHub](https://github.com/) account for code repository hosting.
-- (Optional) A [Netlify](https://www.netlify.com/) account for deploying your app.
 
 ## Step 1 —  Setup a New Project
 
@@ -829,51 +828,26 @@ The delete handler removes the todo with the corresponding ID from the DOM. The 
 
 With that, your todo app is complete and ready to deploy.
 
-## Step 12 — Deploying to Netlify
+## Step 12 — Deploying
 
-In this step, you will deploy your Todo app to Netlify. You can deploy a Bazaar-powered app anywhere static sites can be hosted. Netlify provides a frictionless deployment process and free static site hosting for public GitHub repos.
+In this step, you will deploy your Todo app with Bazaar, which hosts it at its own address.
 
 <Steps>
 
-1. To start, initialize a Git repository and push your code to GitHub:
+1. Connect the Bazaar command line to your account. It opens your browser; create a free account if you don't have one:
 
    ```bash
-   git init
-   git add .
-   git commit -m "Initial commit: Vanilla JS todo app"
+   npx @bzr/bazaar-cli login
    ```
- 
-   Go to GitHub and create a public repo named `bazaar-vanilla-js-todo`.
- 
+
+2. Create the app. This prints its ID, which looks like `01907291-d4e5-79d5-a312-ba20260c9b98`, and its address, which is also its login redirect URI:
+
    ```bash
-   git remote add origin https://github.com/<your-username>/bazaar-vanilla-js-todo.git
-   git branch -M main
-   git push -u origin main
+   npx @bzr/bazaar-cli apps create --name "Vanilla JS Todo"
    ```
 
-2. Next, deploy the Netlify to get your App URL
+3. Switch your Bazaar client to production. As there's no build step, you hardcode the values:
 
-   Go to Netlify, create an account if necessary, and click **Add new site**. Select **Import an existing project** and choose **GitHub**. Select your repository `bazaar-vanilla-js-todo`. If you can't find your repo, click **Configure the Netlify app on GitHub** to grant access.
- 
-   Configure the site settings and build settings as follows:
- 
-   - **Site name**: e.g. `bazaar-vanilla-js-todo`
-   - **Branch to deploy**: e.g. `main`
- 
-   Leave the other fields blank. Note down your Netlify URL, which is found under the **Site name** field. Then, click **Deploy**.
- 
-   The process will take a few minutes, after which your todo app will be deployed. However, the Bazaar config still needs to be updated. You deploy the app before updating the configuration because the app URL is required.
-
-3. Register a Bazaar App
-
-   You need a Bazaar app ID to configure your Bazaar client for production.
-   
-   Open [cloud.bzr.dev](https://cloud.bzr.dev/) and create a free account. Click **Developers** in the top navigation. Next, click **Create App**. Give your app a name. I'm using **Vanilla JS Todo**. Set your **App URL**, which should be the same as your app's Netlify URL, e.g. `https://bazaar-vanilla-js-todo.netlify.app`. Finally, click **Create**, then copy your app ID. It will look something like `01907291-d4e5-79d5-a312-ba20260c9b98`.
-
-4. Update your Bazaar client config and Redeploy
-
-   Finally, you can update your Bazaar client config. As you're not using a build step, you can't make use of environment variables, so you'll hardcode production values:
-   
    ```js title="app.js"
    // Local config
    // const bzr = new BazaarApp({
@@ -881,30 +855,28 @@ In this step, you will deploy your Todo app to Netlify. You can deploy a Bazaar-
    //   loginRedirectUri: window.location.href,
    //   bazaarUri: "http://localhost:3377",
    // });
-   
+
    // Production config
    const bzr = new BazaarApp({
-     appId: "<your-bazaar-app-id>",
-     loginRedirectUri: "<your-netlify-url>",
+     appId: "<your-app-id>",
+     loginRedirectUri: window.location.href,
    });
    ```
-   
-   Make sure to replace the `appId` and `loginRedirectUri` values with your own. Notice `bazaarUri` is removed so it defaults to its production value.
-   
-   Commit your changes and push to re-deploy:
-   
+
+   Without `bazaarUri`, the client uses Bazaar's production server.
+
+4. Deploy the project folder:
+
    ```bash
-   git add .
-   git commit -m "Add production Bazaar config"
-   git push
+   npx @bzr/bazaar-cli apps deploy <your-app-id> .
    ```
 
 </Steps>
 
-Pushing will trigger Netlify to deploy your site. In a few minutes, your todo app will be deployed!
+Your todo app is live at the address `deploy` prints. See [Deploy](/docs/start-here/deploy) for previews, rollbacks and one build for dev and prod.
 
 ## Conclusion
 
-In this tutorial, you built and deployed a Todo app using vanilla JavaScript and Bazaar. You set up a new project, integrated Bazaar for backend services, implemented user authentication, added and displayed todos, enabled realtime syncing, and deployed your app to Netlify.
+In this tutorial, you built and deployed a Todo app using vanilla JavaScript and Bazaar. You set up a new project, integrated Bazaar for backend services, implemented user authentication, added and displayed todos, enabled realtime syncing, and deployed your app with Bazaar.
 
 Check the [Bazaar documentation](/docs) for more features and capabilities.

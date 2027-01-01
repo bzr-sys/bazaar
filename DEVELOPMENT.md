@@ -73,6 +73,7 @@ curl http://localhost:3377/health
 
 ## Behind a proxy
 
+- Compression is the proxy's (or CDN's): the server sends API answers and site files uncompressed.
 - Target port 3377. `trust proxy` = 1 in production only (one hop; in dev it would trust spoofed headers).
 - `/health` and `/version` report `APP_VERSION` (Docker build arg), `VERSION_PLACEHOLDER` when unset.
 - pino-http logs all headers, the full URL and `req.query`: secrets in headers or queries (file URLs) need `redact.paths` in `logger.ts`, and the proxy must keep the raw query out of its own logs.

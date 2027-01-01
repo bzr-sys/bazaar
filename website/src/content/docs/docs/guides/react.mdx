@@ -4,7 +4,7 @@ title: How to Build a React Todo App with Bazaar
 
 import { Steps, Aside } from "@astrojs/starlight/components";
 
-In this tutorial, you will build a simple Todo application using [React](https://react.dev/) and [Bazaar](/). This guide will walk you through setting up a new React project, integrating Bazaar for backend services, and deploying your application to [Netlify](https://www.netlify.com/). By the end of this tutorial, you will have a fully functional Todo app with features to add, display, mark as complete, and delete tasks.
+In this tutorial, you will build a simple Todo application using [React](https://react.dev/) and [Bazaar](/). This guide will walk you through setting up a new React project, integrating Bazaar for backend services, and deploying your application with Bazaar. By the end of this tutorial, you will have a fully functional Todo app with features to add, display, mark as complete, and delete tasks.
 
 ## Prerequisites
 
@@ -14,7 +14,6 @@ To complete this tutorial, you will need:
 - [Node.js](https://nodejs.org/en/) installed on your machine.
 - [Git](https://github.com/git-guides/install-git) installed on your machine.
 - A [GitHub](https://github.com/) account for code repository hosting.
-- (Optional) A [Netlify](https://www.netlify.com/) account for deploying your app.
 
 ## Step 1 — Scaffolding a New React Project
 
@@ -728,45 +727,34 @@ Now you can delete todos.
 
 With that, your todo app is complete and ready to deploy.
 
-## Step 12 — Deploying to Netlify
+## Step 12 — Deploying
 
-In this step, you will deploy your React Todo app to Netlify. You can deploy a Bazaar-powered app anywhere static sites can be hosted. Netlify provides a frictionless deployment process and free static site hosting for public GitHub repos.
+In this step, you will deploy your React Todo app with Bazaar, which hosts it at its own address.
 
-First, initialize a Git repository and push your code to GitHub:
-
-```bash
-git init
-git add .
-git commit -m "Initial commit: React todo app"
-```
-
-Go to GitHub and create a public repo named `bazaar-react-todo`.
+Install the Bazaar command line and connect it to your account. It opens your browser; create a free account if you don't have one:
 
 ```bash
-git remote add origin https://github.com/<your-username>/bazaar-react-todo.git
-git branch -M main
-git push -u origin main
+npm i -D @bzr/bazaar-cli
+npx bzr login
 ```
 
-Next, go to Netlify, create an account if necessary, and click **Add new site**. Select **Import an existing project** and choose **GitHub**. Select your repository `bazaar-react-todo`. If you can't find your repo, click **Configure the Netlify app on GitHub** to grant access.
+Create the app. This prints its ID, which looks like `01907291-d4e5-79d5-a312-ba20260c9b98`, and its address, which is also its login redirect URI:
 
-Configure the site settings and build settings as follows:
+```bash
+npx bzr apps create --name "React Todo"
+```
 
-- **Site name**: e.g. `bazaar-react-todo`
-- **Branch to deploy**: e.g. `main`
-- **Build command**: `npm run build` (default)
-- **Publish directory**: `dist` (default)
+Build with your app ID, then deploy the `dist` folder:
 
-Add environment variables `VITE_URL` and `VITE_APP_ID`. For `VITE_URL`, use your app's Netlify URL (e.g., `https://bazaar-react-todo.netlify.app`).
+```bash
+VITE_APP_ID=<your-app-id> npm run build
+npx bzr apps deploy <your-app-id> dist
+```
 
-To get your Bazaar app ID, open [cloud.bzr.dev](https://cloud.bzr.dev/) and create a free account. Click **Developers** in the top navigation. Next, click **Create App**.
-
-Give your app a name. I'm using **React Todo**. Set your **App URL**, which should be the same as your app's Netlify URL, e.g. `https://bazaar-react-todo.netlify.app`. Finally, click **Create**, then copy your app ID. It will look something like `01907291-d4e5-79d5-a312-ba20260c9b98`.
-
-Return to Netlify and paste in your app ID as the `VITE_APP_ID` value, and click **Deploy**. You'll see a notice, **Site deploy in progress**. The process will take a few minutes, after which your todo app will be deployed!
+Your todo app is live at the address `deploy` prints. See [Deploy](/docs/start-here/deploy) for previews, rollbacks and one build for dev and prod.
 
 ## Conclusion
 
-In this tutorial, you built and deployed a Todo app using React and Bazaar. You set up a new React project, integrated Bazaar for backend services, implemented user authentication, added and displayed todos, enabled realtime syncing, and deployed your app to Netlify.
+In this tutorial, you built and deployed a Todo app using React and Bazaar. You set up a new React project, integrated Bazaar for backend services, implemented user authentication, added and displayed todos, enabled realtime syncing, and deployed your app with Bazaar.
 
 Check the [Bazaar documentation](/docs) for more features and capabilities.

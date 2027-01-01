@@ -16,6 +16,7 @@ export const runs: Run[] = [
       "tests/app-login-spec/exchange.test.ts",
       "tests/dashboard-csp.test.ts",
       "tests/apps.test.ts",
+      "tests/sites.test.ts",
     ],
     ".",
   ],
@@ -31,8 +32,14 @@ export const mutants: Mutant[] = [
   [
     "a code is issued to a redirect URI the app didn't register",
     "controllers/oauth2.ts",
-    "!redirectUriMatches(app.redirectUris, redirectUri)",
+    "!redirectUriMatches(app.redirectUris, atSite ?? redirectUri)",
     "false",
+  ],
+  [
+    "a code goes to a preview of another app's site",
+    "controllers/sites.ts",
+    "if (preview?.[2] !== slug) return null;",
+    "if (preview == null) return null;",
   ],
   [
     "an app registers a redirect URI over http off localhost",
