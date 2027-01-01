@@ -4,6 +4,8 @@ title: Getting Started
 
 Getting started with Bazaar is quick and easy. To begin, you create a Bazaar account and register your app. Next, you install the JavaScript SDK, configure an instance of the SDK, then create and log in a user before interacting with data.
 
+Rather start from a working app? [Create an app](/docs/start-here/create-an-app) with `npm create @bzr/app`.
+
 ## Create an Account
 
 To begin, [create a free Bazaar account](https://cloud.bzr.dev/login).

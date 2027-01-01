@@ -1,0 +1,28 @@
+{
+  "name": "bzr-app",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/bazaar.mjs dev",
+    "build": "vue-tsc --noEmit && vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "setup": "node scripts/bazaar.mjs setup",
+    "deploy": "node scripts/bazaar.mjs deploy prod",
+    "deploy:dev": "node scripts/bazaar.mjs deploy dev",
+    "deploy:preview": "node scripts/bazaar.mjs deploy prod --preview"
+  },
+  "dependencies": {
+    "@bzr/bazaar": "workspace:^",
+    "vue": "^3.5.46"
+  },
+  "devDependencies": {
+    "@bzr/bazaar-cli": "workspace:^",
+    "@bzr/vite": "workspace:^",
+    "@types/node": "^25.9.12",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.0",
+    "vue-tsc": "^3.3.14"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "name": "@bzr/create-app",
+  "version": "0.1.0",
+  "description": "npm create @bzr/app: a Bazaar app to start from, Vue + Vite, installable, deployed with bzr",
+  "type": "module",
+  "bin": {
+    "create-app": "index.js"
+  },
+  "files": [
+    "index.js",
+    "versions.json",
+    "template"
+  ],
+  "scripts": {
+    "prepack": "node index.js --write-versions",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write index.js test/ template/src template/scripts template/vite.config.ts",
+    "format:check": "prettier --check index.js test/ template/src template/scripts template/vite.config.ts",
+    "test": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bzr-sys/bazaar.git",
+    "directory": "create-app"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "author": "bazaar",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^25.9.12",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
