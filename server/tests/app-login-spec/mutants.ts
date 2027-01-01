@@ -115,8 +115,8 @@ export const mutants: Mutant[] = [
   [
     "a token answer may be cached",
     "controllers/oauth2.ts",
-    'res.setHeader("Cache-Control", "no-store");',
-    "",
+    '    res.setHeader("Cache-Control", "no-store");\n    return res.send({\n      access_token: accessToken,',
+    "    return res.send({\n      access_token: accessToken,",
   ],
   [
     "a run-out app token works",

@@ -23,6 +23,10 @@ import {
 } from "../utils/permission-notifications.ts";
 import { toolNotifyMessage } from "../tools/events.ts";
 import type { TeamRecord } from "../types/db-records.ts";
+import type { BazaarStores } from "../bazaar/stores.ts";
+import type { ServerConfig } from "../types/config.ts";
+import type { SharingNotification } from "@bzr/bazaar-types";
+import { err, ok, type Result } from "../types/result.ts";
 
 // ---------------------------------------------------------------------------
 // Joi schemas
@@ -39,6 +43,17 @@ const permissionsListSchema = Joi.object<PermissionsListPayload>({
   ownerId: Joi.string(),
 });
 
+/** What a grantee is told of a grant */
+export const notificationSchema = Joi.object({
+  message: Joi.string().max(250),
+  path: appPathValidation,
+  push: Joi.boolean(),
+  // Deprecated; always sent by SDKs before `path` and `push`. `sendMessage`
+  // no longer emails
+  createNotification: Joi.boolean(),
+  sendMessage: sendNotificationValidation,
+});
+
 const permissionsCreateSchema = Joi.object<PermissionsCreatePayload>({
   permission: Joi.object({
     collectionName: Joi.string(),
@@ -48,15 +63,7 @@ const permissionsCreateSchema = Joi.object<PermissionsCreatePayload>({
     types: Joi.array().items(permissionTypeValidation).required(),
     filter: filterSchema,
   }).xor("collectionName", "tableName"),
-  notification: Joi.object({
-    message: Joi.string().max(250),
-    path: appPathValidation,
-    push: Joi.boolean(),
-    // Deprecated; always sent by SDKs before `path` and `push`. `sendMessage`
-    // no longer emails
-    createNotification: Joi.boolean(),
-    sendMessage: sendNotificationValidation,
-  }),
+  notification: notificationSchema,
   ownerId: Joi.string(),
 });
 
@@ -116,6 +123,75 @@ export const permissionsList = createHandler<PermissionsListPayload>(
   },
 );
 
+/** The grantee's team, wherever it lives (a user's primary team has their ID) */
+export async function granteeTeam(
+  stores: BazaarStores,
+  granteeId: string,
+): Promise<Result<Pick<TeamRecord, "admins" | "members">>> {
+  const found = await stores.teams.getMany([granteeId]);
+  if (!found.success) {
+    return err(dbErrorToApiError(found.error, "Error looking up grantee"));
+  }
+  const grantee = found.value.get(granteeId);
+  if (grantee == null) {
+    return err({
+      type: ErrorTypes.TeamDoesNotExist,
+      message: `Grantee with this ID does not exist.`,
+    });
+  }
+  return ok(grantee);
+}
+
+/** Index a grant with its grantee, and tell them if asked */
+export async function indexGrant(
+  stores: BazaarStores,
+  config: ServerConfig,
+  grant: {
+    granteeId: string;
+    grantee: Pick<TeamRecord, "admins" | "members">;
+    ownerId: string;
+    appId: string;
+    permissionId: string;
+    callerId: string;
+    notification?: SharingNotification;
+  },
+): Promise<Result<void>> {
+  const { granteeId, ownerId, appId, permissionId, notification } = grant;
+  // Stored with the grantee
+  const inserted = await stores.grantedPermissions.insert({
+    granteeId,
+    ownerId,
+    appId,
+    permissionId,
+  });
+  if (!inserted.success) {
+    return err(
+      dbErrorToApiError(inserted.error, "Error creating granted permission"),
+    );
+  }
+  if (notification) {
+    await notifyPermissionGranted({
+      stores,
+      config,
+      ownerId,
+      appId,
+      callerId: grant.callerId,
+      grantee: grant.grantee,
+      notification,
+    });
+  }
+  return ok(undefined);
+}
+
+/** A node's refusal as the SDK gets it */
+const fromMain = (refusal: { status: number; message: string }) => ({
+  type:
+    refusal.status === 404
+      ? ErrorTypes.TeamDoesNotExist
+      : ErrorTypes.Unspecified,
+  message: refusal.message,
+});
+
 export const permissionsCreate = createHandler<PermissionsCreatePayload>(
   {
     schema: permissionsCreateSchema,
@@ -124,8 +200,11 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
     permissionTarget: permissionsTarget,
   },
   async ({ value, socket, appStores, stores, config, callback }) => {
-    let { permission, ownerId } = value;
-    const { notification } = value;
+    const { permission, notification } = value;
+    const ownerId =
+      value.ownerId == null || value.ownerId === ""
+        ? socket.userId
+        : value.ownerId;
     if (socket.toolGrantId != null && notifies(notification)) {
       callback({
         error: { type: ErrorTypes.NoPermission, message: toolNotifyMessage },
@@ -148,34 +227,20 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
       p.granteeId = permission.granteeId;
     }
 
-    // Validate grantee exists (for user/team/org)
+    // A user, team or org: it must exist, and is told
     const realGrantee =
       permission.granteeType === GranteeType.USER ||
       permission.granteeType === GranteeType.ORG ||
       permission.granteeType === GranteeType.TEAM;
+    // On a data node, main checks the grantee once the permission is here
     let grantee: Pick<TeamRecord, "admins" | "members"> | null = null;
-    if (realGrantee) {
-      // Wherever it lives; a user's primary team has their ID
-      const granteeResult = await stores.teams.getMany([permission.granteeId!]);
-      if (!granteeResult.success) {
-        callback({
-          error: dbErrorToApiError(
-            granteeResult.error,
-            "Error looking up grantee",
-          ),
-        });
+    if (realGrantee && config.node == null) {
+      const found = await granteeTeam(stores, permission.granteeId!);
+      if (!found.success) {
+        callback({ error: found.error });
         return;
       }
-      grantee = granteeResult.value.get(permission.granteeId!) ?? null;
-      if (!grantee) {
-        callback({
-          error: {
-            type: ErrorTypes.TeamDoesNotExist,
-            message: `Grantee with this ID does not exist.`,
-          },
-        });
-        return;
-      }
+      grantee = found.value;
     }
 
     // Insert permission
@@ -189,43 +254,39 @@ export const permissionsCreate = createHandler<PermissionsCreatePayload>(
       });
       return;
     }
-    p.id = insertResult.value;
+    const id = insertResult.value;
 
-    // Track granted permission + notify
-    if (realGrantee) {
-      if (ownerId == null || ownerId === "") {
-        ownerId = socket.userId;
-      }
-      // Stored with the grantee
-      const grantInsertResult = await stores.grantedPermissions.insert({
-        granteeId: p.granteeId as string,
-        ownerId: ownerId,
+    if (realGrantee && config.node != null) {
+      const granted = await config.node.grant({
+        userId: socket.userId,
         appId: socket.appId,
-        permissionId: p.id as string,
+        ownerId,
+        permissionId: id,
+        granteeId: permission.granteeId!,
+        notification,
       });
-      if (!grantInsertResult.success) {
-        callback({
-          error: dbErrorToApiError(
-            grantInsertResult.error,
-            "Error creating granted permission",
-          ),
-        });
+      if (!granted.success) {
+        // Not indexed: not kept either
+        await appStores.permissions.delete(id);
+        callback({ error: fromMain(granted.error) });
         return;
       }
-
-      if (notification) {
-        await notifyPermissionGranted({
-          stores,
-          config,
-          ownerId,
-          appId: socket.appId,
-          callerId: socket.userId,
-          grantee: grantee!,
-          notification,
-        });
+    } else if (realGrantee) {
+      const indexed = await indexGrant(stores, config, {
+        granteeId: permission.granteeId!,
+        grantee: grantee!,
+        ownerId,
+        appId: socket.appId,
+        permissionId: id,
+        callerId: socket.userId,
+        notification,
+      });
+      if (!indexed.success) {
+        callback({ error: indexed.error });
+        return;
       }
     }
-    callback({ id: p.id as string });
+    callback({ id });
   },
 );
 
@@ -236,7 +297,7 @@ export const permissionsDelete = createHandler<PermissionsDeletePayload>(
     permissionType: "delete",
     permissionTarget: permissionsTarget,
   },
-  async ({ value, socket, appStores, stores, callback }) => {
+  async ({ value, socket, appStores, stores, config, callback }) => {
     let { permissionId, ownerId } = value;
 
     // Verify the permission exists and is accessible under the scoped store
@@ -263,18 +324,30 @@ export const permissionsDelete = createHandler<PermissionsDeletePayload>(
     // delete all associated granted permissions, stored with the grantee
     const granteeId = existingResult.value.granteeId;
     const grant = { ownerId, appId: socket.appId, permissionId };
-    const deleteGrantedResult =
-      granteeId != null && granteeId !== ""
+    const hasGrantee = granteeId != null && granteeId !== "";
+    if (config.node != null) {
+      // On a data node: the index is on main
+      const ungranted = await config.node.ungrant({
+        ...grant,
+        ...(hasGrantee && { granteeId }),
+      });
+      if (!ungranted.success) {
+        callback({ error: fromMain(ungranted.error) });
+        return;
+      }
+    } else {
+      const deleteGrantedResult = hasGrantee
         ? await stores.grantedPermissions.deleteOf(granteeId, grant)
         : await stores.grantedPermissions.deleteEverywhere(grant);
-    if (!deleteGrantedResult.success) {
-      callback({
-        error: dbErrorToApiError(
-          deleteGrantedResult.error,
-          "Error deleting granted permissions",
-        ),
-      });
-      return;
+      if (!deleteGrantedResult.success) {
+        callback({
+          error: dbErrorToApiError(
+            deleteGrantedResult.error,
+            "Error deleting granted permissions",
+          ),
+        });
+        return;
+      }
     }
 
     // delete permission

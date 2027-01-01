@@ -16,6 +16,12 @@ import type { CollectionDB } from "../db/collection/types.ts";
 import type { TableDB } from "../db/table/types.ts";
 import type { AppDbStores } from "../appdb/types.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
+import {
+  dataRefusal,
+  isDataEvent,
+  isLinkCreate,
+  linksElsewhereMessage,
+} from "../node/node.ts";
 import type { Result } from "../types/result.ts";
 import type { DbError } from "../types/db-error.ts";
 import { reservedCollectionName } from "../db/names.ts";
@@ -142,6 +148,24 @@ async function checkAndOpenAppDb<
       ? options.permissionTarget(value)
       : options.permissionTarget;
 
+  // Not this server's data: a data node's owners, or the user's own elsewhere
+  const link = config.node == null && isLinkCreate(options.event);
+  const refusal =
+    config.node != null || isDataEvent(options.event) || link
+      ? await dataRefusal(
+          config,
+          socket.userId,
+          value.ownerId,
+          socket.dataAt ?? null,
+        )
+      : null;
+  if (refusal != null) {
+    callback({
+      error: link ? { ...refusal, message: linksElsewhereMessage } : refusal,
+    });
+    return null;
+  }
+
   const request = {
     userId: socket.userId,
     appId: socket.appId,
@@ -161,7 +185,8 @@ async function checkAndOpenAppDb<
 
   // 4. Storage quota check, after the permission check: refused writes
   // must not fill the owner's count
-  if (options.checkStorageQuota === true) {
+  // A data node keeps its owners' data with no limits of this server's
+  if (options.checkStorageQuota === true && config.node == null) {
     const spaceResult = await checkStorageQuota(
       stores,
       socket.userId,
@@ -178,7 +203,7 @@ async function checkAndOpenAppDb<
   }
 
   // 4b. Blob storage quota check
-  if (options.checkBlobStorageQuota === true) {
+  if (options.checkBlobStorageQuota === true && config.node == null) {
     const blobResult = await checkBlobStorageQuota(
       stores,
       socket.userId,
