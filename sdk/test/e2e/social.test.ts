@@ -114,4 +114,16 @@ describe("Social API", () => {
     ).rejects.toThrow("does not exist");
     expect(emit).toHaveBeenCalledTimes(2);
   });
+
+  it("peeks at users got this session, without a call", async () => {
+    const a = await createTestClient({ name: "Ana" });
+    const fresh = await createTestClient();
+    expect(fresh.bzr.social.peekUser(a.userId)).toBeNull();
+    await fresh.bzr.social.getUsers([a.userId]);
+    expect(fresh.bzr.social.peekUser(a.userId)?.name).toBe("Ana");
+    await vi.waitFor(() => expect(fresh.bzr.auth.user).not.toBeNull());
+    expect(fresh.bzr.social.peekUser(fresh.userId)).toEqual(
+      fresh.bzr.auth.user,
+    );
+  });
 });

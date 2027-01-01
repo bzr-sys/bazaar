@@ -18,6 +18,8 @@ export class SocialAPI {
 
   /** Users fetched by ID this session, as the first answer showed them */
   private users = new Map<string, Promise<User>>();
+  /** The users of {@link users} that arrived */
+  private known = new Map<string, User>();
 
   /** Apps get this from `BazaarApp`. @hidden */
   constructor(api: API, me: () => User | null = () => null) {
@@ -28,6 +30,30 @@ export class SocialAPI {
   /** Drops the users fetched: the user logged out. @hidden */
   forget(): void {
     this.users.clear();
+    this.known.clear();
+  }
+
+  /** Keeps a user being fetched; a failure isn't kept */
+  private keep(id: string, user: Promise<User>): void {
+    this.users.set(id, user);
+    user.then(
+      (u) => {
+        if (this.users.get(id) === user) this.known.set(id, u);
+      },
+      () => {
+        if (this.users.get(id) === user) this.users.delete(id);
+      },
+    );
+  }
+
+  /**
+   * The user with this ID, if {@link getUser} or {@link getUsers} got them
+   * this session, or it's the logged in user; else null. Synchronous, no call.
+   */
+  peekUser(userId: string): User | null {
+    const me = this.me();
+    if (me?.id === userId) return me;
+    return this.known.get(userId) ?? null;
   }
 
   /**
@@ -93,9 +119,7 @@ export class SocialAPI {
     let user = this.users.get(id);
     if (user === undefined) {
       user = this.api.usersGet({ userId: id }).then((res) => res.data);
-      this.users.set(id, user);
-      // A failure isn't kept
-      user.catch(() => this.users.delete(id));
+      this.keep(id, user);
     }
     return user;
   }
@@ -126,8 +150,7 @@ export class SocialAPI {
           }
           return u;
         });
-        this.users.set(id, user);
-        user.catch(() => this.users.delete(id));
+        this.keep(id, user);
       }
     }
     const users = await Promise.all(

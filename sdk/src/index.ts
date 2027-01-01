@@ -333,11 +333,39 @@ export class BazaarApp {
     if (completing) this.authFlow.onLoginStart();
     // The next user of this browser doesn't get this one's pushes
     const { push } = this.notifications;
+    this.beforeLogOut(async () => {
+      if (
+        push.supported() &&
+        globalThis.Notification.permission === "granted"
+      ) {
+        await push.disable();
+      }
+    });
     this.authFlow.onLogOut = () =>
-      push.supported() && globalThis.Notification.permission === "granted"
-        ? push.disable()
-        : undefined;
+      this.logOutSteps.size === 0
+        ? undefined
+        : Promise.allSettled([...this.logOutSteps].map((f) => f())).then(
+            () => {},
+          );
     this.authFlow.onLoggedOut = () => this.closeConnections();
+  }
+
+  /** What runs on logout before the reload or the connections close */
+  private logOutSteps = new Set<() => Promise<void>>();
+
+  /**
+   * Runs `f` on every logout (also of a refused user) after `auth` turned
+   * `loggedOut`, and waits for it, at most 2 seconds, before the page reloads
+   * or, with `reloadOnLogOut: false`, the connections close. For the SDK's
+   * own parts, e.g. clearing what it keeps on the device.
+   * @returns A function that stops it
+   * @hidden
+   */
+  beforeLogOut(f: () => Promise<void>): () => void {
+    this.logOutSteps.add(f);
+    return () => {
+      this.logOutSteps.delete(f);
+    };
   }
 
   /** A token and its server are stored */

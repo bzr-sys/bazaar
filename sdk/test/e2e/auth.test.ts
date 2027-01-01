@@ -459,6 +459,26 @@ describe("Auth state", () => {
       );
     });
 
+    it("waits for the SDK's own steps before closing, with the user gone", async () => {
+      await popupLogin(newApp());
+      const app = newApp({ reloadOnLogOut: false });
+      await vi.waitFor(() => expect(app.isConnected()).toBe(true));
+      await app.social.getUsers([app.auth.user!.id, "nobody"]);
+      const seen: unknown[] = [];
+      let finish!: () => void;
+      app.beforeLogOut(async () => {
+        seen.push(app.auth.status, app.isConnected());
+        await new Promise<void>((resolve) => (finish = resolve));
+      });
+
+      app.logOut();
+      await vi.waitFor(() => expect(seen).toEqual(["loggedOut", true]));
+      await new Promise((r) => setTimeout(r, 200));
+      expect(app.isConnected()).toBe(true);
+      finish();
+      await vi.waitFor(() => expect(app.isConnected()).toBe(false));
+    });
+
     it("and logging in again works", async () => {
       await popupLogin(newApp());
       const app = newApp({ reloadOnLogOut: false });
