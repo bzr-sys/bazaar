@@ -1,3 +1,4 @@
+import { tellPeers } from "../peer/home.ts";
 import type { OtherUser } from "../types/index.ts";
 import type {
   ApiUsageContext,
@@ -251,13 +252,26 @@ async function describeOwner(
     : { kind: "team", ownerName: team.name, orgName };
 }
 
+export const nameAtHomeMessage =
+  "Your name is set at your own server: change it there";
+
 /**
  * Update your user info
  * Request body is {name}
  */
 export const updateMyself = createRestHandler(
   { schema: updateMyselfSchema },
-  async ({ value, userId, stores, res }) => {
+  async ({ value, userId, stores, config, res }) => {
+    const me = await stores.users.account(userId);
+    if (!me.success) {
+      res.status(500).json({ message: me.error.message });
+      return;
+    }
+    // A peer's user: their name follows their own server's
+    if (me.value?.home != null) {
+      res.status(403).json({ message: nameAtHomeMessage });
+      return;
+    }
     if (
       sendResult(
         res,
@@ -265,6 +279,11 @@ export const updateMyself = createRestHandler(
       ) === null
     )
       return;
+    // The peers they're logged in at
+    void tellPeers(config, userId, "users.update", {
+      userId,
+      name: value.name,
+    });
 
     res.send({ message: "Successfully updated your user info" });
   },
@@ -288,6 +307,8 @@ export const logoutEverywhere = createRestHandler(
     }
     // Every app's and tool's socket, here and on other servers
     await closeRevoked(config, { userId });
+    // And the logins at peers this server logged them in at
+    void tellPeers(config, userId, "sessions.close", { userId });
     res.status(204).end();
   },
 );

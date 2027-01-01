@@ -46,11 +46,13 @@ export async function fillClaims(
       );
       if (!claimed.success) return claimed;
     }
-    const key = emailKey(user.email);
-    const emailClaimed = await claim(emails.value, key, () =>
-      stores.emails.insert({ id: key, userId: user.id }),
-    );
-    if (!emailClaimed.success) return emailClaimed;
+    if (user.email != null) {
+      const key = emailKey(user.email);
+      const emailClaimed = await claim(emails.value, key, () =>
+        stores.emails.insert({ id: key, userId: user.id }),
+      );
+      if (!emailClaimed.success) return emailClaimed;
+    }
   }
 
   const orgs = await stores.orgs.getAll();

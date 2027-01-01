@@ -23,7 +23,8 @@ export interface UsageFields {
 /** users */
 export interface UserRecord extends UsageFields {
   id: string;
-  email: string;
+  /** None for a peer's user (`home`) */
+  email?: string;
   handle?: string;
   name?: string;
   createdAt: string | Date;
@@ -31,6 +32,11 @@ export interface UserRecord extends UsageFields {
   lastLogin?: string | Date;
   workosUserId?: string;
   authProvider?: string;
+  /**
+   * The peer server whose user this is (its URL): their account is there,
+   * this server knows them by their handle `name@host` and has no email
+   */
+  home?: string;
 }
 
 /** teams: a team owns an app, can be personal or can have multiple users */
@@ -66,6 +72,27 @@ export interface DomainRecord {
   dnsRecords: import("../email/types.ts").DnsRecord[];
   verifiedAt?: string;
   createdAt: string;
+}
+
+/** registry: the registry this server joined (peer/registry.ts) */
+export interface RegistryRecord {
+  /** Its URL (`serverId`) */
+  id: string;
+  joinedAt: string | Date;
+}
+
+/**
+ * vouches: this server logged one of its users in at a peer
+ * (peer/provider.ts), so it tells that peer when the user's logins end or
+ * their name changes (peer/home.ts)
+ */
+export interface VouchRecord {
+  /** `<userId> <peer URL>` */
+  id: string;
+  userId: string;
+  peer: string;
+  /** The peer hasn't taken the user's logins ending yet */
+  closeWanted?: boolean;
 }
 
 /** handles: one row per user or org handle, so a handle can't be taken twice */

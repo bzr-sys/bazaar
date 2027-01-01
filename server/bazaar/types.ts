@@ -8,8 +8,15 @@ import type { BazaarStores } from "./stores.ts";
 /** What the stores tell of another user */
 export type UserSummary = Pick<
   UserRecord,
-  "id" | "handle" | "name" | "email" | "emailVerified"
+  "id" | "handle" | "name" | "email" | "emailVerified" | "home"
 >;
+
+/**
+ * A user who signed up: their email verified, or their own server (a peer)
+ * vouched for them. Others are only a row (an invite, say)
+ */
+export const signedUp = (u: Pick<UserSummary, "emailVerified" | "home">) =>
+  u.emailVerified || u.home != null;
 
 /** What an access token grants */
 export type SessionGrant = Pick<

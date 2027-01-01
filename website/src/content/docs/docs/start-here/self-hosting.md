@@ -31,16 +31,26 @@ The server reads `.env` from its working directory (`/app` in the image). Create
 # Signs file URLs and download links: your own random secret, 32+ characters
 FILE_URL_SECRET=...
 
-# Login
-WORKOS_API_KEY=...
-WORKOS_CLIENT_ID=...
-WORKOS_REDIRECT_URI=https://bazaar.example.com/auth/callback
+# Login: any OpenID Connect provider
+OIDC_ISSUER=https://id.example.com             # serves /.well-known/openid-configuration
+OIDC_CLIENT_ID=...
+OIDC_CLIENT_SECRET=...                        # none for a public client
+OIDC_REDIRECT_URI=https://bazaar.example.com/auth/callback   # register it at the provider,
+                                                          # and https://bazaar.example.com/ for after logout
+# or WorkOS AuthKit instead (not both)
+# WORKOS_API_KEY=...
+# WORKOS_CLIENT_ID=...
+# WORKOS_REDIRECT_URI=https://bazaar.example.com/auth/callback
 
 # Email
 EMAIL_PROVIDER=resend          # or brevo
 RESEND_KEY=...                 # or BREVO_KEY
 EMAIL_FROM=bazaar@example.com
 USER_EMAIL_FROM=users@example.com
+
+# Optional: let users of other Bazaar servers log in here, and yours there
+PUBLIC_URL=https://bazaar.example.com
+SERVER_PRIVATE_KEY=...                     # PKCS#8 PEM of an EC P-256 key; secret
 
 # Optional
 DASHBOARD_URL=https://bazaar.example.com   # linked in invite emails
@@ -65,6 +75,20 @@ Make the file URL secret with OpenSSL. Changing it ends the file URLs handed out
 ```bash
 openssl rand -hex 32
 ```
+
+Make the private key with OpenSSL. Keep it secret, and keep it: peers trust this server by its public half.
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256
+```
+
+Servers find each other through a registry. Set `PUBLIC_URL` and `SERVER_PRIVATE_KEY`, get a one-time code from the registry, then run in the server's container (it reads the same `.env` and database):
+
+```bash
+docker exec bazaar node server/register.ts https://registry.example <code>
+```
+
+This joins the registry and lists your users there: their handle as `name@your-server` and a hash of their email, never the email. Users who sign up later are listed as they do. From then on, users of the registry's other servers log in here with "Account on another server?" on the sign-in page, by their email, `name@their-server` or their server, and your users log in there the same way. A user's account stays on their own server, which tells the other only their handle and name. Servers talk to each other directly; the registry only says which servers are in it, and on which one each account is. Without a registry, a server federates with no one.
 
 The server starts in production mode unless `NODE_ENV` is `development`. In production mode it refuses the example secrets and passwords published in the repo.
 

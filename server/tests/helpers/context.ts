@@ -124,6 +124,7 @@ export function createTestContext(opts: TestContextOptions) {
       watchdog: mockWatchdog(),
       email: mockEmail,
       fileUrlSecret,
+      getDataLocation: async () => undefined,
     } as unknown as ServerConfig;
 
     ctx = { dbs, stores, appData, db, serverConfig };

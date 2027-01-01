@@ -11,6 +11,7 @@ import type {
   GrantedPermissionsDeletePayload,
 } from "../types/payloads.ts";
 import { createHandler, refuseOverSubscriptionCap } from "./handler-factory.ts";
+import { permissionOnNode } from "../node/main.ts";
 
 // ---------------------------------------------------------------------------
 // Joi schemas
@@ -77,7 +78,7 @@ export const grantedPermissionsList =
       permissionType: "read",
       permissionTarget: permissionsTarget,
     },
-    async ({ value, socket, stores, callback }) => {
+    async ({ value, socket, stores, config, callback }) => {
       let { ownerId } = value;
       const query = queryFromPayload(value);
 
@@ -109,7 +110,10 @@ export const grantedPermissionsList =
       for (const p of grantedPermissions) {
         // In the owner's app DB
         const permResult = await stores.grantedPermissions.permission(p);
-        const permission = permResult.success ? permResult.value : null;
+        // Its owner's data may be on a data node
+        const permission = permResult.success
+          ? (permResult.value ?? (await permissionOnNode(config, p)))
+          : null;
         // TODO if (!permission){clean up granted permission}
         if (permission != null) {
           // Permission filter
@@ -146,7 +150,7 @@ export const grantedPermissionsSubscribe =
       permissionType: "read",
       permissionTarget: permissionsTarget,
     },
-    async ({ value, socket, stores, callback }) => {
+    async ({ value, socket, stores, config, callback }) => {
       let { ownerId } = value;
       const query = queryFromPayload(value);
 
@@ -181,12 +185,17 @@ export const grantedPermissionsSubscribe =
         if (changes != null) {
           void (async () => {
             if (changes.newDoc) {
-              const permResult = await stores.grantedPermissions.permission({
+              const ref = {
                 ownerId: changes.newDoc.ownerId as string,
                 appId: changes.newDoc.appId as string,
                 permissionId: changes.newDoc.permissionId as string,
-              });
-              const permission = permResult.success ? permResult.value : null;
+              };
+              const permResult =
+                await stores.grantedPermissions.permission(ref);
+              // Its owner's data may be on a data node
+              const permission = permResult.success
+                ? (permResult.value ?? (await permissionOnNode(config, ref)))
+                : null;
 
               if (permission != null) {
                 // Permission filter
