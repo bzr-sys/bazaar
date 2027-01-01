@@ -8,14 +8,17 @@ import type http from "http";
 import type { AddressInfo } from "net";
 import jwt from "jsonwebtoken";
 import { io, type Socket } from "socket.io-client";
+import type { Server as SocketServer } from "socket.io";
 
 import { server } from "../server.ts";
 import {
   accessTokenType,
+  endedLoginMessage,
   invalidServerTokenMessage,
   issuerKeys,
   issueServerToken,
   noServerTokensMessage,
+  SERVER_TOKEN_TTL_S,
   serverKey,
   tokenExchangeGrant,
   untrustedIssuerMessage,
@@ -36,6 +39,7 @@ import { loginToken } from "./helpers/login.ts";
 const user = "st-user";
 const other = "st-other";
 const unfinished = "st-unfinished";
+const leaver = "st-leaver";
 const appId = "st-app";
 
 const listen = (s: http.Server) =>
@@ -59,8 +63,11 @@ for (const { factory, name } of getDbCases()) {
     const configs: Record<string, ServerConfig> = {};
     const sockets: Socket[] = [];
     let keyA: ServerKey;
+    /** Runs at B as a socket connects, after core's authentication */
+    let whileConnecting = async () => {};
 
-    const appToken = async (userId: string, token: string) => {
+    /** An app login's ID */
+    const appLogin = async (userId: string, token: string) => {
       const { stores } = ctx();
       unwrap(
         await stores.sessions.insert({
@@ -71,6 +78,11 @@ for (const { factory, name } of getDbCases()) {
           created: new Date(),
         }),
       );
+      return unwrap(await stores.sessions.byAccessTokenHash(hashSecret(token)))!
+        .id;
+    };
+    const appToken = async (userId: string, token: string) => {
+      await appLogin(userId, token);
       return token;
     };
 
@@ -79,6 +91,7 @@ for (const { factory, name } of getDbCases()) {
       await seedUser(db, user);
       await seedUser(db, other);
       await seedUser(db, unfinished, { handle: null });
+      await seedUser(db, leaver);
       keyA = unwrap(serverKey());
       for (const n of ["a", "b", "c", "d"] as const) {
         const config = {
@@ -87,7 +100,13 @@ for (const { factory, name } of getDbCases()) {
           getDataLocation: async () => undefined,
           ...(n !== "d" && { publicUrl: () => urls[n] }),
           ...(n === "a" && { serverKey: keyA }),
-          ...(n === "b" && { trustsIssuer: (iss: string) => iss === urls.a }),
+          ...(n === "b" && {
+            trustsIssuer: (iss: string) => iss === urls.a,
+            extensions: {
+              socket: (io: SocketServer) =>
+                io.use((_, next) => void whileConnecting().then(() => next())),
+            },
+          }),
         } as ServerConfig;
         configs[n] = config;
         servers[n] = server(config);
@@ -356,6 +375,111 @@ for (const { factory, name } of getDbCases()) {
         401,
         wrongAudienceMessage,
       ]);
+    });
+
+    it("refuses server tokens of a login that ended, on a socket, REST and a refresh", async () => {
+      const sid = await appLogin(leaver, "st-login-8");
+      const token = await tokenFor(urls.b, "st-login-8");
+      const socket = (await connect(urls.b, token)) as Socket;
+      const kept = await tokenFor(
+        urls.b,
+        await appToken(leaver, "st-login-8b"),
+      );
+
+      // B hears the login ended (from A, through the deployment), while a
+      // refresh is on its way
+      configs.b.endedLogins!.add({ userId: leaver, appId, sessionId: sid });
+      expect(
+        await call(socket, "v1:refreshToken", {
+          token: await tokenFor(urls.b, "st-login-8"),
+        }),
+      ).toMatchObject({ error: { message: endedLoginMessage } });
+      await configs.b.disconnectRevoked!({
+        userId: leaver,
+        appId,
+        sessionId: sid,
+      });
+      await vi.waitFor(() => expect(socket.connected).toBe(false));
+
+      // The SDK comes back with the token it holds
+      expect(await connect(urls.b, token)).toBe(endedLoginMessage);
+      const rest = await request(urls.b)
+        .get(`/sdk-api/v1/files/no-such-file?ownerId=${leaver}`)
+        .set("Authorization", `Bearer ${token}`);
+      expect([rest.status, rest.body.message]).toEqual([
+        401,
+        endedLoginMessage,
+      ]);
+      // The user's other login is another
+      expect(typeof (await connect(urls.b, kept))).not.toBe("string");
+    });
+
+    it("closes a socket whose login ended while it connected", async () => {
+      const sid = await appLogin(leaver, "st-login-10");
+      whileConnecting = async () => {
+        await configs.b.disconnectRevoked!({
+          userId: leaver,
+          appId,
+          sessionId: sid,
+        });
+      };
+      const socket = await connect(
+        urls.b,
+        await tokenFor(urls.b, "st-login-10"),
+      );
+      whileConnecting = async () => {};
+      expect(typeof socket).not.toBe("string");
+      await vi.waitFor(() => expect((socket as Socket).connected).toBe(false));
+    });
+
+    it("after logging out everywhere, tokens from before are refused, new logins' taken", async () => {
+      const { stores } = ctx();
+      const subject = await appToken(leaver, "st-login-9");
+      const atA = await tokenFor(urls.a, subject);
+      const atB = await tokenFor(urls.b, subject);
+      const others = await tokenFor(
+        urls.b,
+        await appToken(other, "st-login-9b"),
+      );
+
+      const out = await request(urls.a)
+        .post("/api/v1/users/logout-everywhere")
+        .set("Authorization", `Bearer ${await loginToken(stores, leaver)}`);
+      expect(out.status).toBe(204);
+      // The issuer itself, then B as the deployment tells it
+      expect(await connect(urls.a, atA)).toBe(endedLoginMessage);
+      await configs.b.disconnectRevoked!({ userId: leaver });
+      // Then of another user's other app: theirs holds, and B still knows
+      await configs.b.disconnectRevoked!({
+        userId: other,
+        appId: "st-other-app",
+      });
+      expect(typeof (await connect(urls.b, others))).not.toBe("string");
+      expect(await connect(urls.b, atB)).toBe(endedLoginMessage);
+
+      // Logging in again (next second: tokens say when in seconds)
+      await new Promise((r) => setTimeout(r, 1005 - (Date.now() % 1000)));
+      const again = await tokenFor(
+        urls.b,
+        await appToken(leaver, "st-login-9c"),
+      );
+      expect(typeof (await connect(urls.b, again))).not.toBe("string");
+    });
+
+    it("refuses a token meant to hold longer than server tokens do", async () => {
+      const long = issueServerToken(
+        keyA,
+        {
+          iss: urls.a,
+          aud: urls.b,
+          sub: user,
+          app: appId,
+          scope: "data:read data:write",
+          sid: "s",
+        },
+        SERVER_TOKEN_TTL_S + 60,
+      ).token;
+      expect(await connect(urls.b, long)).toBe(invalidServerTokenMessage);
     });
 
     it("users table is where the user still has to be", async () => {
