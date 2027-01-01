@@ -14,6 +14,7 @@ import {
   jwksPath,
   serverKey,
   serverTokenLogin,
+  endedLogins,
 } from "./oauth2/signed.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
@@ -321,7 +322,11 @@ export const server = function (config: ServerConfig): http.Server {
   config.disconnectUser = (userId) => {
     disconnect(io.sockets.adapter.rooms.get(`user:${userId}`) ?? []);
   };
+  config.endedLogins ??= endedLogins();
+  const ended = config.endedLogins;
   config.disconnectRevoked = ({ userId, appId, sessionId }) => {
+    // Their server tokens, which the SDK would reconnect with
+    ended.add({ userId, appId, sessionId });
     const ids = [...(io.sockets.adapter.rooms.get(`user:${userId}`) ?? [])];
     disconnect(
       ids.filter((id) => {

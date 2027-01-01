@@ -81,4 +81,52 @@ export const mutants: Mutant[] = [
     "? age > REFETCH_MS || entry.error == null",
     "? true",
   ],
+  [
+    "a login that ended here isn't remembered",
+    "server.ts",
+    "    ended.add({ userId, appId, sessionId });\n",
+    "",
+  ],
+  [
+    "a token of an ended login is taken",
+    "oauth2/signed.ts",
+    "if (config.endedLogins?.has(claims) === true) {",
+    "if (false) {",
+  ],
+  [
+    "an ended login is forgotten at the next",
+    "oauth2/signed.ts",
+    "ended = ended.filter((e) => now - e.at <= SERVER_TOKEN_TTL_S * 1000);",
+    "ended = [];",
+  ],
+  [
+    "an ended login ends the tokens of every user",
+    "oauth2/signed.ts",
+    "          e.userId === claims.sub &&\n",
+    "",
+  ],
+  [
+    "an ended app ends the user's other apps",
+    "oauth2/signed.ts",
+    "          (e.appId === undefined || e.appId === claims.app) &&\n",
+    "",
+  ],
+  [
+    "an ended login ends the user's other logins",
+    "oauth2/signed.ts",
+    "          (e.sessionId === undefined || e.sessionId === claims.sid) &&\n",
+    "",
+  ],
+  [
+    "logging out everywhere refuses the logins after",
+    "oauth2/signed.ts",
+    "          claims.iat * 1000 <= e.at,",
+    "          true,",
+  ],
+  [
+    "a token meant to hold longer than ended logins are kept is taken",
+    "oauth2/signed.ts",
+    "    payload.exp - payload.iat > SERVER_TOKEN_TTL_S\n",
+    "    false\n",
+  ],
 ];
