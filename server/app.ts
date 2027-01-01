@@ -71,10 +71,11 @@ if (fileUrlSecret.length < 32) {
   process.exit(1);
 }
 
-// Signs server tokens (oauth2/signed.ts). Unset: a new key per start
-const signingKey = serverKey(process.env.TOKEN_SIGNING_KEY);
+// This server's private key: signs server tokens (oauth2/signed.ts). Unset:
+// a new key per start
+const signingKey = serverKey(process.env.SERVER_PRIVATE_KEY);
 if (!signingKey.success) {
-  startupLogger.fatal(`TOKEN_SIGNING_KEY: ${signingKey.error.message}`);
+  startupLogger.fatal(`SERVER_PRIVATE_KEY: ${signingKey.error.message}`);
   process.exit(1);
 }
 
