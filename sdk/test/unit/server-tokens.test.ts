@@ -181,12 +181,12 @@ describe("a connection to another server", () => {
     expect(socket.emitted).toEqual([]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(socket.emitted).toEqual([
-      ["v1:refreshToken", { token: "server-token-2" }],
+      ["v1:serverToken:renew", { token: "server-token-2" }],
     ]);
     // And again, from the new one's expiry
     await vi.advanceTimersByTimeAsync(8 * 60_000);
     expect(socket.emitted.at(-1)).toEqual([
-      "v1:refreshToken",
+      "v1:serverToken:renew",
       { token: "server-token-3" },
     ]);
     expect(asked).toHaveLength(3);
