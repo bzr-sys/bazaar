@@ -13,6 +13,8 @@ import { createLocalStores } from "./bazaar/local.ts";
 import type { DBFactory } from "./db/factory/types.ts";
 import { checkSpace } from "./utils/space.ts";
 import { devSecretSettings, isProductionMode } from "./utils/dev-secrets.ts";
+import { serverKey } from "./oauth2/signed.ts";
+import { nodeLink, SIZES_EVERY_MS } from "./node/node.ts";
 import { envType } from "./utils/names.ts";
 import {
   logger,
@@ -69,6 +71,35 @@ if (fileUrlSecret.length < 32) {
   startupLogger.fatal("Please set FILE_URL_SECRET, 32 or more characters");
   process.exit(1);
 }
+
+// This server's private key: signs server tokens and this server's calls
+// (oauth2/signed.ts). Unset: a new key per start
+const signingKey = serverKey(process.env.SERVER_PRIVATE_KEY);
+if (!signingKey.success) {
+  startupLogger.fatal(`SERVER_PRIVATE_KEY: ${signingKey.error.message}`);
+  process.exit(1);
+}
+
+const envValue = (name: string) => {
+  const value = process.env[name];
+  return value != null && value !== "" ? value : undefined;
+};
+// This server's own URL: issuer and audience of server tokens. None without it
+const publicUrl = envValue("PUBLIC_URL");
+// Set: this server is a data node of that main server (node/node.ts)
+const mainServerUrl = envValue("MAIN_SERVER_URL");
+if (mainServerUrl != null && publicUrl == null) {
+  startupLogger.fatal("MAIN_SERVER_URL: a data node needs its PUBLIC_URL");
+  process.exit(1);
+}
+const node =
+  mainServerUrl != null
+    ? nodeLink({
+        main: mainServerUrl,
+        self: () => publicUrl,
+        key: signingKey.value,
+      })
+    : undefined;
 
 if (isProductionMode(process.env)) {
   const published = devSecretSettings(process.env, { fileUrlSecret });
@@ -142,6 +173,41 @@ const workosConfig =
       }
     : undefined;
 
+// Or any OpenID Connect provider (optional)
+const oidcIssuer = process.env.OIDC_ISSUER;
+const oidcClientId = process.env.OIDC_CLIENT_ID;
+const oidcRedirectUri = process.env.OIDC_REDIRECT_URI;
+const oidcConfig =
+  oidcIssuer != null &&
+  oidcIssuer !== "" &&
+  oidcClientId != null &&
+  oidcClientId !== "" &&
+  oidcRedirectUri != null &&
+  oidcRedirectUri !== ""
+    ? {
+        issuer: oidcIssuer,
+        clientId: oidcClientId,
+        clientSecret:
+          process.env.OIDC_CLIENT_SECRET === ""
+            ? undefined
+            : process.env.OIDC_CLIENT_SECRET,
+        redirectUri: oidcRedirectUri,
+      }
+    : undefined;
+const oidcSet = [oidcIssuer, oidcClientId, oidcRedirectUri].filter(
+  (v) => v != null && v !== "",
+).length;
+if (oidcSet > 0 && oidcConfig == null) {
+  startupLogger.fatal(
+    "Set all of OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_REDIRECT_URI, or none",
+  );
+  process.exit(1);
+}
+if (oidcConfig != null && workosConfig != null) {
+  startupLogger.fatal("Set either WORKOS_* or OIDC_*, not both");
+  process.exit(1);
+}
+
 const devLoginSecret =
   process.env.DEV_LOGIN_SECRET !== undefined &&
   process.env.DEV_LOGIN_SECRET !== ""
@@ -194,7 +260,8 @@ void (async () => {
 
   const local = createLocalStores(bazaar);
   // Links open app DBs through `appData`, made from the stores below
-  const stores = createBazaarStores(local, () => appData);
+  // A data node asks its main server what that keeps
+  const stores = createBazaarStores(local, () => appData, node?.route);
   const filled = await fillClaims(local);
   if (!filled.success) {
     migrationLogger.fatal({ error: filled.error }, "Claims fill error");
@@ -217,15 +284,25 @@ void (async () => {
     );
   }
 
-  // Workers
-  const checkDbSpace = checkSpace(stores, appData);
-  setInterval(
-    () => {
-      spaceLogger.info("Check space started");
-      void checkDbSpace().then(() => spaceLogger.info("Check space done"));
-    },
-    60 * 60 * 1000,
-  ); // Every hour
+  // Workers. A data node tells its main server what its owners' data takes
+  if (node != null) {
+    setInterval(() => {
+      void node.reportSizes(appData).then((sent) => {
+        if (!sent.success) {
+          spaceLogger.error({ error: sent.error }, "Sizes report failed");
+        }
+      });
+    }, SIZES_EVERY_MS);
+  } else {
+    const checkDbSpace = checkSpace(stores, appData);
+    setInterval(
+      () => {
+        spaceLogger.info("Check space started");
+        void checkDbSpace().then(() => spaceLogger.info("Check space done"));
+      },
+      60 * 60 * 1000,
+    ); // Every hour
+  }
 
   // Blob storage
   const blobStores = blobStoresFromEnv();
@@ -253,10 +330,11 @@ void (async () => {
     process.env.RATE_LIMITS === "enforce" ? "enforce" : "log";
 
   // Counted calls and bytes are saved every minute, and on shutdown
-  const apiUsage = createApiUsage(stores);
-  const bytesServed = createBytesServed(stores);
+  // Not on a data node: its main server keeps no counts of it
+  const apiUsage = node == null ? createApiUsage(stores) : undefined;
+  const bytesServed = node == null ? createBytesServed(stores) : undefined;
   process.once("SIGTERM", () => {
-    void Promise.all([apiUsage.flush(), bytesServed.flush()]).finally(() =>
+    void Promise.all([apiUsage?.flush(), bytesServed?.flush()]).finally(() =>
       process.exit(0),
     );
   });
@@ -283,6 +361,7 @@ void (async () => {
         ? process.env.APP_VERSION
         : "VERSION_PLACEHOLDER",
     workos: workosConfig,
+    oidc: oidcConfig,
     devLoginSecret: devLoginSecret,
     blobStore: blobStores.files,
     publicBlobStore: blobStores.public,
@@ -296,6 +375,9 @@ void (async () => {
     apiUsage,
     bytesServed,
     getDataLocation: async () => undefined,
+    ...(publicUrl != null && { publicUrl: () => publicUrl }),
+    serverKey: signingKey.value,
+    node,
   };
   server(serverConfig).listen(port, () => {
     httpLogger.info({ port }, "Bazaar server running");

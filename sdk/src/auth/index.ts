@@ -12,6 +12,7 @@ import {
   tokenKeyName,
   namespacePrefix,
   apiUriKeyName,
+  dataUriKeyName,
 } from "../constants/index.js";
 
 /**
@@ -384,6 +385,7 @@ export class Auth {
 
     let oAuth2Token: OAuth2Token;
     let apiUri = this.bazaarUri;
+    let dataUri: string | null = null;
 
     try {
       const { code } = client.authorizationCode.validateResponse(uri, {
@@ -405,6 +407,8 @@ export class Auth {
       // The API to use from now on, when the server names one
       const named = (response as { api_uri?: unknown }).api_uri;
       if (typeof named === "string" && named !== "") apiUri = named;
+      const data = (response as { data_uri?: unknown }).data_uri;
+      dataUri = typeof data === "string" && data !== "" ? data : null;
     } catch (error) {
       await this.onLoginError(loginErrorMessage(error));
       return;
@@ -429,6 +433,9 @@ export class Auth {
 
     // Data and later calls go to the API the server named
     localStorage.setItem(apiUriKeyName, apiUri);
+    // The user's own data, when another server keeps it
+    if (dataUri === null) localStorage.removeItem(dataUriKeyName);
+    else localStorage.setItem(dataUriKeyName, dataUri);
 
     /**
      * Do after login actions
@@ -469,6 +476,7 @@ export class Auth {
     if (localStorage.getItem(tokenKeyName) !== null) {
       localStorage.removeItem(tokenKeyName);
       localStorage.removeItem(apiUriKeyName);
+      localStorage.removeItem(dataUriKeyName);
       const before = this.onLogOut?.();
       if (before === undefined) {
         location.reload();

@@ -4,6 +4,7 @@
  * permissions. Callers acting for a user use `openFor`, which returns the
  * DB, stores and tables already scoped; permission filters stay inside.
  */
+import { askingFor } from "../node/asking-for.ts";
 import type { DBFactory } from "../db/factory/types.ts";
 import type { TableDB } from "../db/table/types.ts";
 import type { BazaarStores } from "../bazaar/stores.ts";
@@ -75,7 +76,11 @@ export class AppData {
         ? this.acquire(dbName, caller.socketId, opts)
         : this.open(dbName, opts);
 
-    const result = await resolvePermissions(this.bazaar, open, req);
+    const owner =
+      req.ownerId == null || req.ownerId === "" ? userId : req.ownerId;
+    const result = await askingFor.run(owner, () =>
+      resolvePermissions(this.bazaar, open, req),
+    );
     if (!result.success) return result;
     const { appDb, permissionFilter, teamIds, groupIds } = result.value;
 

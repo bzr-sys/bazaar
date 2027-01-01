@@ -9,6 +9,7 @@ import {
   devLogin,
 } from "../controllers/workos-auth.ts";
 import { checkHandle, logout } from "../controllers/login.ts";
+import { initiateOidc, oidcCallback } from "../controllers/oidc-auth.ts";
 
 export const workosAuthRouter = (config: ServerConfig): express.Router => {
   const router = express.Router();
@@ -19,7 +20,13 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
     config.env !== envType.prod && config.devLoginSecret === undefined;
   router.get("/config", (_req, res) => {
     res.json({
-      method: config.workos ? "workos" : openDevLogin ? "dev" : "none",
+      method: config.workos
+        ? "workos"
+        : config.oidc
+          ? "oidc"
+          : openDevLogin
+            ? "dev"
+            : "none",
     });
   });
 
@@ -27,6 +34,11 @@ export const workosAuthRouter = (config: ServerConfig): express.Router => {
   if (config.workos) {
     router.get("/workos", initiateAuth(config));
     router.post("/callback", handleCallback(config));
+  }
+  // Or an OpenID Connect provider's
+  if (config.oidc) {
+    router.get("/oidc", initiateOidc(config));
+    router.post("/callback", oidcCallback(config));
   }
 
   // Profile completion (requires auth)

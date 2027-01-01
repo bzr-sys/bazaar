@@ -31,10 +31,16 @@ The server reads `.env` from its working directory (`/app` in the image). Create
 # Signs file URLs and download links: your own random secret, 32+ characters
 FILE_URL_SECRET=...
 
-# Login
-WORKOS_API_KEY=...
-WORKOS_CLIENT_ID=...
-WORKOS_REDIRECT_URI=https://bazaar.example.com/auth/callback
+# Login: any OpenID Connect provider
+OIDC_ISSUER=https://id.example.com             # serves /.well-known/openid-configuration
+OIDC_CLIENT_ID=...
+OIDC_CLIENT_SECRET=...                        # none for a public client
+OIDC_REDIRECT_URI=https://bazaar.example.com/auth/callback   # register it at the provider,
+                                                          # and https://bazaar.example.com/ for after logout
+# or WorkOS AuthKit instead (not both)
+# WORKOS_API_KEY=...
+# WORKOS_CLIENT_ID=...
+# WORKOS_REDIRECT_URI=https://bazaar.example.com/auth/callback
 
 # Email
 EMAIL_PROVIDER=resend          # or brevo

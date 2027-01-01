@@ -106,8 +106,8 @@ export const mutants: Mutant[] = [
   [
     "a tool's socket isn't checked against its login",
     "middleware/auth.ts",
-    "    if (tool) {\n      const refusal = await toolReachRefusal(",
-    "    if (false) {\n      const refusal = await toolReachRefusal(",
+    "      if (tool) {\n        const refusal = await toolReachRefusal(",
+    "      if (false) {\n        const refusal = await toolReachRefusal(",
   ],
   [
     "a tool's socket connects for no app",
@@ -118,8 +118,8 @@ export const mutants: Mutant[] = [
   [
     "a tool's socket writes with data:read",
     "middleware/auth.ts",
-    's.readOnly = !login!.scope!.includes("data:write");',
-    "s.readOnly = false;",
+    'who.readOnly = !login!.scope!.includes("data:write");',
+    "who.readOnly = false;",
   ],
   [
     "an app token check takes a tool's login",
@@ -136,8 +136,8 @@ export const mutants: Mutant[] = [
   [
     "a tool's open socket isn't extended",
     "server.ts",
-    "const slides = socket.sessionId != null;",
-    "const slides = socket.toolGrantId == null;",
+    "const slides = socket.sessionId != null && socket.serverToken !== true;",
+    "const slides = socket.toolGrantId == null && socket.serverToken !== true;",
   ],
   [
     "a run-out tool login still works",

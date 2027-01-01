@@ -44,6 +44,33 @@ export function loginState(nonce: string): string {
   return createHash("sha256").update(nonce).digest("base64url");
 }
 
+export const staleLoginMessage =
+  "Sign-in expired or started in another browser. Try again.";
+
+/**
+ * A callback's code and nonce, once its `state` is this browser's: the
+ * hash of the nonce it kept (else login CSRF)
+ */
+export function callbackLogin(
+  body: Record<string, unknown>,
+): Result<
+  { code: string; nonce: string },
+  { status: number; message: string }
+> {
+  const { code, state, nonce } = body;
+  if (typeof code !== "string" || code === "") {
+    return err({ status: 400, message: "Missing code parameter" });
+  }
+  if (
+    typeof state !== "string" ||
+    typeof nonce !== "string" ||
+    !secretMatches(loginState(nonce), state)
+  ) {
+    return err({ status: 400, message: staleLoginMessage });
+  }
+  return ok({ code, nonce });
+}
+
 /**
  * GET /auth/workos — returns the WorkOS AuthKit authorization URL and a
  * nonce. The browser keeps the nonce; the URL carries its hash as `state`.
@@ -96,12 +123,43 @@ export async function workosLogin(
   workosUser: WorkOSUser,
   userIp?: string,
 ): Promise<Result<LoginAnswer, { status: number; message: string }>> {
-  // Linking by email trusts that the WorkOS user owns it
-  if (workosUser.emailVerified !== true) {
+  return emailLogin(
+    config,
+    {
+      email: workosUser.email,
+      emailVerified: workosUser.emailVerified,
+      name:
+        [workosUser.firstName, workosUser.lastName].filter(Boolean).join(" ") ||
+        undefined,
+      link: { workosUserId: workosUser.id, authProvider: "workos" },
+      logoutUrl: workosUser.logoutUrl,
+    },
+    userIp,
+  );
+}
+
+/** Who a login provider vouches for */
+export interface ProviderUser {
+  email: string;
+  emailVerified: boolean;
+  name?: string;
+  /** Kept on the user: which provider, and its ID for them if any */
+  link: Pick<UserRecord, "authProvider" | "workosUserId">;
+  logoutUrl?: string;
+}
+
+/** Log in the user with this email, creating them if new */
+export async function emailLogin(
+  config: ServerConfig,
+  login: ProviderUser,
+  userIp?: string,
+): Promise<Result<LoginAnswer, { status: number; message: string }>> {
+  // Linking by email trusts that the provider's user owns it
+  if (login.emailVerified !== true) {
     return err({ status: 403, message: unverifiedEmailMessage });
   }
   const stores = config.stores;
-  const userResult = await localAccountByEmail(stores, workosUser.email);
+  const userResult = await localAccountByEmail(stores, login.email);
   if (!userResult.success) {
     return err({ status: 500, message: userResult.error.message });
   }
@@ -110,29 +168,24 @@ export async function workosLogin(
   let needsOnboarding = false;
 
   if (userResult.value != null) {
-    // Existing user — link WorkOS ID
+    // Existing user — link the provider
     user = userResult.value;
     const linkResult = await stores.users.update({
       id: user.id,
-      workosUserId: workosUser.id,
-      authProvider: "workos",
+      ...login.link,
     });
     if (!linkResult.success) {
       return err({ status: 500, message: linkResult.error.message });
     }
-    user.workosUserId = workosUser.id;
-    user.authProvider = "workos";
+    Object.assign(user, login.link);
 
     needsOnboarding = !isProfileComplete(user);
   } else {
     const created = await createUser(stores, {
-      email: workosUser.email,
+      email: login.email,
       emailVerified: true,
-      workosUserId: workosUser.id,
-      authProvider: "workos",
-      name:
-        [workosUser.firstName, workosUser.lastName].filter(Boolean).join(" ") ||
-        undefined,
+      ...login.link,
+      name: login.name,
     });
     if (!created.success) {
       const taken = created.error.message === emailTakenMessage;
@@ -158,7 +211,7 @@ export async function workosLogin(
     token: token.value,
     needsOnboarding,
     apiUrl: config.publicUrl?.(),
-    logoutUrl: workosUser.logoutUrl,
+    logoutUrl: login.logoutUrl,
   });
 }
 
@@ -167,20 +220,9 @@ export async function callbackUser(
   config: ServerConfig,
   body: Record<string, unknown>,
 ): Promise<Result<WorkOSUser, { status: number; message: string }>> {
-  const { code, state, nonce } = body;
-  if (typeof code !== "string" || code === "") {
-    return err({ status: 400, message: "Missing code parameter" });
-  }
-  if (
-    typeof state !== "string" ||
-    typeof nonce !== "string" ||
-    !secretMatches(loginState(nonce), state)
-  ) {
-    return err({
-      status: 400,
-      message: "Sign-in expired or started in another browser. Try again.",
-    });
-  }
+  const login = callbackLogin(body);
+  if (!login.success) return login;
+  const { code } = login.value;
 
   let workosUser: WorkOSUser;
   try {
