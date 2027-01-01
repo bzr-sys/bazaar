@@ -12,7 +12,7 @@ import type { EnvType } from "../utils/names.ts";
 import type { BlobStore } from "../blob/types.ts";
 import type { AuditCategory } from "./db-records.ts";
 import type { AuditLogger } from "../audit/logger.ts";
-import type { IssuerKeys, ServerKey } from "../oauth2/signed.ts";
+import type { EndedLogins, IssuerKeys, ServerKey } from "../oauth2/signed.ts";
 import type { ApiUsage } from "../utils/api-usage.ts";
 import type { PushSender } from "../push/types.ts";
 import type { NodeLink, OwnerSizes } from "../node/node.ts";
@@ -192,4 +192,6 @@ export interface ServerConfig {
   disconnectSockets?: (socketIds: string[]) => void;
   /** Close a user's sockets of a revoked app or token on this server. Set by `server()` */
   disconnectRevoked?: (revoked: RevokedSockets) => void | Promise<void>;
+  /** Logins ended here, whose server tokens are refused. Set by `server()` */
+  endedLogins?: EndedLogins;
 }

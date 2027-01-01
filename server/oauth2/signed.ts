@@ -16,7 +16,7 @@ import {
 } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { err, ok, type Result } from "../types/result.ts";
-import type { ServerConfig } from "../types/config.ts";
+import type { RevokedSockets, ServerConfig } from "../types/config.ts";
 
 type JsonWebKey = webcrypto.JsonWebKey;
 import type { ApiCallback, BazaarSocket } from "../types/api.ts";
@@ -101,12 +101,13 @@ export interface ServerTokenClaims {
   scope: string;
   /** The login at the issuer it was swapped for */
   sid: string;
+  iat: number;
   exp: number;
 }
 
 export function issueServerToken(
   key: ServerKey,
-  claims: Omit<ServerTokenClaims, "exp">,
+  claims: Omit<ServerTokenClaims, "iat" | "exp">,
   ttlS = SERVER_TOKEN_TTL_S,
 ): { token: string; expiresIn: number } {
   const token = jwt.sign(claims, key.privateKey, {
@@ -195,7 +196,10 @@ export async function verifyServerToken(
     typeof payload.app !== "string" ||
     typeof payload.scope !== "string" ||
     typeof payload.sid !== "string" ||
-    typeof payload.exp !== "number"
+    typeof payload.iat !== "number" ||
+    typeof payload.exp !== "number" ||
+    // No longer than ended logins are kept (`endedLogins`)
+    payload.exp - payload.iat > SERVER_TOKEN_TTL_S
   ) {
     return err({ message: invalidServerTokenMessage });
   }
@@ -206,9 +210,43 @@ export async function verifyServerToken(
     app: payload.app as string,
     scope: payload.scope as string,
     sid: payload.sid as string,
+    iat: payload.iat,
     exp: payload.exp,
   });
 }
+
+export const endedLoginMessage = "Token of a login that has ended";
+
+/**
+ * Logins that ended, as this server heard (`disconnectRevoked`: here, or from
+ * another server through the deployment), kept while tokens issued before may
+ * hold: a closed socket can't come back with its token, nor REST or
+ * `v1:refreshToken` take it. Told only of a user or an app, a token counts as
+ * of an ended login when issued (`iat`, in seconds) before this server heard.
+ * In memory: a restart forgets.
+ */
+export function endedLogins() {
+  let ended: (RevokedSockets & { at: number })[] = [];
+  return {
+    add(revoked: RevokedSockets): void {
+      const now = Date.now();
+      ended = ended.filter((e) => now - e.at <= SERVER_TOKEN_TTL_S * 1000);
+      ended.push({ ...revoked, at: now });
+    },
+    has(claims: Pick<ServerTokenClaims, "sub" | "app" | "sid" | "iat">) {
+      return ended.some(
+        (e) =>
+          e.userId === claims.sub &&
+          (e.appId === undefined || e.appId === claims.app) &&
+          (e.sessionId === undefined
+            ? claims.iat * 1000 <= e.at
+            : e.sessionId === claims.sid),
+      );
+    },
+  };
+}
+
+export type EndedLogins = ReturnType<typeof endedLogins>;
 
 /** Keys held this long before asked again */
 const KEYS_TTL_MS = 60 * 60_000;
@@ -314,7 +352,10 @@ export interface ServerLogin {
  * an issuer it trusts (`trustsIssuer`), or why not.
  */
 export async function serverTokenLogin(
-  config: Pick<ServerConfig, "publicUrl" | "trustsIssuer" | "issuerKeys">,
+  config: Pick<
+    ServerConfig,
+    "publicUrl" | "trustsIssuer" | "issuerKeys" | "endedLogins"
+  >,
   token: string,
 ): Promise<Result<ServerLogin, { message: string; unavailable?: boolean }>> {
   const self = config.publicUrl?.();
@@ -330,6 +371,9 @@ export async function serverTokenLogin(
   });
   if (!verified.success) return verified;
   const claims = verified.value;
+  if (config.endedLogins?.has(claims) === true) {
+    return err({ message: endedLoginMessage });
+  }
   // An app's: its user's data. No other kind is issued yet
   const scopes = claims.scope.split(" ");
   if (!scopes.includes("data:read") || !scopes.includes("data:write")) {
@@ -354,7 +398,7 @@ export const refreshTokenSchemaMessage = "Send { token }: a server token";
 export const refreshToken = function (
   config: Pick<
     ServerConfig,
-    "publicUrl" | "trustsIssuer" | "issuerKeys" | "node"
+    "publicUrl" | "trustsIssuer" | "issuerKeys" | "node" | "endedLogins"
   >,
 ) {
   return async function (
