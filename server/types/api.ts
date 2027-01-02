@@ -5,8 +5,10 @@ import type { Socket } from "socket.io";
 export interface BazaarSocket extends Socket {
   userId: string;
   appId: string;
-  /** The session of its access token */
+  /** The session of its access token; a server token's: its login at the issuer */
   sessionId?: string;
+  /** Connected with a server token (oauth2/signed.ts): ends at its expiry unless the app sends a new one */
+  serverToken?: true;
   accessTokenExpiresAt: Date;
   /** A tool's socket: its login (= sessionId), and whether it only reads (no `data:write`) */
   toolGrantId?: string;

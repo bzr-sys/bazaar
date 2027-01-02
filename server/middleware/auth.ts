@@ -19,6 +19,8 @@ import {
 } from "../tools/index.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
 import { loginByToken, sessionIdleMs, type Login } from "../oauth2/model.ts";
+import { isServerToken, type ServerLogin } from "../oauth2/signed.ts";
+import type { Result } from "../types/result.ts";
 import type { ToolGrant } from "../bazaar/types.ts";
 import { envType } from "../utils/names.ts";
 import {
@@ -217,6 +219,10 @@ export const authenticateSocket = (
   appData: AppData,
   getDbName: (userId: string, appId: string) => string,
   idleMs: number,
+  /** Logins of server tokens (oauth2/signed.ts). None taken without it */
+  serverTokens?: (
+    token: string,
+  ) => Promise<Result<ServerLogin, { message: string; unavailable?: boolean }>>,
 ) => {
   return async (socket: Socket, next: (err?: Error) => void) => {
     const auth = socket.handshake.auth as Record<string, unknown>;
@@ -226,30 +232,72 @@ export const authenticateSocket = (
       return next(new Error("No token provided"));
     }
 
-    // A tool's own token is for the data of the app it names
-    const tool = isToolToken(token);
-    if (tool && (typeof auth.appId !== "string" || auth.appId === "")) {
-      return next(new Error(toolSocketAppMessage));
+    let who: {
+      userId: string;
+      appId: string;
+      sessionId: string;
+      expiresAt: Date;
+      toolGrantId?: string;
+      readOnly?: boolean;
+      serverToken?: true;
+    };
+    if (isServerToken(token)) {
+      // Issued for this server, here or by a server it trusts
+      if (serverTokens == null) return next(new Error(appTokenInvalidMessage));
+      const found = await serverTokens(token);
+      if (!found.success) {
+        // The issuer's keys couldn't be had: the token may be fine
+        return next(
+          found.error.unavailable === true
+            ? serverSocketError(found.error.message)
+            : new Error(found.error.message),
+        );
+      }
+      const login = found.value;
+      who = {
+        userId: login.userId,
+        appId: login.appId,
+        sessionId: login.sessionId,
+        expiresAt: login.expiresAt,
+        serverToken: true,
+      };
+    } else {
+      // A tool's own token is for the data of the app it names
+      const tool = isToolToken(token);
+      if (tool && (typeof auth.appId !== "string" || auth.appId === "")) {
+        return next(new Error(toolSocketAppMessage));
+      }
+      const found = await loginByToken(stores.sessions, token, idleMs);
+      // The token is fine as far as anyone knows: the SDK tries again
+      if (!found.success) return next(serverSocketError("Internal error"));
+      const login = found.value;
+      if (tool && login?.kind !== "tool") {
+        return next(new Error(toolTokenInvalidMessage));
+      }
+      if (!tool && login?.kind !== "app") {
+        return next(new Error(appTokenInvalidMessage));
+      }
+      who = {
+        userId: login!.userId,
+        appId: tool ? (auth.appId as string) : login!.appId,
+        sessionId: login!.id,
+        expiresAt: new Date(login!.accessTokenExpiresAt),
+      };
+      // A tool's: its login still reaches an app the user manages
+      if (tool) {
+        const refusal = await toolReachRefusal(
+          stores,
+          login!.id,
+          who.userId,
+          who.appId,
+        );
+        if (!refusal.success) return next(serverSocketError("Internal error"));
+        if (refusal.value != null) return next(new Error(refusal.value));
+        who.toolGrantId = login!.id;
+        who.readOnly = !login!.scope!.includes("data:write");
+      }
     }
-    const found = await loginByToken(stores.sessions, token, idleMs);
-    // The token is fine as far as anyone knows: the SDK tries again
-    if (!found.success) return next(serverSocketError("Internal error"));
-    const login = found.value;
-    if (tool && login?.kind !== "tool") {
-      return next(new Error(toolTokenInvalidMessage));
-    }
-    if (!tool && login?.kind !== "app") {
-      return next(new Error(appTokenInvalidMessage));
-    }
-    const userId = login!.userId;
-    const appId = tool ? (auth.appId as string) : login!.appId;
-
-    // A tool's: its login still reaches an app the user manages
-    if (tool) {
-      const refusal = await toolReachRefusal(stores, login!.id, userId, appId);
-      if (!refusal.success) return next(serverSocketError("Internal error"));
-      if (refusal.value != null) return next(new Error(refusal.value));
-    }
+    const { userId, appId } = who;
 
     // An app token for a user who has not finished onboarding (issued before
     // authorize checked profiles) stops working here, before any DB exists.
@@ -275,12 +323,11 @@ export const authenticateSocket = (
     const s = socket as BazaarSocket;
     s.userId = userId;
     s.appId = appId;
-    s.sessionId = login!.id;
-    s.accessTokenExpiresAt = new Date(login!.accessTokenExpiresAt!);
-    if (tool) {
-      s.toolGrantId = login!.id;
-      s.readOnly = !login!.scope!.includes("data:write");
-    }
+    s.sessionId = who.sessionId;
+    s.accessTokenExpiresAt = who.expiresAt;
+    if (who.toolGrantId != null) s.toolGrantId = who.toolGrantId;
+    if (who.readOnly != null) s.readOnly = who.readOnly;
+    if (who.serverToken) s.serverToken = true;
 
     // For tracking subscription cursors and acquired DBs
     (socket as BazaarSocket).changefeeds = {};

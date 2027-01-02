@@ -49,7 +49,6 @@ import {
   ErrorTypes,
   isNoAppUserError,
 } from "../utils/index.js";
-import { tokenKeyName } from "../constants/index.js";
 import { Connection, Subscription } from "./connection.js";
 
 /**
@@ -1483,7 +1482,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.connection.token();
 
     if (options?.onProgress) {
       return xhrUpload<{ data: BazaarFile }>(
@@ -1503,11 +1502,7 @@ export class API {
     const resp = await this.rest(
       "files:upload",
       `${this.dataUri()}/sdk-api/v1/files`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      },
+      { method: "POST", body: formData },
       "Upload failed",
     );
 
@@ -1526,7 +1521,7 @@ export class API {
     if (this.context.ownerId != null && this.context.ownerId !== "")
       formData.append("ownerId", this.context.ownerId);
 
-    const token = localStorage.getItem(tokenKeyName);
+    const token = await this.connection.token();
     const url = `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}`;
 
     if (options?.onProgress) {
@@ -1547,27 +1542,37 @@ export class API {
     const resp = await this.rest(
       "files:replace",
       url,
-      {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData,
-      },
+      { method: "PUT", body: formData },
       "Replace failed",
     );
 
     return resp.json() as Promise<{ data: BazaarFile }>;
   }
 
-  /** A REST call. Throws `Offline` if the server can't be reached, and the answer's error if it refused */
+  /**
+   * A REST call with the connection's token. Throws `Offline` if the server
+   * can't be reached, and the answer's error if it refused. A server token
+   * refused (e.g. its issuer has a new key) is swapped again, once
+   */
   private async rest(
     call: string,
     url: string,
     init: RequestInit,
     failed: string,
   ): Promise<Response> {
-    const resp = await fetch(url, init).catch(() => {
-      throw new BazaarError(ErrorTypes.Offline, "Network error");
-    });
+    const send = async (fresh: boolean) =>
+      fetch(url, {
+        ...init,
+        headers: {
+          Authorization: `Bearer ${await this.connection.token(fresh)}`,
+        },
+      }).catch(() => {
+        throw new BazaarError(ErrorTypes.Offline, "Network error");
+      });
+    let resp = await send(false);
+    if (resp.status === 401 && !this.connection.isHomeServer) {
+      resp = await send(true);
+    }
     if (!resp.ok) {
       throw this.connection.refused(await restError(resp, failed), call);
     }
@@ -1585,7 +1590,6 @@ export class API {
     fileId: string,
     options?: { onProgress?: OnProgress },
   ): Promise<Blob> {
-    const token = localStorage.getItem(tokenKeyName);
     const params =
       this.context.ownerId != null && this.context.ownerId !== ""
         ? `?ownerId=${encodeURIComponent(this.context.ownerId)}`
@@ -1593,10 +1597,7 @@ export class API {
     const resp = await this.rest(
       "files:download",
       `${this.dataUri()}/sdk-api/v1/files/${encodeURIComponent(fileId)}${params}`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${token}` },
-      },
+      { method: "GET" },
       "Download failed",
     );
 

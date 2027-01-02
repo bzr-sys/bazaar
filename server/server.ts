@@ -1,6 +1,7 @@
 import express from "express";
 import { pinoHttp } from "pino-http";
 import cors from "cors";
+import jwt from "jsonwebtoken";
 import { serveSites } from "./middleware/sites.ts";
 import history from "connect-history-api-fallback";
 import http from "http";
@@ -8,6 +9,14 @@ import { Server } from "socket.io";
 
 import { sessionIdleMs, touchSession, touchStepMs } from "./oauth2/model.ts";
 import type { SessionStore } from "./bazaar/types.ts";
+import {
+  issuerKeys,
+  jwks,
+  jwksPath,
+  serverKey,
+  serverTokenLogin,
+  endedLogins,
+} from "./oauth2/signed.ts";
 import { getDbName } from "./db/names.ts";
 import { oauth2Router } from "./routes/oauth2.ts";
 import { userRouter } from "./routes/users.ts";
@@ -71,7 +80,9 @@ export function closeAtExpiry(
   sessions: SessionStore,
   idleMs: number,
 ): void {
-  const slides = socket.sessionId != null;
+  // A server token's login is at its issuer: the app sends a new token
+  // (`v1:serverToken:renew`), which moves the expiry
+  const slides = socket.sessionId != null && socket.serverToken !== true;
   let timer: NodeJS.Timeout | undefined;
   let ended = false;
   // A socket told to disconnect wouldn't try again, and find out its token ended
@@ -110,6 +121,16 @@ export function closeAtExpiry(
 
 export const server = function (config: ServerConfig): http.Server {
   const idleMs = sessionIdleMs(config.env === envType.prod);
+  if (config.serverKey == null) {
+    const key = serverKey();
+    if (!key.success) throw key.error;
+    config.serverKey = key.value;
+  }
+  const ownKey = config.serverKey;
+  config.issuerKeys ??= issuerKeys(() => ({
+    iss: config.publicUrl?.(),
+    key: ownKey,
+  }));
   /*
    * Bazaar App
    */
@@ -188,6 +209,12 @@ export const server = function (config: ServerConfig): http.Server {
 
   // A deployment's own routes
   config.extensions?.root?.(app);
+
+  // Server tokens' public keys (oauth2/signed.ts)
+  app.get(jwksPath, (_req, res) => {
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.json(jwks(ownKey));
+  });
 
   // RFC 8414: where tools get a grant (controllers/tools.ts)
   app.get(
@@ -277,13 +304,25 @@ export const server = function (config: ServerConfig): http.Server {
       config.appData,
       getDbName,
       idleMs,
+      (token) => serverTokenLogin(config, token),
     )(socket, next);
   });
   config.extensions?.socket?.(io);
+  const ended = (config.endedLogins = endedLogins());
   io.on("connection", (socket) => {
+    const s = socket as BazaarSocket;
+    void socket.join(`user:${s.userId}`);
+    // Its login ended while it connected, before it was in the room
+    if (s.serverToken === true) {
+      const token = (socket.handshake.auth as { token: string }).token;
+      const { iat } = jwt.decode(token) as { iat: number };
+      if (ended.has({ sub: s.userId, app: s.appId, sid: s.sessionId!, iat })) {
+        socket.conn.close();
+        return;
+      }
+    }
     socketConnectionsActive.inc();
     socket.on("disconnect", () => socketConnectionsActive.dec());
-    void socket.join(`user:${(socket as BazaarSocket).userId}`);
     closeAtExpiry(socket as BazaarSocket, config.stores.sessions, idleMs);
   });
   // Drops the connection: a socket the server disconnects doesn't come back,
@@ -296,6 +335,8 @@ export const server = function (config: ServerConfig): http.Server {
     disconnect(io.sockets.adapter.rooms.get(`user:${userId}`) ?? []);
   };
   config.disconnectRevoked = ({ userId, appId, sessionId }) => {
+    // Their server tokens, which the SDK would reconnect with
+    ended.add({ userId, appId, sessionId });
     const ids = [...(io.sockets.adapter.rooms.get(`user:${userId}`) ?? [])];
     disconnect(
       ids.filter((id) => {

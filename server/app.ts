@@ -13,6 +13,7 @@ import { createLocalStores } from "./bazaar/local.ts";
 import type { DBFactory } from "./db/factory/types.ts";
 import { checkSpace } from "./utils/space.ts";
 import { devSecretSettings, isProductionMode } from "./utils/dev-secrets.ts";
+import { serverKey } from "./oauth2/signed.ts";
 import { envType } from "./utils/names.ts";
 import {
   logger,
@@ -67,6 +68,14 @@ const metricsPort = process.env.METRICS_PORT;
 const fileUrlSecret = process.env.FILE_URL_SECRET ?? "";
 if (fileUrlSecret.length < 32) {
   startupLogger.fatal("Please set FILE_URL_SECRET, 32 or more characters");
+  process.exit(1);
+}
+
+// This server's private key: signs server tokens (oauth2/signed.ts). Unset:
+// a new key per start
+const signingKey = serverKey(process.env.SERVER_PRIVATE_KEY);
+if (!signingKey.success) {
+  startupLogger.fatal(`SERVER_PRIVATE_KEY: ${signingKey.error.message}`);
   process.exit(1);
 }
 
@@ -296,6 +305,7 @@ void (async () => {
     apiUsage,
     bytesServed,
     getDataLocation: async () => undefined,
+    serverKey: signingKey.value,
   };
   server(serverConfig).listen(port, () => {
     httpLogger.info({ port }, "Bazaar server running");

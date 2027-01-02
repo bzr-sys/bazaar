@@ -9,6 +9,7 @@ import { verifyFileToken } from "../utils/file-url.ts";
 import { toolReachRefusal } from "../tools/grant-check.ts";
 import { getProfileStatus, profileIncompleteBody } from "./profile-gate.ts";
 import { loginByToken, sessionIdleMs } from "../oauth2/model.ts";
+import { isServerToken, serverTokenLogin } from "../oauth2/signed.ts";
 import { envType } from "../utils/names.ts";
 import { ok } from "../types/result.ts";
 
@@ -75,6 +76,25 @@ export const authenticateSdkRequest = function (config: ServerConfig) {
     const { stores } = config;
     const header = req.headers.authorization ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    // Issued for this server, here or by a server it trusts
+    if (isServerToken(token)) {
+      const signed = await serverTokenLogin(config, token);
+      if (!signed.success) {
+        res
+          .status(signed.error.unavailable === true ? 503 : 401)
+          .json({ message: signed.error.message });
+        return;
+      }
+      await admit(
+        stores,
+        signed.value.userId,
+        signed.value.appId,
+        req,
+        res,
+        next,
+      );
+      return;
+    }
     const found =
       token === ""
         ? ok(null)
