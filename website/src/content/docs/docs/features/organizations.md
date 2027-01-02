@@ -27,6 +27,19 @@ type Org = {
 };
 ```
 
+## Subscribe to Orgs
+
+Hear when the user joins or leaves an org, or an org or their place in it changes, e.g. to switch screens when they're removed. The listener is a [subscribe listener](/docs/features/collections/#subscribe-listener) over what `list` answers: `onAdd` when they join, `onDelete` when they leave (or the org is deleted), `onChange` when it changes:
+
+```js
+const unsubscribe = await bzr.orgs.subscribe({
+  onInitial: (org) => addOrg(org),
+  onAdd: (org) => addOrg(org),
+  onChange: (_old, org) => updateOrg(org),
+  onDelete: (org) => removeOrg(org),
+});
+```
+
 ## Get an Org
 
 Get an org by ID or handle (any case). It answers the org's `id`, `name` and `handle`, and to its admins also `admins`:

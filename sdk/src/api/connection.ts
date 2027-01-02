@@ -18,6 +18,8 @@ const answerTimeoutMs = 30_000;
 const serverErrorRetryMs = 5_000;
 
 type Change<T> = { newDoc: T | null; oldDoc: T | null };
+/** Sent on a subscription's handle instead of a change */
+type Marker = { resync: true } | { ended: true };
 
 /**
  * One Socket.IO connection to a Bazaar server. Everything on that server shares
@@ -323,7 +325,7 @@ export class Subscription<T extends Doc> {
 
   private handle?: string;
   private known = new Map<string, T>();
-  private heldBack: Change<T>[] | null = null;
+  private heldBack: (Change<T> | Marker)[] | null = null;
   private loaded = false;
   /** Counts runs: an older one still going stops when it sees a newer one */
   private runs = 0;
@@ -384,13 +386,13 @@ export class Subscription<T extends Doc> {
     heldBack.forEach(this.apply);
   }
 
-  /** Couldn't be restored: tells the listener, or the console if it doesn't listen */
-  failed(error: unknown): void {
+  /** Couldn't be restored (or loaded again, or ended): tells the listener, or the console if it doesn't listen */
+  failed(error: unknown, what = "Could not restore a subscription:"): void {
     if (this.listener.onError) {
       this.listener.onError(error);
       return;
     }
-    console.error("Could not restore a subscription:", error);
+    console.error(what, error);
   }
 
   /** Goes on at another server, reporting what changed meanwhile. */
@@ -444,7 +446,7 @@ export class Subscription<T extends Doc> {
     }
   }
 
-  private onChange = (change: Change<T>): void => {
+  private onChange = (change: Change<T> | Marker): void => {
     if (this.heldBack !== null) {
       this.heldBack.push(change);
       return;
@@ -452,7 +454,55 @@ export class Subscription<T extends Doc> {
     this.apply(change);
   };
 
-  private apply = ({ oldDoc, newDoc }: Change<T>): void => {
+  /**
+   * Loads again and reports the difference: the server says what the user
+   * may see changed (their purchases, teams, groups or grants), or what
+   * this lists did (their orgs, their purchases).
+   */
+  private async reload(): Promise<void> {
+    const run = this.runs;
+    this.heldBack = [];
+    let docs: T[];
+    try {
+      docs = await this.load();
+    } catch (e) {
+      if (run === this.runs) this.heldBack = null;
+      this.failed(e, "Could not load a subscription again:");
+      return;
+    }
+    if (run !== this.runs) return;
+    this.catchUp(docs);
+    const heldBack = this.heldBack ?? [];
+    this.heldBack = null;
+    heldBack.forEach(this.apply);
+  }
+
+  /** The user may no longer see any of it: every doc goes, and it's not restored */
+  private end(): void {
+    this.runs++;
+    this.connection.remove(this);
+    this.detach();
+    for (const doc of this.known.values()) this.listener.onDelete?.(doc);
+    this.known.clear();
+    this.failed(
+      new BazaarError(
+        ErrorTypes.NoPermission,
+        "This subscription ended: you no longer have permission",
+      ),
+      "Subscription ended:",
+    );
+  }
+
+  private apply = (change: Change<T> | Marker): void => {
+    if ("resync" in change) {
+      void this.reload();
+      return;
+    }
+    if ("ended" in change) {
+      this.end();
+      return;
+    }
+    const { oldDoc, newDoc } = change;
     const id = (newDoc ?? oldDoc)?.id;
     if (id === undefined) return;
     const known = this.known.get(id);

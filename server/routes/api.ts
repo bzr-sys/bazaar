@@ -29,6 +29,7 @@ import {
   productsList,
   productsUpdate,
   purchasesList,
+  purchasesSubscribe,
   salesList,
 } from "../api/market.ts";
 import { contactsList, contactsSubscribe } from "../api/contacts.ts";
@@ -56,7 +57,11 @@ import {
   pushSubscribed,
   pushUnsubscribe,
 } from "../api/push.ts";
-import { organizationsGet, organizationsList } from "../api/organizations.ts";
+import {
+  organizationsGet,
+  organizationsList,
+  organizationsSubscribe,
+} from "../api/organizations.ts";
 import { teamsList } from "../api/teams.ts";
 import {
   groupsAddMember,
@@ -391,6 +396,8 @@ export const ioEvents = function (config: ServerConfig) {
 
     on("v1:organizations:get", organizationsGet(config));
     on("v1:organizations:list", organizationsList(config));
+    on("v1:organizations:subscribe", organizationsSubscribe(config));
+    on("v1:organizations:unsubscribe", unsubscribe);
     on("v1:teams:list", teamsList(config));
 
     //
@@ -409,6 +416,8 @@ export const ioEvents = function (config: ServerConfig) {
     on("v1:products:update", productsUpdate(config));
     on("v1:products:delete", productsDelete(config));
     on("v1:purchases:list", purchasesList(config));
+    on("v1:purchases:subscribe", purchasesSubscribe(config));
+    on("v1:purchases:unsubscribe", unsubscribe);
     on("v1:sales:list", salesList(config));
     on("v1:market:canSell", marketCanSell(config));
     // Deprecated: use market:canSell. For SDKs before bzr.market

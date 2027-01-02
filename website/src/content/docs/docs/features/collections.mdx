@@ -225,6 +225,8 @@ Like in `getAll`, the [`filter`](#filtering) can be empty (`{}`) to watch every 
 
 A connection holds up to 1000 subscriptions, and a user up to 2000 per app. Past that, subscribing fails with `RequestLimit`.
 
+A subscription follows what the user may see. When their grants, teams, groups or purchases change, docs they now may see arrive through `onAdd` and docs they no longer may see leave through `onDelete`, without subscribing again. When they lose access to the collection altogether, every doc leaves through `onDelete` and `onError` gets a `NoPermission` error: the subscription has ended.
+
 #### Subscribe Listener
 
 The `listener` is an object that contains optional callbacks to be run when a document is added, updated, or deleted. It has the following type:

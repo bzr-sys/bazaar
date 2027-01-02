@@ -17,6 +17,7 @@ import {
   APP_URL,
   REDIRECT_URIS,
   FILE_URL_SECRET,
+  ROWS_PATH,
 } from "./constants";
 
 
@@ -60,6 +61,27 @@ export async function startServer(): Promise<void> {
     version: "test",
     getDataLocation: async (_opts) => undefined,
     blobStore: getFsBlobStore(blobDir),
+    extensions: {
+      // Tests write products and purchases as a deployment with payments would
+      root: (app) => {
+        app.post(`${ROWS_PATH}/:store`, async (req, res) => {
+          const store = stores[req.params.store];
+          if (!["products", "purchases"].includes(req.params.store)) {
+            res.status(404).send({});
+            return;
+          }
+          let body = "";
+          for await (const chunk of req) body += chunk;
+          const row = JSON.parse(body);
+          const existing = await store.getById(row.id);
+          const written =
+            existing.success && existing.value != null
+              ? await store.update(row)
+              : await store.insert(row);
+          res.status(written.success ? 200 : 500).send({});
+        });
+      },
+    },
   });
 
   await new Promise<void>((resolve) => {

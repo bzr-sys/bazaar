@@ -3,7 +3,10 @@ import Joi from "joi";
 
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import type { OrganizationsGetPayload } from "../types/payloads.ts";
-import { createBazaarHandler } from "./handler-factory.ts";
+import {
+  createBazaarHandler,
+  subscribeToOwnChanges,
+} from "./handler-factory.ts";
 import { appTier, orgTier, orgView, teamFor } from "../utils/shown.ts";
 
 const organizationsGetSchema = Joi.object({
@@ -122,5 +125,15 @@ export const organizationsList = createBazaarHandler<Record<string, never>>(
     }
 
     callback({ data: o });
+  },
+);
+
+/** `{ resync: true }` whenever the caller's orgs, or one of them, changed */
+export const organizationsSubscribe = createBazaarHandler<
+  Record<string, never>
+>(
+  { schema: Joi.object({}), event: "organizations:subscribe" },
+  async ({ socket, config, callback }) => {
+    subscribeToOwnChanges(config, socket, "orgs", callback);
   },
 );

@@ -61,6 +61,8 @@ export class AppData {
   private loading = new Map<string, Promise<Result<Entry>>>();
   /** DBs a job holds: not opened until unlocked */
   private locked = new Set<string>();
+  /** Called after a write to a DB's `_permissions` or `_groups`. Set by `server()` */
+  onAccessWritten?: (dbName: string) => void;
 
   constructor(factory: DBFactory, bazaar: BazaarStores) {
     this.factory = factory;
@@ -89,6 +91,12 @@ export class AppData {
         setIds(filter, userId, teamIds, groupIds);
       },
       allowsNew: (doc) => matchFilter(doc, permissionFilter),
+      scopeOf: (filter) => {
+        const resolved =
+          filter == null ? null : (structuredClone(filter) as typeof filter);
+        if (resolved != null) setIds(resolved, userId, teamIds, groupIds);
+        return JSON.stringify([permissionFilter ?? null, resolved]);
+      },
     });
   }
 
@@ -287,7 +295,7 @@ export class AppData {
       appDb: {
         name: dbName,
         db,
-        stores: createAppDbStores(db),
+        stores: createAppDbStores(db, () => this.onAccessWritten?.(dbName)),
         tableDb: () => (entry.tables ??= this.factory.openTable(dbName)),
       },
       tables: null,

@@ -25,4 +25,9 @@ export interface ScopedAppDb extends AppDb {
   resolveTokens: (filter: Record<string, unknown> | undefined) => void;
   /** Whether the caller's permission lets a new doc like this in */
   allowsNew: (doc: Record<string, unknown>) => boolean;
+  /**
+   * What the caller sees through `filter` (unresolved), as a string: it
+   * differs once their grants, teams, groups or purchases change it
+   */
+  scopeOf: (filter: Record<string, unknown> | undefined) => string;
 }

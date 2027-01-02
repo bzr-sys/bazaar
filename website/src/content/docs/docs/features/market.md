@@ -120,6 +120,16 @@ const subscriptions = await bzr.market.purchases.list({
 
 A purchase has a `status`, e.g. `active`, `trialing`, `past_due`, `canceled`, or `refunded`. Subscriptions also have `nextInvoice` and `canceled`.
 
+Subscribe to the user's purchases to hear of them as they happen, e.g. when the purchase popup went through, or a subscription was canceled in another tab. The listener is a [subscribe listener](/docs/features/collections/#subscribe-listener) over what `list` answers (optionally `{ type }` as its second argument):
+
+```js
+const unsubscribe = await bzr.market.purchases.subscribe({
+  onInitial: (purchase) => show(purchase),
+  onAdd: (purchase) => show(purchase),
+  onChange: (_old, purchase) => show(purchase),
+});
+```
+
 ## Sales
 
 List purchases of your products, with buyers:
@@ -155,4 +165,4 @@ const seller = await bzr.createContext({ ownerId: "seller-id" });
 const posts = await seller.collection("posts").getAll();
 ```
 
-Access ends when the purchase is no longer `active` or `trialing`, e.g. once a canceled subscription runs out, or after a refund.
+Access ends when the purchase is no longer `active` or `trialing`, e.g. once a canceled subscription runs out, or after a refund. Open subscriptions follow purchases: after a purchase, the docs it unlocks arrive through `onAdd`, and once access ends they leave through `onDelete`. No need to reload or subscribe again.

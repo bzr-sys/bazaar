@@ -15,6 +15,10 @@ import Joi from "joi";
 import { ErrorTypes, dbErrorToApiError } from "../errors/api.ts";
 import { validatePayload } from "../errors/validation.ts";
 import { market, type Seller } from "../market/hooks.ts";
+import {
+  createBazaarHandler,
+  subscribeToOwnChanges,
+} from "./handler-factory.ts";
 import type {
   ProductsCreatePayload,
   ProductsListPayload,
@@ -841,3 +845,11 @@ export const marketCanSell = function (config: ServerConfig) {
     callback({ data: status.canMonetize && status.paymentsEnabled });
   };
 };
+
+/** `{ resync: true }` whenever the caller's purchases changed */
+export const purchasesSubscribe = createBazaarHandler<Record<string, never>>(
+  { schema: Joi.object({}), event: "purchases:subscribe" },
+  async ({ socket, config, callback }) => {
+    subscribeToOwnChanges(config, socket, "purchases", callback);
+  },
+);
