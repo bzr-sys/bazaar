@@ -1,6 +1,6 @@
 /**
  * Open subscriptions follow what the caller may access now: their
- * purchases, groups, teams and grants (org#46). And the caller hears when
+ * purchases, groups, teams and grants. And the caller hears when
  * their orgs or purchases change.
  */
 import http from "http";
@@ -287,7 +287,7 @@ for (const { factory, name } of getDbCases()) {
         await sub.next(resync, from);
         expect(await seen(fanSocket)).toEqual(["p"]);
 
-        // The leak of org#46: a change to the group's doc must not arrive
+        // The old leak: a change to the group's doc must not arrive
         const after = sub.got.length;
         unwrap(await appDb.updateOne(col, { id: "g", groupId, v: 1 }));
         unwrap(await appDb.updateOne(col, { id: "p", public: true, v: 1 }));
